@@ -6,7 +6,8 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-find_package(Qt6 6.12.0 EXACT REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 Test)
+find_package(Qt6 6.12.0 EXACT REQUIRED
+    COMPONENTS Core Gui Widgets Qml Quick QuickControls2 Svg Test)
 qt_standard_project_setup(REQUIRES 6.12)
 set(QT_QML_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/qml)
 
@@ -18,6 +19,12 @@ if(PROJECT_IS_TOP_LEVEL AND EXISTS ${PROJECT_SOURCE_DIR}/.git)
     execute_process(COMMAND git config core.hooksPath .githooks
         WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 endif()
+
+block()
+    set(CMAKE_COMPILE_WARNING_AS_ERROR OFF)
+    add_subdirectory(external/qtuilib SYSTEM)
+    add_subdirectory(external/storagekit SYSTEM)
+endblock()
 
 if(QTZETTEL_GATE)
     set(CMAKE_CXX_CLANG_TIDY ${QTZETTEL_CLANG_TIDY})
