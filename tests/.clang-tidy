@@ -1,0 +1,11 @@
+InheritParentConfig: true
+Checks: >
+  -bugprone-unchecked-optional-access,
+  -cppcoreguidelines-avoid-magic-numbers,
+  -misc-const-correctness,
+  -misc-use-internal-linkage,
+  -readability-convert-member-functions-to-static,
+  -readability-magic-numbers
+CheckOptions:
+  readability-identifier-naming.ClassIgnoredRegexp: 'tst_.*'
+  readability-identifier-naming.MethodIgnoredRegexp: '.*_data'

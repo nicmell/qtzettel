@@ -1,0 +1,6 @@
+[submodule "external/qtuilib"]
+	path = external/qtuilib
+	url = git@github.com:nicmell/qtuilib.git
+[submodule "external/storagekit"]
+	path = external/storagekit
+	url = git@github.com:nicmell/StorageKit.git
