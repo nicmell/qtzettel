@@ -1,0 +1,5 @@
+execute_process(COMMAND ${QMLFORMAT} ${FILE} OUTPUT_VARIABLE formatted RESULT_VARIABLE result)
+file(READ ${FILE} current)
+if(NOT result EQUAL 0 OR NOT formatted STREQUAL current)
+    message(FATAL_ERROR "${FILE} is not as qmlformat writes it: run qmlformat -i ${FILE}")
+endif()
