@@ -4,3 +4,4 @@
 /.qtcreator/
 *.user
 CMakeUserPresets.json
+/.cache/
