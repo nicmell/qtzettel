@@ -9,3 +9,4 @@ Checks: >
 CheckOptions:
   readability-identifier-naming.ClassIgnoredRegexp: 'tst_.*'
   readability-identifier-naming.MethodIgnoredRegexp: '.*_data'
+  readability-function-size.NestingThreshold: -1
