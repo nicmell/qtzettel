@@ -117,11 +117,17 @@ Write the numbers in a section "Measures" of `README.md`, with the date and the 
 
 Write this list in the report, with what you learned. It is the input for the next plan.
 
-- A CMake preset for Android.
-- The TLS backend of libgit2 for Android, and OpenSSL for each ABI.
-- Part B of `storagekit.md`.
+- The CA certificates of libgit2. With OpenSSL on Android, a connection to GitHub fails with "the
+  SSL certificate is invalid", also with `/system/etc/security/cacerts`. A PEM file of
+  `QSslConfiguration::systemCaCertificates()`, given to `GIT_OPT_SET_SSL_CERT_LOCATIONS`, works.
+  This was measured on the emulator on 2026-12-11.
+- OpenSSL 3.1.8 of android_openssl is out of support. Before a release, build a 3.5 LTS with its
+  `build_ssl.sh`, with the same library names.
+- The ABIs other than arm64-v8a. The `android` preset builds arm64-v8a only.
 - The Android backend of QtKeychain.
-- FTS5 in the SQLite plugin of the Android kit.
+- The package name and the version of the APK. Today the package name is the placeholder of Qt,
+  `org.qtproject.example.QtZettel`.
+- The safe areas. The left drawer covers the status bar.
 - Selection handles for touch in the editor.
 - The editor toolbar above the on-screen keyboard.
 - Sync in the background, with its conditions and notifications.

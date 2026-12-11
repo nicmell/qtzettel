@@ -75,13 +75,13 @@ themes, fonts, shortcut remapping, languages and plugins.
 | D10 | SSH | In version 1, with libssh2 and OpenSSL. A key manager for SSH keys |
 | D11 | GitHub access | A personal access token only. No OAuth flow |
 | D12 | Secrets | QtKeychain 0.18.0 as a submodule |
-| D13 | libgit2 | Tag v1.9.7, static, no tests, no CLI, HTTPS through SecureTransport on macOS |
+| D13 | libgit2 | Tag v1.9.7, static, no tests, no CLI, HTTPS through SecureTransport on macOS and through OpenSSL on Android |
 | D14 | Recycle bin | In version 1: move, list, restore, expiry after 7 days. It lives outside the Git tree |
 | D15 | Scope limits | In: text snippets. Out: saved searches, templates, shortcut remapping, a folder tree in the sidebar |
 | D16 | Layout | Three width classes: under 600 px, 600 to 899 px, 900 px and more. The right panel is fixed from 1200 px. `ControlSize.Touch` only on Android |
 | D17 | Fonts and icons | Lato for text and Phosphor regular icons, as in QtUiLib. The monospace font is not decided: use the system font behind one function |
 | D18 | Configuration folder | `.qtzettel` in the repository root, with a file `config` of `key = value` lines. The app does not read the folder of the reference app |
-| D19 | OpenSSL | OpenSSL 3 from Homebrew, found with `find_package(OpenSSL)` |
+| D19 | OpenSSL | OpenSSL 3 from Homebrew on macOS, found with `find_package(OpenSSL)`. On Android, the OpenSSL 3 of android_openssl of KDAB in the SDK: Qt Network loads the same libraries. The project builds no OpenSSL |
 | D20 | SSH host keys | A `known_hosts` file of the app. The app asks the user at the first connection. A changed key stops the sync |
 | D21 | Key types | ED25519, ECDSA and RSA. No DSA |
 
@@ -143,7 +143,7 @@ temporary folder.
 | libssh2 | libssh2-1.11.1 | `external/libssh2` | SSH transport of libgit2 | BSD-3-Clause |
 | md4c | v0.6.0 | `external/md4c` | Markdown parser | MIT |
 | QtKeychain | 0.18.0 | `external/qtkeychain` | Tokens, private keys, passphrases | BSD-3-Clause |
-| OpenSSL | 3.x from Homebrew | installed | Crypto of libssh2, key generation | Apache-2.0 |
+| OpenSSL | 3.x from Homebrew. On Android, 3.1.8 of android_openssl | installed | Crypto of libssh2, HTTPS of libgit2 on Android, key generation | Apache-2.0 |
 | Phosphor icons | the version in the lock file of QtUiLib | `external/qtuilib/node_modules`, through `qtuilib_phosphor_icons()` | Icons | MIT |
 
 Never add a library version that is less than 7 days old.
