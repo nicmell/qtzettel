@@ -16,6 +16,7 @@ A Qt Quick app for Qt 6.12, styled with QtUiLib, with StorageKit for the storage
 - `tests/`: `tst_app` loads the main window, and imports StorageKit at run time.
 - `external/qtuilib` and `external/storagekit`: QtUiLib and StorageKit, as git submodules. They build with their own rules: without the strict macros of Qt, `-Weverything`, clang-tidy and `-Werror`. Their headers are system headers here.
 - `cmake/QtZettelChecks.cmake`: `qtzettel_checks(<target>)` gives a target of the project the warnings, the strict macros of Qt and the lint tests of its files.
+- `plans/`: one plan for each phase of version 1, and one for the changes to StorageKit. `plans/README.md` is the index.
 
 ## Conventions
 

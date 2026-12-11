@@ -1,0 +1,223 @@
+# Plans for version 1
+
+This folder holds one plan for each phase of version 1 of QtZettel, and one plan for the changes to
+StorageKit. A new session receives one plan and builds that phase.
+
+## How to use a plan
+
+1. Read `CLAUDE.md`, then this file, then the plan of your phase.
+2. Do the steps of the plan in order. Each step is one branch and one pull request.
+3. Write the tests of a step before its code. Each test in a plan names the bug that it catches.
+4. Run `cmake --workflow --preset gate` before each push. The pre-push hook runs it too.
+5. At the end, write the report that the section "Report back" of the plan asks for.
+
+If a fact in a plan disagrees with the code, the code is right. Stop, and report the difference.
+
+A plan copies the requirements that it needs. You do not need the specification to build a phase.
+
+The product follows a functional specification of a reference app. Work from these plans only. Do
+not search for the reference app, its user guide or its release notes.
+
+## Sources
+
+| Document | Where |
+|---|---|
+| Functional specification (English) | https://claude.ai/artifact/JdLmBoaFJUPoTyhLa6YcDe |
+| Plan of version 1 with mockups and decisions (Italian) | https://claude.ai/artifact/V7xM33gD9ZNTLuTqzAqLUK |
+
+Both are private documents. The mockups are in the second document, in seven drawings.
+
+## Scope of version 1
+
+Version 1 is a desktop app for macOS. Each screen must also work at the width of a phone, because
+the Android version comes later.
+
+Version 1 has three areas:
+
+- Notes: the notes list, the editor, the viewer, Markdown, links, metadata and search.
+- Repositories: collections of notes that the app keeps in its own data folder.
+- Sync: Git over HTTPS and SSH, and access to GitHub with a personal access token.
+
+These parts of the specification are not in version 1: note types, attachments, memo, revisions,
+templates, saved searches, calendar, gallery, citations, encryption, app lock, backups, sharing,
+themes, fonts, shortcut remapping, languages and plugins.
+
+## Decisions
+
+| ID | Decision | Outcome |
+|---|---|---|
+| D1 | Files of private repositories | `NoteStore` uses `Dir` and `File` of StorageKit with a `file://` root in the app data folder. StorageKit changes first: see `storagekit.md` |
+| D2 | Location on desktop | `AppDataLocation/repositories/<id>`. Each repository has the action "Show in Finder" |
+| D3 | Markdown parser and viewer | md4c 0.6.0, and a viewer made of blocks: one `ListView` with one delegate for each block type |
+| D4 | Frontmatter | Our parser, for flat maps of scalars and lists. The app changes one line of a key and never rewrites the block |
+| D5 | Index and search | SQLite FTS5 through Qt Sql. One database for each repository, which the app can rebuild from the files |
+| D6 | Formulas | Not rendered. The viewer shows the source of a formula in a box |
+| D7 | Code coloring | Not in version 1. Code blocks use a monospace font with no colors |
+| D8 | Maps | Not in version 1. A map link shows as plain text |
+| D9 | Emoji aliases and read aloud | Not in version 1 |
+| D10 | SSH | In version 1, with libssh2 and OpenSSL. A key manager for SSH keys |
+| D11 | GitHub access | A personal access token only. No OAuth flow |
+| D12 | Secrets | QtKeychain 0.18.0 as a submodule |
+| D13 | libgit2 | Tag v1.9.7, static, no tests, no CLI, HTTPS through SecureTransport on macOS |
+| D14 | Recycle bin | In version 1: move, list, restore, expiry after 7 days. It lives outside the Git tree |
+| D15 | Scope limits | In: text snippets. Out: saved searches, templates, shortcut remapping, a folder tree in the sidebar |
+| D16 | Layout | Three width classes: under 600 px, 600 to 899 px, 900 px and more. The right panel is fixed from 1200 px. `ControlSize.Touch` only on Android |
+| D17 | Fonts and icons | Lato for text and Phosphor regular icons, as in QtUiLib. The monospace font is not decided: use the system font behind one function |
+| D18 | Configuration folder | `.qtzettel` in the repository root, with a file `config` of `key = value` lines. The app does not read the folder of the reference app |
+| D19 | OpenSSL | OpenSSL 3 from Homebrew, found with `find_package(OpenSSL)` |
+| D20 | SSH host keys | A `known_hosts` file of the app. The app asks the user at the first connection. A changed key stops the sync |
+| D21 | Key types | ED25519, ECDSA and RSA. No DSA |
+
+## Architecture
+
+The code has four layers. Each layer calls only the layer below it.
+
+| Layer | Target | Content |
+|---|---|---|
+| Interface | `qtzettel_ui`, QML module `QtZettel` | QML files that use QtUiLib components |
+| Models for QML | `qtzettel_ui` | C++ types that QML creates: list models and controllers |
+| Core | `qtzettel_core` | C++ with no QML: files, parser, index, Git, GitHub, secrets |
+| Data | none | The repository folder, the local data of the app, the Git remote |
+
+Rules:
+
+- A QML file never opens a file, a database or libgit2.
+- `qtzettel_core` does not link Qt Quick. Its tests run with no window.
+- Slow work runs on worker threads: scans, index queries, file work and Git. The core gives the
+  result back on the thread of the caller.
+- Each thread that uses SQLite has its own connection.
+- One Git repository works on one thread at a time.
+
+### Folders
+
+| Path | Content |
+|---|---|
+| `src/core/` | The target `qtzettel_core` (phase 0 creates it) |
+| `src/app/` | `main.cpp`, the QML files, the C++ models for QML, `icons/` |
+| `tests/` | One test program for each unit: `tst_<unit>.cpp` |
+| `external/` | The submodules |
+
+### Data of the app
+
+`<data>` is `QStandardPaths::AppDataLocation`. On macOS that is
+`~/Library/Application Support/QtZettel`.
+
+| Path | Content | Can the app rebuild it? |
+|---|---|---|
+| `<data>/repositories/<id>/` | The note files, `.qtzettel/config`, `.git/` | No. It is the source of truth |
+| `<data>/repositories.json` | The list of repositories with their local properties | No |
+| `<data>/index/<id>.sqlite` | The index of a repository | Yes, from the files |
+| `<data>/state/<id>.sqlite` | Open counts, recent notes, history, cursor positions | No. It stays on the device |
+| `<data>/trash/<id>/` | The recycle bin of a repository | No |
+| `<data>/keys.json` | The SSH keys: names, types and public keys. Private keys are in the keychain | No |
+| `<data>/known_hosts` | SSH host keys that the user accepted | No |
+| `<data>/logs/<id>.log` | The sync log of a repository | No |
+
+Tests never use `<data>`. Each core type takes its base folder as a parameter, and a test passes a
+temporary folder.
+
+### Libraries
+
+| Library | Version | Folder | Use | License |
+|---|---|---|---|---|
+| QtUiLib | pinned commit | `external/qtuilib` | Controls style and components | BSD-3-Clause |
+| StorageKit | pinned commit | `external/storagekit` | File access | No license file |
+| libgit2 | v1.9.7 | `external/libgit2` | Git | GPL-2.0 with linking exception |
+| libssh2 | libssh2-1.11.1 | `external/libssh2` | SSH transport of libgit2 | BSD-3-Clause |
+| md4c | v0.6.0 | `external/md4c` | Markdown parser | MIT |
+| QtKeychain | 0.18.0 | `external/qtkeychain` | Tokens, private keys, passphrases | BSD-3-Clause |
+| OpenSSL | 3.x from Homebrew | installed | Crypto of libssh2, key generation | Apache-2.0 |
+| Phosphor icons | regular set | `src/app/icons/` | Icons | MIT |
+
+Never add a library version that is less than 7 days old.
+
+## Conventions
+
+- Each target of the project calls `qtzettel_checks`. The submodules do not.
+- A change to QtUiLib or StorageKit lands in its own repository first. Then the submodule moves.
+- Text that the user sees is English in the code, inside `qsTr()`.
+- A commit subject has the form `type: sentence`, as in the history of this repository.
+- If the tests of a step pass, the gate passes and the pull request is open, the step is complete.
+- A core type that needs the time, a folder or a secret store takes it as a parameter. Tests pass
+  their own.
+- Time each compile with `/usr/bin/time -l`, and keep the wall time and the maximum RSS in the
+  project memory.
+
+### Touch and desktop
+
+The specification describes touch gestures. On desktop, each gesture has a second way:
+
+| Gesture in a requirement | Desktop |
+|---|---|
+| Long-press | Right-click opens the same menu or does the same action |
+| Swipe that opens a drawer | A button opens it. At 900 px and more the sidebar is a fixed column |
+| Pull to refresh | A refresh button, and the standard refresh key |
+| Double tap | Double click |
+
+The touch gestures stay active on desktop, for the Android version.
+
+### Width classes
+
+| Width | Sidebar | Notes list | Note | Right panel |
+|---|---|---|---|---|
+| Under 600 px | `Drawer` from the left | Full page | Full page over the list | `Drawer` from the right |
+| 600 to 899 px | `Drawer` from the left | Fixed column | Column beside the list | `Drawer` from the right |
+| 900 px and more | Fixed column of 232 px | Fixed column | Column beside the list | `Drawer` from the right. Fixed column from 1200 px |
+
+## Phases
+
+| Plan | Steps of the version 1 plan | Needs |
+|---|---|---|
+| `storagekit.md` part A | none | nothing |
+| `phase-0-foundations.md` | 1, 2 | nothing |
+| `phase-1-repositories-and-files.md` | 3 to 6 | phase 0, and `storagekit.md` part A merged |
+| `phase-2-markdown-and-index.md` | 7 to 11 | phase 1 |
+| `phase-3-explorer-and-navigation.md` | 12 to 14 | phase 2 |
+| `phase-4-viewer.md` | 15 to 17 | phase 3 |
+| `phase-5-editor.md` | 18 to 22 | phase 4 |
+| `phase-6-search.md` | 23 | phase 3. It can run before phase 4 |
+| `phase-7-git.md` | 24 to 29 | phase 5 |
+| `phase-8-github.md` | 30, 31 | phase 7 |
+| `phase-9-closing.md` | 32, 33 | all phases |
+| `storagekit.md` part B | none | Before the Android version, not before version 1 |
+
+The author of the plans refreshes a plan before its phase starts, from the reports of the phases
+before it. The types and functions in a plan are a starting design. The phase that builds a type
+decides its final form and reports it.
+
+## Defaults for open questions
+
+The specification leaves these points open. Use the default until the analyst answers.
+
+| ID | Question | Default |
+|---|---|---|
+| Q-01 | Character that replaces a forbidden character in a file name | `_` |
+| Q-02 | How the date and the title make the name of a new note | Date, one space, title: `20260305 Budget.md` |
+| Q-03 | A date in the file name and a `date` key together | The `date` key wins |
+| Q-04 | A `date` value of 6 to 13 digits | A prefix of `yyyyMMddHHmmss`. Ignore an odd last digit |
+| Q-05 | Two notes with the same name in different folders | First the folder of the note that holds the link, then the shortest path |
+| Q-06 | A tap on a link to a note that does not exist | The app offers to create the note |
+| Q-07 | After an extract, a link replaces the selected text | Yes, in the link format that the user chose |
+| Q-08 | A rename of a note updates the links to it | No. Before the rename, the app says how many notes link to the note |
+| Q-09 | What focus mode changes | It hides the bars, the sidebar and the panels. The text stays in a centered column |
+| Q-10 | Toolbar actions for text configuration, icons and sync tags | Not built until the analyst answers |
+| Q-11 | Markup of the underline action | `<u>text</u>` |
+| Q-12 | Languages with code coloring | None: code coloring is not in version 1 |
+| Q-14 | Difference between pin, bookmark and star | Pin: top of the list, key `pin: true`. Bookmark: key `bookmark: true` and a section in the sidebar. Star reads as bookmark |
+| Q-15 | Filter chips of search | Current folder, and the tags that the results hold |
+| Q-16 | Tags tab of the right panel | The tags of the open note |
+| Q-17 | Word order in a search | Free |
+| Q-18 | Choices of the add-note button | Ask for the title, or create a fleeting note at once |
+| Q-21 | Where snippets live | In the app data folder. Sync does not carry them |
+| Q-25 | Sync-trash folder | None. With Git, deleted files stay in the history. The guard of GIT-09 applies |
+| Q-26 | Reset of a Git repository | After a confirmation, the local branch goes back to the state of the remote branch. The app lists the files that change first |
+| Q-28 | Default pause of auto-save | 2 seconds |
+| Q-32 | Default trigger aliases | Only the ones in the table of EDIT-15 |
+| Q-33 | TOC symbol `round` | Same as `circle` |
+| Q-34 | `${key}$` with a list value | The values, joined with a comma and a space |
+| Q-35 | Org markup in view mode | None. An `.org` note shows as plain text. The app reads `:ID:` only |
+| Q-36 | File encoding | UTF-8 only. A file that is not valid UTF-8 opens read-only |
+| Q-39 | Open counts, recent notes, history | They stay on the device |
+| Q-40 | Reverse order of the list | Yes, with a command that reverses the order |
+| TB-04 | The 11 Markdown buttons, which the specification does not list | Bold, italic, strikethrough, highlight, inline code, code block, superscript, subscript, underline, spoiler, comment |
+| REPO-17 | `*` in `excluded_paths` and the `/` character | `*` also matches `/`, because the rule says any run of characters |
