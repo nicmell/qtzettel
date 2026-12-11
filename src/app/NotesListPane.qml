@@ -29,10 +29,10 @@ Page {
             }
 
             Label {
-                Layout.fillWidth: true
                 variant: Label.Heading5
                 elide: Label.ElideRight
                 text: qsTr("Notes")
+                Layout.fillWidth: true
             }
         }
     }
