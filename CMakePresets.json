@@ -33,7 +33,10 @@
       "name": "dev",
       "inherits": "base",
       "displayName": "Debug build for development, read by clangd",
-      "binaryDir": "${sourceDir}/build"
+      "binaryDir": "${sourceDir}/build",
+      "cacheVariables": {
+        "CMAKE_CXX_FLAGS": "-DQT_QML_DEBUG"
+      }
     },
     {
       "name": "gate",

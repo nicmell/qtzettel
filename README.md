@@ -18,6 +18,9 @@ ctest --preset dev
 The app is `build/src/app/QtZettel.app`. If Qt is not on the `PATH`, set `QT_ROOT_DIR` to it,
 such as `/opt/qt/6.12.0/macos`.
 
+The `dev` preset defines `QT_QML_DEBUG`, which the QML live preview in `.mcp.json` needs. Do not
+ship that app: when it starts with `-qmljsdebugger`, its QML debug service opens a port.
+
 ## Checks
 
 ```sh
@@ -29,10 +32,12 @@ clang-format, clazy, qmlformat and qmllint. The pre-push hook runs it.
 
 ## Dependencies
 
-| Library | Folder | License |
+| Dependency | Folder | License |
 |---|---|---|
 | [QtUiLib](https://github.com/nicmell/qtuilib) | `external/qtuilib` | BSD-3-Clause, and the licenses of Qt for the files that come from Qt |
 | [StorageKit](https://github.com/nicmell/StorageKit) | `external/storagekit` | No license file |
 | Qt 6.12 | installed | LGPL-3.0, GPL or commercial |
+| [Agent skills of Qt](https://github.com/TheQtCompanyRnD/agent-skills) | `.claude/skills`, `.claude/agents` | BSD-3-Clause |
 
-The two libraries are git submodules, each pinned to a commit.
+The two libraries are git submodules, each pinned to a commit. The agent skills are a copy of four
+skills and two agents of commit `6b14b70`.
