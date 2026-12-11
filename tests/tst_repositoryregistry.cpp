@@ -37,6 +37,10 @@ private Q_SLOTS:
   void firstStartMakesARepositoryWithAnIntroductionNote();
   void renameKeepsTheFolder();
   void removeLeavesTheOtherRepositories();
+  void loadRefusesAListOfAnotherShape_data();
+  void loadRefusesAListOfAnotherShape();
+  void loadRefusesAListThatContradictsItself_data();
+  void loadRefusesAListThatContradictsItself();
 };
 
 void tst_RepositoryRegistry::init() { QTest::failOnWarning(); }
@@ -141,6 +145,45 @@ void tst_RepositoryRegistry::removeLeavesTheOtherRepositories() {
   QFile file(keptNote);
   QVERIFY(file.open(QIODevice::ReadOnly));
   QCOMPARE(file.readAll(), "kept\n"_ba);
+}
+
+void tst_RepositoryRegistry::loadRefusesAListOfAnotherShape_data() {
+  QTest::addColumn<QByteArray>("json");
+  QTest::newRow("not an object") << "[]"_ba;
+  QTest::newRow("no list") << "{}"_ba;
+  QTest::newRow("list that is not an array") << R"({"repositories": {}})"_ba;
+}
+
+void tst_RepositoryRegistry::loadRefusesAListOfAnotherShape() {
+  QFETCH(QByteArray, json);
+  const QTemporaryDir data;
+  QVERIFY(data.isValid());
+  QVERIFY(writeFile(data.filePath(AppPaths::repositoryList()), json));
+
+  QVERIFY(!RepositoryRegistry::load(AppPaths(data.path())));
+}
+
+void tst_RepositoryRegistry::loadRefusesAListThatContradictsItself_data() {
+  QTest::addColumn<QByteArray>("json");
+  const QByteArray first =
+      QUuid::createUuid().toByteArray(QUuid::WithoutBraces);
+  const QByteArray other =
+      QUuid::createUuid().toByteArray(QUuid::WithoutBraces);
+  QTest::newRow("two repositories with one ID")
+      << R"({"repositories": [{"id": ")" + first +
+             R"(", "title": "A"}, {"id": ")" + first + R"(", "title": "B"}]})";
+  QTest::newRow("start repository that is not in the list")
+      << R"({"repositories": [{"id": ")" + first +
+             R"(", "title": "A"}], "startRepository": ")" + other + R"("})";
+}
+
+void tst_RepositoryRegistry::loadRefusesAListThatContradictsItself() {
+  QFETCH(QByteArray, json);
+  const QTemporaryDir data;
+  QVERIFY(data.isValid());
+  QVERIFY(writeFile(data.filePath(AppPaths::repositoryList()), json));
+
+  QVERIFY(!RepositoryRegistry::load(AppPaths(data.path())));
 }
 
 QTEST_GUILESS_MAIN(tst_RepositoryRegistry)

@@ -65,7 +65,11 @@ std::expected<QList<BinItem>, QString> RecycleBin::items() const {
     return std::unexpected(tr("%1 is not valid JSON: %2")
                                .arg(m_indexPath, parseError.errorString()));
   }
-  const QJsonArray list = document.object().value(u"items"_s).toArray();
+  const QJsonValue entries = document.object().value(u"items"_s);
+  if (!document.isObject() || !entries.isArray()) {
+    return std::unexpected(tr("%1 holds no list of items").arg(m_indexPath));
+  }
+  const QJsonArray list = entries.toArray();
   QList<BinItem> items;
   items.reserve(list.size());
   for (const QJsonValueConstRef value : list) {

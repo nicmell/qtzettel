@@ -87,6 +87,35 @@ std::optional<Repository> fromJson(const QJsonObject &object) {
   };
 }
 
+// The repositories of `list`, each with an ID of its own.
+std::expected<QList<Repository>, QString>
+repositoriesFrom(const QJsonValue &list) {
+  if (!list.isArray()) {
+    return std::unexpected(
+        RepositoryRegistry::tr("%1 holds no list of repositories")
+            .arg(AppPaths::repositoryList()));
+  }
+  const QJsonArray entries = list.toArray();
+  QList<Repository> repositories;
+  repositories.reserve(entries.size());
+  for (const QJsonValueConstRef value : entries) {
+    std::optional<Repository> repository = fromJson(value.toObject());
+    if (!repository) {
+      return std::unexpected(
+          RepositoryRegistry::tr("%1 holds a repository with no valid ID")
+              .arg(AppPaths::repositoryList()));
+    }
+    if (std::ranges::find(repositories, repository->id, &Repository::id) !=
+        repositories.cend()) {
+      return std::unexpected(
+          RepositoryRegistry::tr("%1 holds the ID %2 two times")
+              .arg(AppPaths::repositoryList(), idText(repository->id)));
+    }
+    repositories.append(*std::move(repository));
+  }
+  return repositories;
+}
+
 QString welcomeText() {
   return RepositoryRegistry::tr(
       "# Welcome\n"
@@ -124,18 +153,20 @@ RepositoryRegistry::load(const AppPaths &paths) {
             .arg(AppPaths::repositoryList(), parseError.errorString()));
   }
   const QJsonObject root = document.object();
-  const QJsonArray list = root.value(u"repositories"_s).toArray();
-  for (const QJsonValueConstRef value : list) {
-    std::optional<Repository> repository = fromJson(value.toObject());
-    if (!repository) {
-      return std::unexpected(tr("%1 holds a repository with no valid ID")
-                                 .arg(AppPaths::repositoryList()));
-    }
-    registry.m_repositories.append(*std::move(repository));
+  auto repositories = repositoriesFrom(
+      document.isObject() ? root.value(u"repositories"_s) : QJsonValue());
+  if (!repositories) {
+    return std::unexpected(repositories.error());
   }
-  const QUuid start =
-      QUuid::fromString(root.value(u"startRepository"_s).toString());
-  if (!start.isNull()) {
+  registry.m_repositories = *std::move(repositories);
+  if (root.contains(u"startRepository"_s)) {
+    const QUuid start =
+        QUuid::fromString(root.value(u"startRepository"_s).toString());
+    if (!registry.find(start)) {
+      return std::unexpected(
+          tr("%1 names a start repository that is not in the list")
+              .arg(AppPaths::repositoryList()));
+    }
     registry.m_startRepository = start;
   }
   return registry;
@@ -244,8 +275,11 @@ RepositoryRegistry::reorder(const QList<QUuid> &order) {
   QList<Repository> repositories;
   repositories.reserve(order.size());
   for (const QUuid id : order) {
-    repositories.append(
-        *std::ranges::find(m_repositories, id, &Repository::id));
+    const auto found = std::ranges::find(m_repositories, id, &Repository::id);
+    if (found == m_repositories.cend()) {
+      return std::unexpected(tr("No repository has the ID %1").arg(idText(id)));
+    }
+    repositories.append(*found);
   }
   return commit(std::move(repositories), m_startRepository);
 }

@@ -61,6 +61,8 @@ private Q_SLOTS:
   void deleteOf1200FilesMovesAll();
   void deleteWithAnIndexThatCannotBeWrittenMovesNothing();
   void expiredItemThatCannotBeRemovedDoesNotFailADelete();
+  void deleteRefusesAnIndexOfAnotherShape_data();
+  void deleteRefusesAnIndexOfAnotherShape();
 };
 
 void tst_RecycleBin::init() { QTest::failOnWarning(); }
@@ -215,6 +217,28 @@ void tst_RecycleBin::expiredItemThatCannotBeRemovedDoesNotFailADelete() {
   folder.passDays(8);
   const auto second = bin.moveToBin({u"New.md"_s});
   QVERIFY2(second, errorOf(second).constData());
+}
+
+void tst_RecycleBin::deleteRefusesAnIndexOfAnotherShape_data() {
+  QTest::addColumn<QByteArray>("json");
+  QTest::newRow("not an object") << "[]"_ba;
+  QTest::newRow("no list") << "{}"_ba;
+  QTest::newRow("list that is not an array") << R"({"items": {}})"_ba;
+}
+
+void tst_RecycleBin::deleteRefusesAnIndexOfAnotherShape() {
+  QFETCH(QByteArray, json);
+  DataFolder folder;
+  QVERIFY(folder.makeRepository());
+  QVERIFY(folder.put(u"Ideas.md"_s, "ideas\n"));
+  QVERIFY(QDir().mkpath(folder.trashPath()));
+  const QString index = folder.trashPath() + u"/index.json"_s;
+  QVERIFY(writeFile(index, json));
+  RecycleBin bin = folder.bin(7);
+
+  QVERIFY(!bin.moveToBin({u"Ideas.md"_s}));
+  QCOMPARE(contentOf(index), json);
+  QCOMPARE(folder.contentOf(u"Ideas.md"_s), "ideas\n"_ba);
 }
 
 QTEST_GUILESS_MAIN(tst_RecycleBin)
