@@ -13,6 +13,7 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "CMAKE_PREFIX_PATH": "$env{QT_ROOT_DIR}",
+        "OPENSSL_ROOT_DIR": "/opt/homebrew/opt/openssl@3",
         "CMAKE_EXPORT_COMPILE_COMMANDS": true,
         "CMAKE_OSX_SYSROOT": "macosx",
         "CMAKE_COMPILE_WARNING_AS_ERROR": true,

@@ -211,7 +211,7 @@ not see it (D14).
 
 ### Step 3: `RepositoryRegistry`
 
-Branch: `repository-registry`. Tests in `tests/tst_repositoryregistry.cpp`.
+Tests in `tests/tst_repositoryregistry.cpp`.
 
 | Test | Bug that it catches |
 |---|---|
@@ -226,7 +226,7 @@ Build `AppPaths` in this step.
 
 ### Step 4: `NoteStore`, names and dates
 
-Branch: `note-store`. Tests in `tests/tst_notestore.cpp`, `tests/tst_filenames.cpp` and
+Tests in `tests/tst_notestore.cpp`, `tests/tst_filenames.cpp` and
 `tests/tst_dateformatter.cpp`.
 
 | Test | Bug that it catches |
@@ -253,7 +253,7 @@ Branch: `note-store`. Tests in `tests/tst_notestore.cpp`, `tests/tst_filenames.c
 
 ### Step 5: `RepositoryConfig`
 
-Branch: `repository-config`. Tests in `tests/tst_repositoryconfig.cpp`.
+Tests in `tests/tst_repositoryconfig.cpp`.
 
 | Test | Bug that it catches |
 |---|---|
@@ -267,7 +267,7 @@ Branch: `repository-config`. Tests in `tests/tst_repositoryconfig.cpp`.
 
 ### Step 6: `RecycleBin`
 
-Branch: `recycle-bin`. Tests in `tests/tst_recyclebin.cpp`.
+Tests in `tests/tst_recyclebin.cpp`.
 
 | Test | Bug that it catches |
 |---|---|

@@ -23,8 +23,6 @@ version 1 plan.
 
 ## Step 32: small screens
 
-Branch: `small-screens`.
-
 ### Screenshot test
 
 Add `tests/tst_screens.cpp`. It follows `tst_gallery.cpp` of QtUiLib:
@@ -81,8 +79,6 @@ Look at each image. Fix each of these:
 Put the folder of images in the pull request description, not in the repository.
 
 ## Step 33: measures
-
-Branch: `measures`.
 
 Add a helper that builds a repository of 10,000 notes of about 300 words each, from a fixed seed.
 Add a program `tests/bench_core.cpp` that prints these numbers:

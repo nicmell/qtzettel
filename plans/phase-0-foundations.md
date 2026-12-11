@@ -11,6 +11,7 @@ plan.
 - Decisions that apply: D3, D10, D12, D13, D16 and D19. See `README.md` in this folder.
 - Homebrew has OpenSSL 3 on this machine, at `/opt/homebrew/opt/openssl@3`. On 2026-12-11 it was
   version 3.6.3.
+- The CMake on the `PATH` is 4.4.0, from Homebrew.
 - The Qt install at `/opt/qt/6.12.0/macos` has Qt Sql, Qt Concurrent and Qt Network.
 - libgit2 has some hundreds of C files. Before the first build, look at the memory rules of the
   global instructions.
@@ -24,14 +25,13 @@ plan.
 | The submodules are added inside `block()`, with `CMAKE_COMPILE_WARNING_AS_ERROR OFF` and `SYSTEM` | `CMakeLists.txt:23-27` |
 | `CMAKE_CXX_CLANG_TIDY` is set after the block, so clang-tidy skips the submodules | `CMakeLists.txt:29-31` |
 | The gate preset puts the sanitizer flags in `CMAKE_CXX_FLAGS` only. C code gets none | `CMakePresets.json:45-46` |
+| The preset `base` turns the warnings of the kinds `dev` and `deprecated` into errors | `CMakePresets.json:22-30` |
 | `qtzettel_checks` adds the strict Qt macros, `-Weverything` for each source, and the lint tests | `cmake/QtZettelChecks.cmake:46-66` |
 | The test `tst_app` runs with `QT_QPA_PLATFORM=offscreen` | `tests/CMakeLists.txt:10-12` |
 | `qtzettel_ui` is a static library with the QML module `QtZettel` and one file, `Main.qml` | `src/app/CMakeLists.txt:1-7` |
 | `Main.qml` is a window of 640 by 480 with one label | `src/app/Main.qml` |
 
 ## Step 1: build and dependencies
-
-Branch: `dependencies`.
 
 ### Submodules
 
@@ -51,13 +51,16 @@ For each library, add the submodule, check out the tag inside it, and stage the 
 3. Before the block, call `find_package(OpenSSL 3 REQUIRED)`.
 4. In the hidden preset `base`, add the cache variable `OPENSSL_ROOT_DIR` with the value
    `/opt/homebrew/opt/openssl@3`.
-5. At the start of the block, set `CMAKE_POLICY_DEFAULT_CMP0077` and
-   `CMAKE_POLICY_DEFAULT_CMP0126` to `NEW`. Set `BUILD_SHARED_LIBS` and `BUILD_TESTING` to `OFF`.
-6. Add the four folders in this order: md4c, libssh2, libgit2, QtKeychain. Use `SYSTEM` and
+5. At the start of the block, set `CMAKE_POLICY_VERSION_MINIMUM` to `3.10`, and
+   `CMAKE_POLICY_DEFAULT_CMP0077` and `CMAKE_POLICY_DEFAULT_CMP0126` to `NEW`. Set
+   `BUILD_SHARED_LIBS` and `BUILD_TESTING` to `OFF`.
+6. Then set `CMAKE_C_STANDARD` to `11` and `CMAKE_C_EXTENSIONS` to `ON`, for md4c and libssh2.
+   Unset both before libgit2, which sets its own values.
+7. Add the four folders in this order: md4c, libssh2, libgit2, QtKeychain. Use `SYSTEM` and
    `EXCLUDE_FROM_ALL`. Set the variables of the table below before each one.
-7. After the block, add one interface target for libgit2. It links `libgit2package`, and it adds
+8. After the block, add one interface target for libgit2. It links `libgit2package`, and it adds
    `external/libgit2/include` as a system include folder.
-8. Add `src/core/CMakeLists.txt` with the static library `qtzettel_core`. Call
+9. Add `src/core/CMakeLists.txt` with the static library `qtzettel_core`. Call
    `qtzettel_checks(qtzettel_core)`. Add the folder before `src/app`.
 
 | Library | Variables |
@@ -82,7 +85,9 @@ Each trap comes from the sources of the library at its tag.
 
 1. libgit2 asks for CMake 3.5.1 and libssh2 for 3.7. With those versions, `option()` and
    `set(... CACHE ...)` replace a normal variable of the same name. The two policy defaults of
-   change 5 stop that. After the configure, read the values with `cmake -LA build`.
+   change 5 stop that. The values then stay in normal variables, which `cmake -LA` does not show:
+   it shows `USE_HTTPS` and `USE_SSH` empty. Read the list "Enabled features" in the output of the
+   configure, and `git2_features.h` in the build folder of libgit2.
 2. libgit2 looks for libssh2 at configure time, first with `pkg-config` and then with
    `find_library`. The submodule has no library file at that time. The variables of the table
    give libgit2 the answer.
@@ -92,12 +97,26 @@ Each trap comes from the sources of the library at its tag.
    against a target that is not built. Then libgit2 has no support for keys from memory. QtZettel
    keeps keys in the keychain, so it needs that support. The cache variable gives the answer.
 5. `libgit2package` gives no include folder to a target that links it from the build tree. That
-   is why change 7 exists.
+   is why change 8 exists.
 6. `BUILD_TRANSLATIONS` of QtKeychain is `ON` by default and needs Qt LinguistTools.
 7. libssh2 uses `BUILD_TESTING` for its own tests. md4c adds a folder for its command-line tool.
    After the configure, list the targets. Make sure that no example, tool or test of a library
    builds.
 8. The gate does not put sanitizer flags on C code. Leave it so.
+
+Traps 9 to 11 come from a probe of this block with the flags of the preset, on 2026-12-11.
+
+9. For a project that asks for a CMake version under 3.10, CMake 4.4 prints a warning that starts
+   with `Compatibility with CMake < 3.10 will be removed`. The preset turns that warning into an
+   error, so the configure stops at libssh2 and at libgit2. `CMAKE_POLICY_VERSION_MINIMUM` of
+   change 5 gives both projects the policies of 3.10. CMake documents this variable for a project
+   of a third party that `add_subdirectory()` adds.
+10. libgit2 writes `CMAKE_C_STANDARD` 90 and `CMAKE_C_EXTENSIONS` `OFF` into the cache. The first
+    configure passes. From the second configure on, md4c and libssh2 take these values: md4c stops
+    at `inline`, and libssh2 does not find `memset_s`. The gate configures again at each run.
+    Change 6 gives md4c and libssh2 their own values.
+11. The preset also warns about each variable that a library reads before it sets it. The four
+    libraries give about ten of these warnings. They are not errors. Leave them.
 
 ### Tests
 
@@ -114,8 +133,9 @@ File: `tests/tst_libraries.cpp`.
 Notes:
 
 - `git_libgit2_features()` returns the transports.
-- `git_credential_ssh_key_memory_new()` returns an error in a build with no memory support. The
-  test needs a private key in the test file. Generate one for the test only.
+- `git_credential_ssh_key_memory_new()` returns an error in a build with no memory support. In a
+  build with the support, it only copies its strings. Pass a short text in place of a key, so that
+  no private key goes into the repository.
 - For md4c, parse `==x==` with `MD_FLAG_HIGHLIGHT` and count the `MD_SPAN_MARK` spans.
 
 ### Documents
@@ -126,13 +146,12 @@ Notes:
 
 ### Done
 
-- `cmake --workflow --preset gate` passes.
-- The values of the table show in `cmake -LA build-gate`.
+- `cmake --workflow --preset gate` passes two times in a row. The second run configures again.
+- The list "Enabled features" of the configure has HTTPS with SecureTransport and SSH with
+  libssh2. `git2_features.h` defines `GIT_SSH_LIBSSH2_MEMORY_CREDENTIALS`.
 - The wall time and the maximum RSS of the first full build are in the project memory.
 
 ## Step 2: adaptive shell
-
-Branch: `shell`.
 
 ### What QtUiLib gives
 
@@ -206,7 +225,11 @@ The two tests that exist stay: the window loads with no warning, and StorageKit 
 ### Done
 
 - The four tests pass, and `qmllint` reports nothing for the new files.
-- The app starts and shows the four placeholders at 1280 px, 800 px and 390 px.
+- The app starts and shows the four placeholders at 1280 px. At 800 px and 390 px, the sidebar
+  and the right panel show in their open drawers. At 390 px, an open note takes the place of the
+  list. With no screen, grab the window on the offscreen platform with
+  `QQuickWindow::grabWindow()`, and look at the images. Keep the program that grabs them out of
+  the repository.
 
 ## Out of scope
 

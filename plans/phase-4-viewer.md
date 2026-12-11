@@ -178,7 +178,7 @@ the buttons "Rename" and "Delete". A long-press or a right-click on the title sh
 
 ### Step 15: `MarkdownView`
 
-Branch: `markdown-view`. Tests in `tests/tst_notedocumentmodel.cpp` and `tests/tst_app.cpp`.
+Tests in `tests/tst_notedocumentmodel.cpp` and `tests/tst_app.cpp`.
 
 | Test | Bug that it catches |
 |---|---|
@@ -197,7 +197,7 @@ image, and each element of the dialect at 390 px.
 
 ### Step 16: interactions of the viewer
 
-Branch: `viewer-interactions`. Tests in `tests/tst_viewer.cpp` and `tests/tst_app.cpp`.
+Tests in `tests/tst_viewer.cpp` and `tests/tst_app.cpp`.
 
 | Test | Bug that it catches |
 |---|---|
@@ -218,7 +218,7 @@ Branch: `viewer-interactions`. Tests in `tests/tst_viewer.cpp` and `tests/tst_ap
 
 ### Step 17: right panel and information dialog
 
-Branch: `right-panel`. Tests in `tests/tst_app.cpp` and `tests/tst_rightpanel.cpp`.
+Tests in `tests/tst_app.cpp` and `tests/tst_rightpanel.cpp`.
 
 | Test | Bug that it catches |
 |---|---|

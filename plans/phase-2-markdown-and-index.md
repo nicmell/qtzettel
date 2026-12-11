@@ -328,7 +328,7 @@ A heading matches by its text or by its slug (LINK-07).
 
 ### Step 7: `MarkdownParser` and `Frontmatter`
 
-Branch: `markdown-parser`. Tests in `tests/tst_markdownparser.cpp` and `tests/tst_frontmatter.cpp`.
+Tests in `tests/tst_markdownparser.cpp` and `tests/tst_frontmatter.cpp`.
 
 | Test | Bug that it catches |
 |---|---|
@@ -354,7 +354,7 @@ Branch: `markdown-parser`. Tests in `tests/tst_markdownparser.cpp` and `tests/ts
 
 ### Step 8: `NoteMetadata`
 
-Branch: `note-metadata`. Tests in `tests/tst_notemetadata.cpp`.
+Tests in `tests/tst_notemetadata.cpp`.
 
 | Test | Bug that it catches |
 |---|---|
@@ -370,7 +370,7 @@ Branch: `note-metadata`. Tests in `tests/tst_notemetadata.cpp`.
 
 ### Step 9: `NoteIndex` and `LocalState`
 
-Branch: `note-index`. Tests in `tests/tst_noteindex.cpp`.
+Tests in `tests/tst_noteindex.cpp`.
 
 | Test | Bug that it catches |
 |---|---|
@@ -386,7 +386,7 @@ Branch: `note-index`. Tests in `tests/tst_noteindex.cpp`.
 
 ### Step 10: `LinkResolver` and backlinks
 
-Branch: `link-resolver`. Tests in `tests/tst_linkresolver.cpp`.
+Tests in `tests/tst_linkresolver.cpp`.
 
 | Test | Bug that it catches |
 |---|---|
@@ -405,7 +405,7 @@ Branch: `link-resolver`. Tests in `tests/tst_linkresolver.cpp`.
 
 ### Step 11: `SearchQuery`
 
-Branch: `search-query`. Tests in `tests/tst_searchquery.cpp`.
+Tests in `tests/tst_searchquery.cpp`.
 
 | Test | Bug that it catches |
 |---|---|

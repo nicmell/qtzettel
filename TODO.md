@@ -1,53 +1,54 @@
 # TODO
 
-The progress of version 1. Each phase has its plan in `plans/`, and each step is one branch with
-one pull request. The pull request of a step ticks the step here. The last step of a phase also
-ticks the phase. `plans/README.md` says what each phase needs before it starts.
+The progress of version 1. Each phase has its plan in `plans/`, one branch and one pull request.
+Each step is one commit on that branch, and that commit ticks the step here. The commit of the last
+step also ticks the phase. `plans/README.md` says how a phase is built and what it needs before it
+starts.
 
 - [x] StorageKit (`plans/storagekit.md`)
   - [x] Part A: root checks, empty names, `NewOnly` and `File::handle()` (StorageKit `local-roots-and-save-file`)
   - [x] Part B: `file://` roots on Android (StorageKit `local-roots-and-save-file`)
   - [x] The submodule moves to the new commit (`bump-storagekit`)
-- [ ] Phase 0: foundations (`plans/phase-0-foundations.md`)
-  - [ ] Step 1: build and dependencies (`dependencies`)
-  - [ ] Step 2: adaptive shell (`shell`)
+- [x] Phase 0: foundations (`plans/phase-0-foundations.md`)
+  - [x] Step 1: build and dependencies
+  - [x] Step 2: adaptive shell
 - [ ] Phase 1: repositories and files (`plans/phase-1-repositories-and-files.md`)
-  - [ ] Step 3: `RepositoryRegistry` (`repository-registry`)
-  - [ ] Step 4: `NoteStore`, names and dates (`note-store`)
-  - [ ] Step 5: `RepositoryConfig` (`repository-config`)
-  - [ ] Step 6: `RecycleBin` (`recycle-bin`)
+  - [ ] Step 3: `RepositoryRegistry`
+  - [ ] Step 4: `NoteStore`, names and dates
+  - [ ] Step 5: `RepositoryConfig`
+  - [ ] Step 6: `RecycleBin`
 - [ ] Phase 2: Markdown and index (`plans/phase-2-markdown-and-index.md`)
-  - [ ] Step 7: `MarkdownParser` and `Frontmatter` (`markdown-parser`)
-  - [ ] Step 8: `NoteMetadata` (`note-metadata`)
-  - [ ] Step 9: `NoteIndex` and `LocalState` (`note-index`)
-  - [ ] Step 10: `LinkResolver` and backlinks (`link-resolver`)
-  - [ ] Step 11: `SearchQuery` (`search-query`)
+  - [ ] Step 7: `MarkdownParser` and `Frontmatter`
+  - [ ] Step 8: `NoteMetadata`
+  - [ ] Step 9: `NoteIndex` and `LocalState`
+  - [ ] Step 10: `LinkResolver` and backlinks
+  - [ ] Step 11: `SearchQuery`
 - [ ] Phase 3: explorer and navigation (`plans/phase-3-explorer-and-navigation.md`)
-  - [ ] Step 12: the notes list (`notes-list`)
-  - [ ] Step 13: actions on the list (`list-actions`)
-  - [ ] Step 14: sidebar, repositories page and configuration page (`sidebar`)
+  - [ ] Step 12: the notes list
+  - [ ] Step 13: actions on the list
+  - [ ] Step 14: sidebar, repositories page and configuration page
 - [ ] Phase 4: viewer (`plans/phase-4-viewer.md`)
-  - [ ] Step 15: `MarkdownView` (`markdown-view`)
-  - [ ] Step 16: interactions of the viewer (`viewer-interactions`)
-  - [ ] Step 17: right panel and information dialog (`right-panel`)
+  - [ ] Step 15: `MarkdownView`
+  - [ ] Step 16: interactions of the viewer
+  - [ ] Step 17: right panel and information dialog
 - [ ] Phase 5: editor (`plans/phase-5-editor.md`)
-  - [ ] Step 18: editor and save (`editor`)
-  - [ ] Step 19: coloring in edit mode (`markdown-highlighter`)
-  - [ ] Step 20: toolbar (`editor-toolbar`)
-  - [ ] Step 21: triggers, pickers and links (`editor-pickers`)
-  - [ ] Step 22: second window (`note-window`)
+  - [ ] Step 18: editor and save
+  - [ ] Step 19: coloring in edit mode
+  - [ ] Step 20: toolbar
+  - [ ] Step 21: triggers, pickers and links
+  - [ ] Step 22: second window
 - [ ] Phase 6: search (`plans/phase-6-search.md`)
-  - [ ] Step 23: search interface (`search`)
+  - [ ] Step 23: search interface
 - [ ] Phase 7: Git (`plans/phase-7-git.md`)
-  - [ ] Step 24: `GitRepository` (`git-repository`)
-  - [ ] Step 25: credentials and `SecretStore` (`git-credentials`)
-  - [ ] Step 26: `KeyManager` (`key-manager`)
-  - [ ] Step 27: SSH transport (`ssh-transport`)
-  - [ ] Step 28: `SyncService` (`sync-service`)
-  - [ ] Step 29: sync interface (`sync-interface`)
+  - [ ] Step 24: `GitRepository`
+  - [ ] Step 25: credentials and `SecretStore`
+  - [ ] Step 26: `KeyManager`
+  - [ ] Step 27: SSH transport
+  - [ ] Step 28: `SyncService`
+  - [ ] Step 29: sync interface
 - [ ] Phase 8: GitHub (`plans/phase-8-github.md`)
-  - [ ] Step 30: `GitHubClient` (`github-client`)
-  - [ ] Step 31: GitHub interface (`github-interface`)
+  - [ ] Step 30: `GitHubClient`
+  - [ ] Step 31: GitHub interface
 - [ ] Phase 9: closing (`plans/phase-9-closing.md`)
-  - [ ] Step 32: small screens (`small-screens`)
-  - [ ] Step 33: measures (`measures`)
+  - [ ] Step 32: small screens
+  - [ ] Step 33: measures
