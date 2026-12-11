@@ -4,3 +4,15 @@
 [submodule "external/storagekit"]
 	path = external/storagekit
 	url = git@github.com:nicmell/StorageKit.git
+[submodule "external/libgit2"]
+	path = external/libgit2
+	url = https://github.com/libgit2/libgit2
+[submodule "external/libssh2"]
+	path = external/libssh2
+	url = https://github.com/libssh2/libssh2
+[submodule "external/md4c"]
+	path = external/md4c
+	url = https://github.com/mity/md4c
+[submodule "external/qtkeychain"]
+	path = external/qtkeychain
+	url = https://github.com/frankosterfeld/qtkeychain

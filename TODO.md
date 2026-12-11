@@ -10,7 +10,7 @@ starts.
   - [x] Part B: `file://` roots on Android (StorageKit `local-roots-and-save-file`)
   - [x] The submodule moves to the new commit (`bump-storagekit`)
 - [ ] Phase 0: foundations (`plans/phase-0-foundations.md`)
-  - [ ] Step 1: build and dependencies
+  - [x] Step 1: build and dependencies
   - [ ] Step 2: adaptive shell
 - [ ] Phase 1: repositories and files (`plans/phase-1-repositories-and-files.md`)
   - [ ] Step 3: `RepositoryRegistry`

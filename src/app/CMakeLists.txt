@@ -17,7 +17,7 @@ set_target_properties(QtZettel PROPERTIES
     WIN32_EXECUTABLE TRUE
 )
 target_link_libraries(QtZettel PRIVATE
-    qtzettel_ui qtzettel_uiplugin
+    qtzettel_core qtzettel_ui qtzettel_uiplugin
     QtUiLibplugin StorageKit::StorageKit StorageKitplugin
     Qt6::QuickControls2 Qt6::Widgets
 )

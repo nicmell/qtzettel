@@ -12,9 +12,10 @@ A Qt Quick app for Qt 6.12, styled with QtUiLib, with StorageKit for the storage
 
 ## Layout
 
+- `src/core/`: the static library `qtzettel_core`, C++ with no QML, which the tests and the app link. It links libgit2, md4c, QtKeychain and OpenSSL. `GitLibrary` keeps libgit2 initialized while it exists. `main.cpp` creates one before the `QApplication`. The destructor of the `QApplication` waits for the jobs of the global thread pool, so libgit2 outlives them.
 - `src/app/`: `main.cpp`, the app `QtZettel`, and the static library `qtzettel_ui` with the QML module `QtZettel`, which the tests link. `main.cpp` creates a `QApplication`, because the pickers of StorageKit need one, and selects the QtUiLib style before the QML engine exists.
-- `tests/`: `tst_app` loads the main window, and imports StorageKit at run time.
-- `external/qtuilib` and `external/storagekit`: QtUiLib and StorageKit, as git submodules. They build with their own rules: without the strict macros of Qt, `-Weverything`, clang-tidy and `-Werror`. Their headers are system headers here.
+- `tests/`: `tst_app` loads the main window, and imports StorageKit at run time. `tst_libraries` checks the build of libgit2 and md4c: HTTPS, SSH, SSH keys from memory and highlight spans.
+- `external/`: the git submodules, QtUiLib and StorageKit at a commit, and libgit2, libssh2, md4c and QtKeychain at a release tag. One `block()` of `CMakeLists.txt` adds them. They build with their own rules: without the strict macros of Qt, `-Weverything`, clang-tidy and `-Werror`. Their headers are system headers here. The four libraries build only for a target that links them, and the target `git2` links libgit2 with its headers.
 - `cmake/QtZettelChecks.cmake`: `qtzettel_checks(<target>)` gives a target of the project the warnings, the strict macros of Qt and the lint tests of its files.
 - `plans/`: one plan for each phase of version 1, and one for the changes to StorageKit. `plans/README.md` is the index.
 - `TODO.md`: the progress of version 1, with one checkbox for each phase and each step of `plans/`.

@@ -11,6 +11,12 @@ add_test(NAME tst_app COMMAND tst_app)
 set_tests_properties(tst_app PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_LOGGING_RULES=qt.qpa.fonts.warning=false")
 
+qt_add_executable(tst_libraries tst_libraries.cpp)
+target_link_libraries(tst_libraries PRIVATE qtzettel_core git2 md4c Qt6::Test)
+qtzettel_checks(tst_libraries)
+
+add_test(NAME tst_libraries COMMAND tst_libraries)
+
 add_test(NAME qmlpreview-maps-app-qml COMMAND ${CMAKE_COMMAND}
     -DRSP=$<TARGET_PROPERTY:QtZettel,BINARY_DIR>/.rcc/qmlpreview/$<CONFIG>/QtZettel.rsp
     -DSOURCE_DIR=${PROJECT_SOURCE_DIR}/src/app
