@@ -17,6 +17,7 @@ A Qt Quick app for Qt 6.12, styled with QtUiLib, with StorageKit for the storage
 - `external/qtuilib` and `external/storagekit`: QtUiLib and StorageKit, as git submodules. They build with their own rules: without the strict macros of Qt, `-Weverything`, clang-tidy and `-Werror`. Their headers are system headers here.
 - `cmake/QtZettelChecks.cmake`: `qtzettel_checks(<target>)` gives a target of the project the warnings, the strict macros of Qt and the lint tests of its files.
 - `plans/`: one plan for each phase of version 1, and one for the changes to StorageKit. `plans/README.md` is the index.
+- `.claude/skills/` and `.claude/agents/`: the skills `qt-cpp-review`, `qt-qml-review`, `qt-qml` and `qt-ui-design`, and the agents of the two reviews, copied unchanged from the agent skills of Qt. README.md names the commit.
 
 ## Conventions
 
@@ -24,5 +25,7 @@ A Qt Quick app for Qt 6.12, styled with QtUiLib, with StorageKit for the storage
 - Every bug fix comes with a test that fails without it.
 - A change to QtUiLib or StorageKit lands in its own repository first. Then the submodule here moves to the new commit.
 - StorageKit writes its QML module outside `QT_QML_OUTPUT_DIRECTORY`. If a QML file of QtZettel imports StorageKit, `qt_add_qml_module` gets `IMPORT_PATH ${CMAKE_BINARY_DIR}/external/storagekit`: without it, qmllint fails the import. With it, qmllint still reports each call to a method of StorageKit as "can be shadowed" (`compiler`).
+- The lint of `qt-qml-review` takes `--qmllint-args="-I build/qml -I build/external/storagekit"`, after a build of the `dev` preset: without it, qmllint fails the import of QtUiLib.
+- `qt-cpp-review` runs without `analyse`: the gate runs clang-tidy and clazy with the configuration of the project, and `analyse` runs them with the configuration of the skill.
 - The C++, Qt and QML references of the `project-setup` skill of nick-rules state the reason of each setting. The `clean-code` skill holds the design rules.
 - Comments state facts that the code cannot. Rationale goes in README.md or this file.
