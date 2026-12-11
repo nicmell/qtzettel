@@ -19,7 +19,7 @@ set_target_properties(QtZettel PROPERTIES
 target_link_libraries(QtZettel PRIVATE
     qtzettel_core qtzettel_ui qtzettel_uiplugin
     QtUiLibplugin StorageKit::StorageKit StorageKitplugin
-    Qt6::QuickControls2 Qt6::Widgets
+    Qt6::QuickControls2 Qt6::Sql Qt6::Widgets
 )
 qtzettel_checks(QtZettel)
 

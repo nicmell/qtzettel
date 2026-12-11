@@ -30,4 +30,8 @@ if(ANDROID)
     add_test(NAME app-apk-has-openssl COMMAND ${CMAKE_COMMAND}
         -DAPK=${app_apk} -DFILES=${abi_libs}/libssl_3.so,${abi_libs}/libcrypto_3.so
         -P ${PROJECT_SOURCE_DIR}/cmake/ApkContentsCheck.cmake)
+    add_test(NAME app-apk-has-sqlite-driver COMMAND ${CMAKE_COMMAND}
+        -DAPK=${app_apk}
+        -DFILES=${abi_libs}/libplugins_sqldrivers_qsqlite_${CMAKE_ANDROID_ARCH_ABI}.so
+        -P ${PROJECT_SOURCE_DIR}/cmake/ApkContentsCheck.cmake)
 endif()
