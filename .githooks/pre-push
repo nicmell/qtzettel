@@ -1,2 +1,2 @@
 #!/bin/sh
-exec cmake --workflow --preset gate
+cmake --workflow --preset gate && exec cmake --workflow --preset android

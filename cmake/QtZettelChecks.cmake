@@ -22,6 +22,11 @@ if(QTZETTEL_LINT)
     file(STRINGS ${PROJECT_SOURCE_DIR}/clazy-checks.txt QTZETTEL_CLAZY_CHECKS)
 endif()
 
+if(ANDROID)
+    # Without it, the APK targets of one folder share android-build/ and mix their libraries.
+    set(QT_USE_TARGET_ANDROID_BUILD_DIR TRUE CACHE BOOL "Build each APK in android-build-<target>")
+endif()
+
 function(qtzettel_lint_file path)
     cmake_path(RELATIVE_PATH path BASE_DIRECTORY ${PROJECT_SOURCE_DIR} OUTPUT_VARIABLE name)
     if(path MATCHES "\\.(cpp|h)$")
