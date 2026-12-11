@@ -1,0 +1,166 @@
+#include "fileoperations.h"
+
+#include <StorageKit/File.h>
+#include <StorageKit/FileInfo.h>
+
+#include <QCoreApplication>
+#include <QIODevice>
+#include <QList>
+#include <QRandomGenerator>
+#include <QStringTokenizer>
+#include <QtLogging>
+
+#include <cerrno>
+#include <fcntl.h>
+#include <unistd.h>
+
+using namespace Qt::StringLiterals;
+
+namespace {
+
+constexpr int randomDigits = 8;
+constexpr int hexBase = 16;
+
+QString fileError(const char *text, const QString &path,
+                  const QString &reason) {
+  return QCoreApplication::translate("FileOperations", text).arg(path, reason);
+}
+
+QString pathError(const char *text, const QString &path) {
+  return QCoreApplication::translate("FileOperations", text).arg(path);
+}
+
+// `.<name>.<8 hex digits>.tmp` in the folder of `path`. Phase 7 relies on
+// this name.
+QString temporaryPath(const QString &path) {
+  const qsizetype slash = path.lastIndexOf(u'/');
+  const QString random =
+      QString::number(QRandomGenerator::global()->generate(), hexBase)
+          .rightJustified(randomDigits, u'0');
+  return path.left(slash + 1) + u'.' + path.mid(slash + 1) + u'.' + random +
+         u".tmp"_s;
+}
+
+bool writeAll(QIODevice &device, QByteArrayView bytes) {
+  while (!bytes.isEmpty()) {
+    const qint64 written = device.write(bytes.data(), bytes.size());
+    if (written <= 0) {
+      return false;
+    }
+    bytes = bytes.sliced(written);
+  }
+  return true;
+}
+
+bool flushToDrive(int handle) {
+#ifdef Q_OS_DARWIN
+  // fsync() leaves the data in the cache of the drive, which can write it
+  // later and in another order (man 2 fsync). F_FULLFSYNC fails on a file
+  // system that does not support it.
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
+  return ::fcntl(handle, F_FULLFSYNC) == 0 || ::fsync(handle) == 0;
+#else
+  return ::fsync(handle) == 0;
+#endif
+}
+
+// The reason of a failure, or nothing.
+std::expected<void, QString> writeAndFlush(StorageKit::File &file,
+                                           QByteArrayView bytes) {
+  if (!writeAll(file, bytes)) {
+    return std::unexpected(file.errorString());
+  }
+  if (!flushToDrive(file.handle())) {
+    return std::unexpected(qt_error_string(errno));
+  }
+  return {};
+}
+
+} // namespace
+
+std::expected<QDateTime, QString>
+safeWrite(StorageKit::Dir &dir, const QString &path, QByteArrayView bytes) {
+  const QString temporary = temporaryPath(path);
+  StorageKit::File file(dir, temporary);
+  if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+    return std::unexpected(
+        fileError("Could not write %1: %2", path, file.errorString()));
+  }
+  const auto written = writeAndFlush(file, bytes);
+  file.close();
+  // Best effort, below: a temporary file that stays is hidden, and no other
+  // write takes its name.
+  if (!written) {
+    dir.remove(temporary);
+    return std::unexpected(
+        fileError("Could not write %1: %2", path, written.error()));
+  }
+  QDateTime modified = file.fileInfo().lastModified();
+  if (!dir.rename(temporary, path)) {
+    dir.remove(temporary);
+    return std::unexpected(pathError("Could not replace %1", path));
+  }
+  return modified;
+}
+
+std::expected<QByteArray, QString> readFile(const StorageKit::Dir &dir,
+                                            const QString &path) {
+  StorageKit::File file(dir, path);
+  if (!file.open(QIODevice::ReadOnly)) {
+    return std::unexpected(
+        fileError("Could not open %1: %2", path, file.errorString()));
+  }
+  return file.readAll();
+}
+
+std::expected<void, QString> makeFolders(StorageKit::Dir &dir,
+                                         const QString &path) {
+  QString folder;
+  for (const QStringView name : qTokenize(path, u'/', Qt::SkipEmptyParts)) {
+    folder = folder.isEmpty() ? name.toString() : folder + u'/' + name;
+    if (!dir.exists(folder) && !dir.mkdir(folder)) {
+      return std::unexpected(pathError("Could not make the folder %1", folder));
+    }
+  }
+  return {};
+}
+
+std::expected<void, QString> removeTree(StorageKit::Dir &dir,
+                                        const QString &path) {
+  if (path.isEmpty()) {
+    return std::unexpected(
+        QCoreApplication::translate("FileOperations", "No path to remove"));
+  }
+  struct Entry {
+    QString path;
+    bool listed = false;
+  };
+  QList<Entry> pending{{.path = path, .listed = false}};
+  while (!pending.isEmpty()) {
+    Entry &entry = pending.last();
+    if (entry.listed) {
+      if (!dir.rmdir(entry.path)) {
+        return std::unexpected(pathError("Could not remove %1", entry.path));
+      }
+      pending.removeLast();
+      continue;
+    }
+    // A file, a link or a missing path goes here. remove() fails on a folder.
+    if (dir.remove(entry.path) || !dir.exists(entry.path)) {
+      pending.removeLast();
+      continue;
+    }
+    StorageKit::Dir folder = dir;
+    if (!folder.cd(entry.path)) {
+      return std::unexpected(pathError("Could not remove %1", entry.path));
+    }
+    entry.listed = true;
+    const QString parent = entry.path;
+    const StorageKit::FileInfoList children = folder.entryInfoList();
+    for (const StorageKit::FileInfo &child : children) {
+      pending.append(
+          {.path = parent + u'/' + child.fileName(), .listed = false});
+    }
+  }
+  return {};
+}

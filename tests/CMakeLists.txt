@@ -17,6 +17,15 @@ qtzettel_checks(tst_libraries)
 
 add_test(NAME tst_libraries COMMAND tst_libraries)
 
+function(qtzettel_core_test name)
+    qt_add_executable(${name} ${name}.cpp)
+    target_link_libraries(${name} PRIVATE qtzettel_core Qt6::Test)
+    qtzettel_checks(${name})
+    add_test(NAME ${name} COMMAND ${name})
+endfunction()
+
+qtzettel_core_test(tst_repositoryregistry)
+
 add_test(NAME qmlpreview-maps-app-qml COMMAND ${CMAKE_COMMAND}
     -DRSP=$<TARGET_PROPERTY:QtZettel,BINARY_DIR>/.rcc/qmlpreview/$<CONFIG>/QtZettel.rsp
     -DSOURCE_DIR=${PROJECT_SOURCE_DIR}/src/app

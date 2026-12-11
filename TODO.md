@@ -13,7 +13,7 @@ starts.
   - [x] Step 1: build and dependencies
   - [x] Step 2: adaptive shell
 - [ ] Phase 1: repositories and files (`plans/phase-1-repositories-and-files.md`)
-  - [ ] Step 3: `RepositoryRegistry`
+  - [x] Step 3: `RepositoryRegistry`
   - [ ] Step 4: `NoteStore`, names and dates
   - [ ] Step 5: `RepositoryConfig`
   - [ ] Step 6: `RecycleBin`
