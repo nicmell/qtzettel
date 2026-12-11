@@ -10,3 +10,8 @@ qtzettel_checks(tst_app)
 add_test(NAME tst_app COMMAND tst_app)
 set_tests_properties(tst_app PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_LOGGING_RULES=qt.qpa.fonts.warning=false")
+
+add_test(NAME qmlpreview-maps-app-qml COMMAND ${CMAKE_COMMAND}
+    -DRSP=$<TARGET_PROPERTY:QtZettel,BINARY_DIR>/.rcc/qmlpreview/$<CONFIG>/QtZettel.rsp
+    -DSOURCE_DIR=${PROJECT_SOURCE_DIR}/src/app
+    -P ${PROJECT_SOURCE_DIR}/cmake/QmlPreviewMapCheck.cmake)

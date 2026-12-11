@@ -22,6 +22,11 @@ target_link_libraries(QtZettel PRIVATE
 )
 qtzettel_checks(QtZettel)
 
+# Qt writes the resource map of qmlpreview only for an executable that owns QML files.
+set(qrc_files $<TARGET_PROPERTY:qtzettel_ui,_qt_generated_qrc_files>)
+file(GENERATE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/.rcc/qmlpreview/$<CONFIG>/QtZettel.rsp
+    CONTENT "--resource\n$<JOIN:${qrc_files},\n--resource\n>\n")
+
 install(TARGETS QtZettel
     BUNDLE DESTINATION .
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}

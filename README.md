@@ -18,6 +18,9 @@ ctest --preset dev
 The app is `build/src/app/QtZettel.app`. If Qt is not on the `PATH`, set `QT_ROOT_DIR` to it,
 such as `/opt/qt/6.12.0/macos`.
 
+The `dev` preset defines `QT_QML_DEBUG`, which the QML live preview in `.mcp.json` needs. Do not
+ship that app: when it starts with `-qmljsdebugger`, its QML debug service opens a port.
+
 ## Checks
 
 ```sh
