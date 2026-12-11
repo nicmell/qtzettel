@@ -39,6 +39,8 @@ private Q_SLOTS:
   void rightPanelIsAColumnFrom1200();
   void toolBarsOfThePanesLineUp_data();
   void toolBarsOfThePanesLineUp();
+  void drawerClosesWhenItsPanelBecomesAColumn_data();
+  void drawerClosesWhenItsPanelBecomesAColumn();
 };
 
 void tst_App::initTestCase() { QQuickStyle::setStyle(u"QtUiLib"_s); }
@@ -154,6 +156,37 @@ void tst_App::toolBarsOfThePanesLineUp() {
   QVERIFY(noteBar);
 
   QCOMPARE(listBar->height(), noteBar->height());
+}
+
+void tst_App::drawerClosesWhenItsPanelBecomesAColumn_data() {
+  QTest::addColumn<int>("width");
+  QTest::addColumn<QByteArray>("flag");
+  QTest::addColumn<QString>("drawer");
+  QTest::newRow("sidebar") << 800 << "sidebarOpen"_ba << u"sidebarDrawer"_s;
+  QTest::newRow("right panel")
+      << 1100 << "rightPanelOpen"_ba << u"rightDrawer"_s;
+}
+
+void tst_App::drawerClosesWhenItsPanelBecomesAColumn() {
+  QFETCH(int, width);
+  QFETCH(QByteArray, flag);
+  QFETCH(QString, drawer);
+  QQmlApplicationEngine engine;
+  QQuickWindow *window = loadMainWindow(engine, {width, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *shell = window->findChild<QObject *>(u"shell"_s);
+  auto *popup = window->findChild<QObject *>(drawer);
+  QVERIFY(shell);
+  QVERIFY(popup);
+  QVERIFY(shell->setProperty(flag.constData(), true));
+  QVERIFY(
+      QTest::qWaitFor([popup] { return popup->property("opened").toBool(); }));
+
+  window->resize(1280, 800);
+  QVERIFY(QTest::qWaitFor(
+      [popup] { return !popup->property("visible").toBool(); }));
+  QVERIFY(!shell->property(flag.constData()).toBool());
 }
 
 QTEST_MAIN(tst_App)

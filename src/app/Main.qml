@@ -83,6 +83,7 @@ ApplicationWindow {
 
     Drawer {
         id: sidebarDrawer
+        objectName: "sidebarDrawer"
         padding: 0
         interactive: !window.expanded
         visible: shell.sidebarOpen
@@ -92,6 +93,7 @@ ApplicationWindow {
 
     Drawer {
         id: rightDrawer
+        objectName: "rightDrawer"
         edge: Qt.RightEdge
         padding: 0
         interactive: !window.rightPanelFixed
