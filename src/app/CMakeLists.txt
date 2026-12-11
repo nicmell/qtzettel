@@ -1,7 +1,7 @@
 qt_add_library(qtzettel_ui STATIC)
 qt_add_qml_module(qtzettel_ui
     URI QtZettel
-    QML_FILES Main.qml
+    QML_FILES Main.qml ShellState.qml Sidebar.qml NotesListPane.qml NotePane.qml RightPanel.qml
 )
 target_link_libraries(qtzettel_ui PUBLIC Qt6::Quick QtUiLib::QtUiLib)
 qtzettel_checks(qtzettel_ui)
