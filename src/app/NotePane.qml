@@ -4,7 +4,6 @@ import QtQuick
 import QtQuick.Layouts
 import QtUiLib
 
-// The open note, with the back button that asks to close it.
 Page {
     id: pane
 

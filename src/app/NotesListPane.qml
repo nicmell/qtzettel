@@ -4,7 +4,6 @@ import QtQuick
 import QtQuick.Layouts
 import QtUiLib
 
-// The notes list, with the menu button that asks for the sidebar.
 Page {
     id: pane
 
