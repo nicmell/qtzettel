@@ -2,13 +2,17 @@
 
 #include "repository.h"
 
+#include <StorageKit/Dir.h>
 #include <StorageKit/FileInfo.h>
 
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QStringView>
+
+#include <expected>
 
 // The name of a new note, and its ID: the date in the date format of the
 // repository.
@@ -21,9 +25,14 @@ struct NewNoteName {
 // Two names are one name when they differ only in letter case or in Unicode
 // form.
 class FileNames {
+  Q_DECLARE_TR_FUNCTIONS(FileNames)
+
 public:
   // `names` holds each name of the folder, from its listing.
   explicit FileNames(const QStringList &names);
+  // The names of `folder` of `root`, with the names that start with a dot.
+  static std::expected<FileNames, QString> inFolder(const StorageKit::Dir &root,
+                                                    const QString &folder);
 
   [[nodiscard]] bool contains(QStringView name) const;
   // `name` when the folder does not hold it, or else the name with a space and
@@ -32,6 +41,8 @@ public:
   QString takeFileName(QStringView name);
   // As takeFileName(), with the number at the end.
   QString takeFolderName(QStringView name);
+  // takeFolderName() for a folder, and takeFileName() for a file.
+  QString takeFreeName(const StorageKit::FileInfo &entry);
 
   // NOTE-08: `name` with `_` in place of each control character and each of /
   // \ < > : " | ? * %.

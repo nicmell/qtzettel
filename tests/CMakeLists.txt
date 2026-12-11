@@ -27,6 +27,7 @@ endfunction()
 qtzettel_core_test(tst_dateformatter)
 qtzettel_core_test(tst_filenames)
 qtzettel_core_test(tst_notestore)
+qtzettel_core_test(tst_recyclebin)
 qtzettel_core_test(tst_repositoryconfig)
 qtzettel_core_test(tst_repositoryregistry)
 

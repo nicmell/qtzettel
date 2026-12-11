@@ -9,6 +9,12 @@
 
 #include <expected>
 
+// The folder of `path`, or empty for a path at the root.
+QString parentOf(const QString &path);
+QString nameOf(const QString &path);
+// The path of `name` in `folder`, which is empty for the root.
+QString pathIn(const QString &folder, const QString &name);
+
 // The file work that StorageKit does not have. Each path is relative to the
 // current folder of `dir`.
 

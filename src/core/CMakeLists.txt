@@ -6,6 +6,7 @@ qt_add_library(qtzettel_core STATIC
     filenames.cpp filenames.h
     gitlibrary.cpp gitlibrary.h
     notestore.cpp notestore.h
+    recyclebin.cpp recyclebin.h
     repository.h
     repositoryconfig.cpp repositoryconfig.h
     repositoryregistry.cpp repositoryregistry.h

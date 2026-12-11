@@ -20,57 +20,8 @@ namespace {
 
 constexpr QByteArrayView byteOrderMark = "\xEF\xBB\xBF";
 
-QString parentOf(const QString &path) {
-  const qsizetype slash = path.lastIndexOf(u'/');
-  return slash < 0 ? QString() : path.left(slash);
-}
-
-QString nameOf(const QString &path) {
-  return path.mid(path.lastIndexOf(u'/') + 1);
-}
-
-QString joined(const QString &folder, const QString &name) {
-  return folder.isEmpty() ? name : folder + u'/' + name;
-}
-
 QByteArray hashOf(QByteArrayView bytes) {
   return QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
-}
-
-QString missingFolder(const QString &folder) {
-  return NoteStore::tr("The folder \"%1\" does not exist").arg(folder);
-}
-
-std::expected<StorageKit::Dir, QString> folderAt(const StorageKit::Dir &root,
-                                                 const QString &folder) {
-  StorageKit::Dir dir = root;
-  if (!dir.cd(folder) || !dir.exists()) {
-    return std::unexpected(missingFolder(folder));
-  }
-  return dir;
-}
-
-std::expected<FileNames, QString> namesIn(const StorageKit::Dir &root,
-                                          const QString &folder) {
-  const auto dir = folderAt(root, folder);
-  if (!dir) {
-    return std::unexpected(dir.error());
-  }
-  const StorageKit::FileInfoList entries = dir->entryInfoList();
-  QStringList names;
-  names.reserve(entries.size());
-  for (const StorageKit::FileInfo &entry : entries) {
-    names.append(entry.fileName());
-  }
-  return FileNames(names);
-}
-
-// A free name in `names` for the note or the folder `source` of `root`.
-QString takeFreeName(FileNames &names, const StorageKit::Dir &root,
-                     const QString &source) {
-  StorageKit::Dir folder = root;
-  return folder.cd(source) ? names.takeFolderName(nameOf(source))
-                           : names.takeFileName(nameOf(source));
 }
 
 Note decoded(QByteArrayView bytes, const NoteStamp &stamp) {
@@ -138,7 +89,7 @@ QStringList targetsOf(const QList<Transfer> &transfers) {
 std::expected<QList<Transfer>, QString>
 transfersInto(const StorageKit::Dir &targetRoot, const QString &folder,
               const StorageKit::Dir &sourceRoot, const QStringList &sources) {
-  auto names = namesIn(targetRoot, folder);
+  auto names = FileNames::inFolder(targetRoot, folder);
   if (!names) {
     return std::unexpected(names.error());
   }
@@ -147,7 +98,9 @@ transfersInto(const StorageKit::Dir &targetRoot, const QString &folder,
   for (const QString &source : sources) {
     transfers.append(
         {.source = source,
-         .target = joined(folder, takeFreeName(*names, sourceRoot, source))});
+         .target = pathIn(
+             folder, names->takeFreeName(
+                         StorageKit::File(sourceRoot, source).fileInfo()))});
   }
   return transfers;
 }
@@ -221,8 +174,8 @@ private:
       }
       const StorageKit::FileInfoList entries = folder.entryInfoList();
       for (const StorageKit::FileInfo &entry : entries) {
-        pending.append({.source = joined(next.source, entry.fileName()),
-                        .target = joined(next.target, entry.fileName())});
+        pending.append({.source = pathIn(next.source, entry.fileName()),
+                        .target = pathIn(next.target, entry.fileName())});
       }
     }
     return {};
@@ -251,7 +204,7 @@ private:
 std::expected<QStringList, QString> moveInside(StorageKit::Dir &root,
                                                const QStringList &paths,
                                                const QString &folder) {
-  auto names = namesIn(root, folder);
+  auto names = FileNames::inFolder(root, folder);
   if (!names) {
     return std::unexpected(names.error());
   }
@@ -262,7 +215,8 @@ std::expected<QStringList, QString> moveInside(StorageKit::Dir &root,
       moved.append(path);
       continue;
     }
-    const QString target = joined(folder, takeFreeName(*names, root, path));
+    const QString target = pathIn(
+        folder, names->takeFreeName(StorageKit::File(root, path).fileInfo()));
     if (!root.rename(path, target)) {
       return std::unexpected(
           NoteStore::tr("Could not move %1 to %2").arg(path, target));
@@ -281,11 +235,11 @@ NoteStore::NoteStore(const QUrl &root, RepositoryProperties properties,
 
 std::expected<StorageKit::FileInfoList, QString>
 NoteStore::list(const QString &folder) const {
-  const auto dir = folderAt(m_root, folder);
-  if (!dir) {
-    return std::unexpected(dir.error());
+  StorageKit::Dir dir = m_root;
+  if (!dir.cd(folder) || !dir.exists()) {
+    return std::unexpected(tr("The folder \"%1\" does not exist").arg(folder));
   }
-  return dir->entryInfoList({}, QDir::Files | QDir::Dirs);
+  return dir.entryInfoList({}, QDir::Files | QDir::Dirs);
 }
 
 std::expected<Note, QString> NoteStore::read(const QString &path) const {
@@ -311,12 +265,12 @@ NoteStore::save(const QString &path, QStringView text, const NoteFile &file) {
   const QByteArray bytes = encoded(text, file);
   if (changedSince(m_root, path, file.stamp)) {
     const QString folder = parentOf(path);
-    auto names = namesIn(m_root, folder);
+    auto names = FileNames::inFolder(m_root, folder);
     if (!names) {
       return std::unexpected(names.error());
     }
     const QString copy =
-        joined(folder, names->takeFileName(FileNames::conflictCopyName(
+        pathIn(folder, names->takeFileName(FileNames::conflictCopyName(
                            nameOf(path), m_clock())));
     if (const auto written = safeWrite(m_root, copy, bytes); !written) {
       return std::unexpected(written.error());
@@ -335,14 +289,14 @@ std::expected<QString, QString> NoteStore::createNote(const NewNote &note) {
   if (note.title.trimmed().isEmpty() && m_properties.dateFormat.isEmpty()) {
     return std::unexpected(tr("A new note needs a title"));
   }
-  auto names = namesIn(m_root, note.folder);
+  auto names = FileNames::inFolder(m_root, note.folder);
   if (!names) {
     return std::unexpected(names.error());
   }
   const QDateTime now = m_clock();
   const NewNoteName name =
       FileNames::newNoteName(note.title, m_properties, now);
-  QString path = joined(note.folder, names->takeFileName(name.fileName));
+  QString path = pathIn(note.folder, names->takeFileName(name.fileName));
   const QString text =
       replaceVariables(m_properties.defaultText, {.title = note.title,
                                                   .id = name.id,
@@ -366,7 +320,7 @@ std::expected<QString, QString> NoteStore::rename(const Renaming &renaming) {
   }
   const QString newName = FileNames::typedName(entry, renaming.newName);
   const QString folder = parentOf(renaming.path);
-  const auto names = namesIn(m_root, folder);
+  const auto names = FileNames::inFolder(m_root, folder);
   if (!names) {
     return std::unexpected(names.error());
   }
@@ -375,7 +329,7 @@ std::expected<QString, QString> NoteStore::rename(const Renaming &renaming) {
     return std::unexpected(
         tr("The folder holds a note or a folder named \"%1\"").arg(newName));
   }
-  QString renamed = joined(folder, newName);
+  QString renamed = pathIn(folder, newName);
   if (!m_root.rename(renaming.path, renamed)) {
     return std::unexpected(tr("Could not rename %1").arg(renaming.path));
   }
@@ -387,7 +341,7 @@ std::expected<QString, QString> NoteStore::makeFolder(const NewFolder &folder) {
     return std::unexpected(tr("A new folder needs a name"));
   }
   const QString name = FileNames::replaceForbidden(folder.name);
-  const auto names = namesIn(m_root, folder.parent);
+  const auto names = FileNames::inFolder(m_root, folder.parent);
   if (!names) {
     return std::unexpected(names.error());
   }
@@ -395,7 +349,7 @@ std::expected<QString, QString> NoteStore::makeFolder(const NewFolder &folder) {
     return std::unexpected(
         tr("The folder holds a note or a folder named \"%1\"").arg(name));
   }
-  QString path = joined(folder.parent, name);
+  QString path = pathIn(folder.parent, name);
   if (!m_root.mkdir(path)) {
     return std::unexpected(tr("Could not make the folder %1").arg(path));
   }

@@ -50,6 +50,21 @@ FileNames::FileNames(const QStringList &names) {
   }
 }
 
+std::expected<FileNames, QString>
+FileNames::inFolder(const StorageKit::Dir &root, const QString &folder) {
+  StorageKit::Dir dir = root;
+  if (!dir.cd(folder) || !dir.exists()) {
+    return std::unexpected(tr("The folder \"%1\" does not exist").arg(folder));
+  }
+  const StorageKit::FileInfoList entries = dir.entryInfoList();
+  QStringList names;
+  names.reserve(entries.size());
+  for (const StorageKit::FileInfo &entry : entries) {
+    names.append(entry.fileName());
+  }
+  return FileNames(names);
+}
+
 bool FileNames::contains(QStringView name) const {
   return m_keys.contains(key(name));
 }
@@ -60,6 +75,11 @@ QString FileNames::takeFileName(QStringView name) {
 }
 
 QString FileNames::takeFolderName(QStringView name) { return take(name, {}); }
+
+QString FileNames::takeFreeName(const StorageKit::FileInfo &entry) {
+  return entry.isDir() ? takeFolderName(entry.fileName())
+                       : takeFileName(entry.fileName());
+}
 
 QString FileNames::take(QStringView base, QStringView suffix) {
   QString name = base.toString() + suffix;

@@ -81,6 +81,19 @@ std::expected<void, QString> writeAndFlush(StorageKit::File &file,
 
 } // namespace
 
+QString parentOf(const QString &path) {
+  const qsizetype slash = path.lastIndexOf(u'/');
+  return slash < 0 ? QString() : path.left(slash);
+}
+
+QString nameOf(const QString &path) {
+  return path.mid(path.lastIndexOf(u'/') + 1);
+}
+
+QString pathIn(const QString &folder, const QString &name) {
+  return folder.isEmpty() ? name : folder + u'/' + name;
+}
+
 std::expected<QDateTime, QString> safeWrite(StorageKit::Dir &dir,
                                             const QString &path,
                                             QByteArrayView bytes, Sync sync) {
