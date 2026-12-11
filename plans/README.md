@@ -1,16 +1,32 @@
 # Plans for version 1
 
 This folder holds one plan for each phase of version 1 of QtZettel, and one plan for the changes to
-StorageKit. A new session receives one plan and builds that phase.
+StorageKit. The `nick-rules:coder` agent receives one plan and builds that phase.
 
-## How to use a plan
+## How a phase is built
 
-1. Read `CLAUDE.md`, then this file, then the plan of your phase.
-2. Do the steps of the plan in order. Each step is one branch and one pull request.
-3. Write the tests of a step before its code. Each test in a plan names the bug that it catches.
-4. Run `cmake --workflow --preset gate` before each push. The pre-push hook runs it too.
-5. In the pull request of each step, tick the step in `TODO.md`, as its first lines say.
-6. At the end, write the report that the section "Report back" of the plan asks for.
+Each phase is one branch and one pull request. The branch has the name of the plan file, such as
+`phase-0-foundations`. A lead session of Claude Code runs the phase, and the coder agent builds it.
+
+The lead session:
+
+1. Makes sure that the plan agrees with the code and with the reports of the phases before it.
+2. Gives the plan to the owner for review. Then it gives each step to the coder agent.
+3. Reads the commit of each step and the output of its checks.
+4. After the last step, starts the review agents on the branch. It gives their findings to the
+   coder agent.
+5. Opens the pull request with the report of the phase, and merges it into `main` with a merge
+   commit.
+
+The coder agent:
+
+1. Reads `CLAUDE.md`, then this file, then the plan of the phase.
+2. Does the steps of the plan in order. Each step is one commit on the branch.
+3. Writes the tests of a step before its code. Each test in a plan names the bug that it catches.
+4. Runs `cmake --workflow --preset gate` before each commit. The pre-push hook runs it too.
+5. Ticks the step in `TODO.md`, as its first lines say.
+6. Fixes each finding of the review in a new commit.
+7. At the end, writes the report that the section "Report back" of the plan asks for.
 
 If a fact in a plan disagrees with the code, the code is right. Stop, and report the difference.
 
@@ -138,7 +154,7 @@ Never add a library version that is less than 7 days old.
 - A change to QtUiLib or StorageKit lands in its own repository first. Then the submodule moves.
 - Text that the user sees is English in the code, inside `qsTr()`.
 - A commit subject has the form `type: sentence`, as in the history of this repository.
-- If the tests of a step pass, the gate passes and the pull request is open, the step is complete.
+- If the tests of a step pass and the gate passes, the step is complete.
 - A core type that needs the time, a folder or a secret store takes it as a parameter. Tests pass
   their own.
 - Time each compile with `/usr/bin/time -l`, and keep the wall time and the maximum RSS in the
@@ -182,9 +198,8 @@ The touch gestures stay active on desktop, for the Android version.
 | `phase-9-closing.md` | 32, 33 | all phases |
 | `storagekit.md` part B | none | Before the Android version, not before version 1 |
 
-The author of the plans refreshes a plan before its phase starts, from the reports of the phases
-before it. The types and functions in a plan are a starting design. The phase that builds a type
-decides its final form and reports it.
+The types and functions in a plan are a starting design. The phase that builds a type decides its
+final form and reports it.
 
 ## Defaults for open questions
 
@@ -211,7 +226,7 @@ The specification leaves these points open. Use the default until the analyst an
 | Q-18 | Choices of the add-note button | Ask for the title, or create a fleeting note at once |
 | Q-21 | Where snippets live | In the app data folder. Sync does not carry them |
 | Q-25 | Sync-trash folder | None. With Git, deleted files stay in the history. The guard of GIT-09 applies |
-| Q-26 | Reset of a Git repository | After a confirmation, the local branch goes back to the state of the remote branch. The app lists the files that change first |
+| Q-26 | Reset of a Git repository | After the user agrees, the local branch goes back to the state of the remote branch. The app lists the files that change first |
 | Q-28 | Default pause of auto-save | 2 seconds |
 | Q-32 | Default trigger aliases | Only the ones in the table of EDIT-15 |
 | Q-33 | TOC symbol `round` | Same as `circle` |

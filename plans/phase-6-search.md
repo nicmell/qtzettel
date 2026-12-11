@@ -91,7 +91,7 @@ gets a row that opens the page.
 
 ## Step 23: search interface
 
-Branch: `search`. Tests in `tests/tst_searchcontroller.cpp` and `tests/tst_app.cpp`.
+Tests in `tests/tst_searchcontroller.cpp` and `tests/tst_app.cpp`.
 
 | Test | Bug that it catches |
 |---|---|

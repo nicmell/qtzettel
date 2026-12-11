@@ -102,7 +102,7 @@ write access to contents. To create repositories it also needs the administratio
 
 ### Step 30: `GitHubClient`
 
-Branch: `github-client`. Tests in `tests/tst_githubclient.cpp`.
+Tests in `tests/tst_githubclient.cpp`.
 
 The tests start a small HTTP server on `127.0.0.1` that answers from test data and records each
 request.
@@ -120,7 +120,7 @@ request.
 
 ### Step 31: GitHub interface
 
-Branch: `github-interface`. Tests in `tests/tst_app.cpp`, with the local HTTP server and with Git
+Tests in `tests/tst_app.cpp`, with the local HTTP server and with Git
 remotes in temporary folders.
 
 | Test | Bug that it catches |

@@ -239,7 +239,7 @@ after the other one saves, and a changed window makes a conflict copy.
 
 ### Step 18: editor and save
 
-Branch: `editor`. Tests in `tests/tst_editorcontroller.cpp` and `tests/tst_app.cpp`.
+Tests in `tests/tst_editorcontroller.cpp` and `tests/tst_app.cpp`.
 
 | Test | Bug that it catches |
 |---|---|
@@ -255,7 +255,7 @@ Branch: `editor`. Tests in `tests/tst_editorcontroller.cpp` and `tests/tst_app.c
 
 ### Step 19: coloring in edit mode
 
-Branch: `markdown-highlighter`. Tests in `tests/tst_markdownhighlighter.cpp` and
+Tests in `tests/tst_markdownhighlighter.cpp` and
 `tests/tst_app.cpp`.
 
 | Test | Bug that it catches |
@@ -270,7 +270,7 @@ Branch: `markdown-highlighter`. Tests in `tests/tst_markdownhighlighter.cpp` and
 
 ### Step 20: toolbar
 
-Branch: `editor-toolbar`. Tests in `tests/tst_textops.cpp`, `tests/tst_toolbarlayout.cpp` and
+Tests in `tests/tst_textops.cpp`, `tests/tst_toolbarlayout.cpp` and
 `tests/tst_app.cpp`.
 
 | Test | Bug that it catches |
@@ -288,7 +288,7 @@ Branch: `editor-toolbar`. Tests in `tests/tst_textops.cpp`, `tests/tst_toolbarla
 
 ### Step 21: triggers, pickers and links
 
-Branch: `editor-pickers`. Tests in `tests/tst_triggerdetector.cpp`, `tests/tst_linkformatter.cpp`,
+Tests in `tests/tst_triggerdetector.cpp`, `tests/tst_linkformatter.cpp`,
 `tests/tst_snippetstore.cpp` and `tests/tst_app.cpp`.
 
 | Test | Bug that it catches |
@@ -308,7 +308,7 @@ Branch: `editor-pickers`. Tests in `tests/tst_triggerdetector.cpp`, `tests/tst_l
 
 ### Step 22: second window
 
-Branch: `note-window`. Tests in `tests/tst_app.cpp`.
+Tests in `tests/tst_app.cpp`.
 
 | Test | Bug that it catches |
 |---|---|

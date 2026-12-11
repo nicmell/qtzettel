@@ -193,7 +193,7 @@ The form "New repository" gets the kind "Git clone". A private repository gets t
 
 ### Step 24: `GitRepository`
 
-Branch: `git-repository`. Tests in `tests/tst_gitrepository.cpp`. Each test makes a bare remote
+Tests in `tests/tst_gitrepository.cpp`. Each test makes a bare remote
 and two clones of it in a temporary folder. The two clones act as two devices.
 
 | Test | Bug that it catches |
@@ -219,7 +219,7 @@ and two clones of it in a temporary folder. The two clones act as two devices.
 
 ### Step 25: credentials and `SecretStore`
 
-Branch: `git-credentials`. Tests in `tests/tst_gitcredentials.cpp`, with the store in memory.
+Tests in `tests/tst_gitcredentials.cpp`, with the store in memory.
 
 | Test | Bug that it catches |
 |---|---|
@@ -232,7 +232,7 @@ Do one test by hand: a sync with a real HTTPS remote and a token.
 
 ### Step 26: `KeyManager`
 
-Branch: `key-manager`. Tests in `tests/tst_keymanager.cpp`.
+Tests in `tests/tst_keymanager.cpp`.
 
 | Test | Bug that it catches |
 |---|---|
@@ -248,7 +248,7 @@ once with `ssh-keygen -y`.
 
 ### Step 27: SSH transport
 
-Branch: `ssh-transport`. Tests in `tests/tst_sshtransport.cpp`.
+Tests in `tests/tst_sshtransport.cpp`.
 
 Some tests start a local `sshd` as the current user, on a free port of `127.0.0.1`. The test makes
 a host key, an `authorized_keys` file and a configuration file in a temporary folder. If
@@ -265,7 +265,7 @@ a host key, an `authorized_keys` file and a configuration file in a temporary fo
 
 ### Step 28: `SyncService`
 
-Branch: `sync-service`. Tests in `tests/tst_syncservice.cpp`, with a clock and timers that the
+Tests in `tests/tst_syncservice.cpp`, with a clock and timers that the
 test controls.
 
 | Test | Bug that it catches |
@@ -282,7 +282,7 @@ test controls.
 
 ### Step 29: sync interface
 
-Branch: `sync-interface`. Tests in `tests/tst_app.cpp`.
+Tests in `tests/tst_app.cpp`.
 
 | Test | Bug that it catches |
 |---|---|

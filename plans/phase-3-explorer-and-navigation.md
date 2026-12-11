@@ -174,7 +174,7 @@ Use a `TapHandler` for right-click and for long-press. Do not depend on the atta
 
 ### Step 12: the notes list
 
-Branch: `notes-list`. Tests in `tests/tst_notelistmodel.cpp` and `tests/tst_app.cpp`.
+Tests in `tests/tst_notelistmodel.cpp` and `tests/tst_app.cpp`.
 
 Build `Workspace`, `NoteListModel`, `AppConfiguration`, the list pane, the breadcrumb, the three
 layouts, the sort menu, the refresh and the date format.
@@ -191,7 +191,7 @@ layouts, the sort menu, the refresh and the date format.
 
 ### Step 13: actions on the list
 
-Branch: `list-actions`. Tests in `tests/tst_workspace.cpp` and `tests/tst_app.cpp`.
+Tests in `tests/tst_workspace.cpp` and `tests/tst_app.cpp`.
 
 Build the dialogs, the add button with its two behaviors, and the message. Build the selection
 bar with copy, move, pin and bookmark. Build the recycle bin page.
@@ -209,7 +209,7 @@ bar with copy, move, pin and bookmark. Build the recycle bin page.
 
 ### Step 14: sidebar, repositories page and configuration page
 
-Branch: `sidebar`. Tests in `tests/tst_app.cpp` and `tests/tst_repositorylistmodel.cpp`.
+Tests in `tests/tst_app.cpp` and `tests/tst_repositorylistmodel.cpp`.
 
 Build the sidebar with its sections, the repository switcher, the repositories page with the form,
 the configuration page, and the start behavior.
