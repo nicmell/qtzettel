@@ -54,9 +54,7 @@ bool writeAll(QIODevice &device, QByteArrayView bytes) {
 
 bool flush(int handle, Sync sync) {
 #ifdef Q_OS_DARWIN
-  // fsync() leaves the data in the cache of the drive, which can write it
-  // later and in another order (man 2 fsync). F_FULLFSYNC fails on a file
-  // system that does not support it.
+  // F_FULLFSYNC fails on a file system that does not support it.
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
   if (sync == Sync::Drive && ::fcntl(handle, F_FULLFSYNC) == 0) {
     return true;
@@ -67,7 +65,6 @@ bool flush(int handle, Sync sync) {
   return ::fsync(handle) == 0;
 }
 
-// The reason of a failure, or nothing.
 std::expected<void, QString> writeAndFlush(StorageKit::File &file,
                                            QByteArrayView bytes, Sync sync) {
   if (!writeAll(file, bytes)) {

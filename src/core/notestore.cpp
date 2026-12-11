@@ -105,12 +105,16 @@ transfersInto(const StorageKit::Dir &targetRoot, const QString &folder,
   return transfers;
 }
 
-// Copies notes and folders from one root to another. Each file gets fsync(),
-// and the drive gets one F_FULLFSYNC after the last file.
+struct CopyRoots {
+  StorageKit::Dir source;
+  StorageKit::Dir target;
+};
+
+// Copies notes and folders from one root to another.
 class TreeCopy {
 public:
-  TreeCopy(const StorageKit::Dir &sourceRoot, StorageKit::Dir &targetRoot)
-      : m_from(sourceRoot), m_to(targetRoot) {}
+  explicit TreeCopy(const CopyRoots &roots)
+      : m_from(roots.source), m_to(roots.target) {}
 
   // On a failure, removes the copies that it made.
   std::expected<void, QString> run(const QList<Transfer> &transfers) {
@@ -118,14 +122,14 @@ public:
       m_targets.append(transfer.target);
       if (const auto copied = copyTree(transfer); !copied) {
         undo();
-        return copied;
+        return std::unexpected(copied.error());
       }
     }
     if (!m_files.isEmpty()) {
       if (const auto flushed = flushDrive(m_to, m_files.constLast().path);
           !flushed) {
         undo();
-        return flushed;
+        return std::unexpected(flushed.error());
       }
     }
     return {};
@@ -164,7 +168,7 @@ private:
       StorageKit::Dir folder = m_from;
       if (!folder.cd(next.source)) {
         if (const auto copied = copyFile(next); !copied) {
-          return copied;
+          return std::unexpected(copied.error());
         }
         continue;
       }
@@ -356,14 +360,14 @@ std::expected<QString, QString> NoteStore::makeFolder(const NewFolder &folder) {
   return path;
 }
 
-std::expected<QStringList, QString> NoteStore::copy(const QStringList &paths,
-                                                    NoteStore &target,
-                                                    const QString &folder) {
+std::expected<QStringList, QString>
+NoteStore::copy(const QStringList &paths, NoteStore &target,
+                const QString &folder) const {
   const auto transfers = transfersInto(target.m_root, folder, m_root, paths);
   if (!transfers) {
     return std::unexpected(transfers.error());
   }
-  TreeCopy tree(m_root, target.m_root);
+  TreeCopy tree({.source = m_root, .target = target.m_root});
   if (const auto copied = tree.run(*transfers); !copied) {
     return std::unexpected(copied.error());
   }
@@ -381,7 +385,7 @@ std::expected<QStringList, QString> NoteStore::move(const QStringList &paths,
   if (!transfers) {
     return std::unexpected(transfers.error());
   }
-  TreeCopy tree(m_root, target.m_root);
+  TreeCopy tree({.source = m_root, .target = target.m_root});
   if (const auto copied = tree.run(*transfers); !copied) {
     return std::unexpected(copied.error());
   }

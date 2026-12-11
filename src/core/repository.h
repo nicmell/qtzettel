@@ -3,7 +3,6 @@
 #include <QString>
 #include <QUuid>
 
-// BIN-02: an expiry of 0 days keeps the items of the bin forever.
 inline constexpr int defaultBinExpiryDays = 7;
 inline constexpr int maxBinExpiryDays = 30;
 
@@ -13,7 +12,7 @@ enum class TitleSource {
   Frontmatter,
   FirstHeading,
   FileName,
-  FirstLine
+  FirstLine,
 };
 
 // The properties of a repository that the user sets.

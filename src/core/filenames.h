@@ -41,7 +41,6 @@ public:
   QString takeFileName(QStringView name);
   // As takeFileName(), with the number at the end.
   QString takeFolderName(QStringView name);
-  // takeFolderName() for a folder, and takeFileName() for a file.
   QString takeFreeName(const StorageKit::FileInfo &entry);
 
   // NOTE-08: `name` with `_` in place of each control character and each of /

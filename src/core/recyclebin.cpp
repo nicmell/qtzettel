@@ -88,7 +88,7 @@ std::expected<void, QString> RecycleBin::moveToBin(const QStringList &paths) {
     return std::unexpected(made.error());
   }
   const QDateTime now = m_clock();
-  std::optional<QString> failure;
+  std::optional<QString> failure = std::nullopt;
   for (const QString &path : paths) {
     const QUuid id = QUuid::createUuid();
     const QString folder = itemFolder(id);
@@ -104,7 +104,7 @@ std::expected<void, QString> RecycleBin::moveToBin(const QStringList &paths) {
   }
   // The index names each item that moved, also after a failure.
   if (const auto written = writeItems(*items); !written) {
-    return written;
+    return std::unexpected(written.error());
   }
   if (failure) {
     return std::unexpected(*failure);
@@ -160,7 +160,7 @@ std::expected<void, QString> RecycleBin::deleteForever(QUuid item) {
     return std::unexpected(tr("The bin holds no item %1").arg(idText(item)));
   }
   if (const auto removed = removeTree(m_data, itemFolder(item)); !removed) {
-    return removed;
+    return std::unexpected(removed.error());
   }
   items->erase(found);
   return writeItems(*items);
@@ -200,7 +200,7 @@ RecycleBin::removeExpired(const QList<BinItem> &items) {
   }
   const QDateTime now = m_clock();
   QList<BinItem> kept;
-  std::optional<QString> failure;
+  std::optional<QString> failure = std::nullopt;
   for (const BinItem &item : items) {
     if (item.deleted.addDays(m_expiryDays) > now) {
       kept.append(item);
@@ -214,7 +214,7 @@ RecycleBin::removeExpired(const QList<BinItem> &items) {
   }
   if (kept.size() != items.size()) {
     if (const auto written = writeItems(kept); !written) {
-      return written;
+      return std::unexpected(written.error());
     }
   }
   if (failure) {

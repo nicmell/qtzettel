@@ -30,10 +30,17 @@ QString month(int value, qsizetype count) {
   return number(value, count);
 }
 
-QString field(QChar letter, qsizetype count, const QDateTime &dateTime) {
+// A run of one letter in a pattern, such as MMM.
+struct Run {
+  char16_t letter;
+  qsizetype count;
+};
+
+QString field(Run run, const QDateTime &dateTime) {
+  const qsizetype count = run.count;
   const QDate date = dateTime.date();
   const QTime time = dateTime.time();
-  switch (letter.unicode()) {
+  switch (run.letter) {
   case u'y':
     return count == twoDigits ? number(date.year() % yearsOfACentury, count)
                               : number(date.year(), count);
@@ -73,7 +80,7 @@ qsizetype appendQuoted(QStringView pattern, qsizetype start, QString &text) {
     return index + 1;
   }
   while (index < pattern.size()) {
-    const QChar character = pattern.at(index);
+    const char16_t character = pattern.at(index).unicode();
     const bool quote = character == u'\'';
     if (quote && !pattern.sliced(index).startsWith(u"''")) {
       return index + 1;
@@ -84,12 +91,12 @@ qsizetype appendQuoted(QStringView pattern, qsizetype start, QString &text) {
   return index;
 }
 
-qsizetype runLength(QStringView pattern, qsizetype start) {
+Run runAt(QStringView pattern, qsizetype start) {
   qsizetype end = start + 1;
   while (end < pattern.size() && pattern.at(end) == pattern.at(start)) {
     ++end;
   }
-  return end - start;
+  return {.letter = pattern.at(start).unicode(), .count = end - start};
 }
 
 } // namespace
@@ -100,13 +107,13 @@ QString DateFormatter::format(const QDateTime &dateTime) const {
   QString text;
   qsizetype index = 0;
   while (index < m_pattern.size()) {
-    const QChar letter = m_pattern.at(index);
+    const char16_t letter = m_pattern.at(index).unicode();
     if (letter == u'\'') {
       index = appendQuoted(m_pattern, index, text);
     } else if (fieldLetters.contains(letter)) {
-      const qsizetype count = runLength(m_pattern, index);
-      text += field(letter, count, dateTime);
-      index += count;
+      const Run run = runAt(m_pattern, index);
+      text += field(run, dateTime);
+      index += run.count;
     } else {
       text += letter;
       ++index;

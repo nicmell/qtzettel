@@ -84,7 +84,8 @@ QRegularExpression pathRegex(QStringView pattern) {
     glob.chop(1);
   }
   QString regex;
-  for (const QChar character : std::as_const(glob)) {
+  for (const QChar unit : std::as_const(glob)) {
+    const char16_t character = unit.unicode();
     if (character == u'*') {
       regex += u".*"_s;
     } else if (character == u'?') {

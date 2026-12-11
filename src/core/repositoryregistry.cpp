@@ -286,7 +286,7 @@ std::expected<void, QString> RepositoryRegistry::remove(QUuid id) {
        {AppPaths::repository(id), AppPaths::trash(id), AppPaths::index(id),
         AppPaths::state(id), AppPaths::log(id)}) {
     if (const auto removed = removeTree(m_data, path); !removed) {
-      return removed;
+      return std::unexpected(removed.error());
     }
   }
   QList<Repository> repositories = m_repositories;

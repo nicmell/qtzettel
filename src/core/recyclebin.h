@@ -42,7 +42,7 @@ public:
   // name. Returns its path.
   std::expected<QString, QString> restore(QUuid item);
   std::expected<void, QString> deleteForever(QUuid item);
-  // Deletes the items past the expiry. The app calls it at start.
+  // Deletes the items past the expiry.
   std::expected<void, QString> deleteExpired();
 
 private:

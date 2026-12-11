@@ -17,7 +17,10 @@
 #include <expected>
 #include <variant>
 
-enum class LineEnding { Lf, CrLf };
+enum class LineEnding {
+  Lf,
+  CrLf,
+};
 
 // The size, the modification time and a hash of the bytes of a note file.
 struct NoteStamp {
@@ -92,8 +95,9 @@ public:
   std::expected<QString, QString> makeFolder(const NewFolder &folder);
   // Copies notes and folders into `folder` of `target`, which can be this
   // store. Returns the new paths.
-  std::expected<QStringList, QString>
-  copy(const QStringList &paths, NoteStore &target, const QString &folder);
+  [[nodiscard]] std::expected<QStringList, QString>
+  copy(const QStringList &paths, NoteStore &target,
+       const QString &folder) const;
   // As copy(), and removes the sources. Inside one repository, each item moves
   // with one rename.
   std::expected<QStringList, QString>

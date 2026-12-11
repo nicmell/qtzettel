@@ -1,4 +1,5 @@
 #include "dateformatter.h"
+#include "testhelpers.h"
 
 #include <QDateTime>
 #include <QLocale>
@@ -8,8 +9,6 @@
 using namespace Qt::StringLiterals;
 
 namespace {
-
-QDateTime thursdayMorning() { return {QDate(2026, 3, 5), QTime(9, 15, 7)}; }
 
 class DefaultLocale {
 public:

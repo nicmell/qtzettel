@@ -1,21 +1,15 @@
 #include "apppaths.h"
 #include "repositoryregistry.h"
+#include "testhelpers.h"
 
 #include <QDir>
 #include <QFile>
 #include <QTemporaryDir>
 #include <QTest>
 
-#include <expected>
-
 using namespace Qt::StringLiterals;
 
 namespace {
-
-template <typename T>
-QByteArray errorOf(const std::expected<T, QString> &result) {
-  return result ? QByteArray() : result.error().toUtf8();
-}
 
 QStringList titles(const RepositoryRegistry &registry) {
   QStringList list;
@@ -28,12 +22,6 @@ QStringList titles(const RepositoryRegistry &registry) {
 
 QString folderOf(const QTemporaryDir &data, QUuid id) {
   return QDir(data.path()).filePath(AppPaths::repository(id));
-}
-
-bool writeFile(const QString &path, QByteArrayView bytes) {
-  QFile file(path);
-  return file.open(QIODevice::WriteOnly) &&
-         file.write(bytes.data(), bytes.size()) == bytes.size();
 }
 
 } // namespace

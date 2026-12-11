@@ -1,6 +1,7 @@
 #include "apppaths.h"
 #include "clock.h"
 #include "recyclebin.h"
+#include "testhelpers.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -10,18 +11,9 @@
 #include <QTest>
 #include <QUuid>
 
-#include <expected>
-
 using namespace Qt::StringLiterals;
 
 namespace {
-
-template <typename T>
-QByteArray errorOf(const std::expected<T, QString> &result) {
-  return result ? QByteArray() : result.error().toUtf8();
-}
-
-QDateTime thursdayMorning() { return {QDate(2026, 3, 5), QTime(9, 15)}; }
 
 // A data folder with one repository, and a clock that a test can move.
 class DataFolder {
@@ -37,13 +29,10 @@ public:
     return m_data.filePath(AppPaths::trash(m_repository));
   }
   [[nodiscard]] bool put(const QString &path, QByteArrayView bytes) const {
-    QFile file(notePath(path));
-    return file.open(QIODevice::WriteOnly) &&
-           file.write(bytes.data(), bytes.size()) == bytes.size();
+    return writeFile(notePath(path), bytes);
   }
   [[nodiscard]] QByteArray contentOf(const QString &path) const {
-    QFile file(notePath(path));
-    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+    return ::contentOf(notePath(path));
   }
   void passDays(int days) { m_now = m_now.addDays(days); }
   RecycleBin bin(int expiryDays) {

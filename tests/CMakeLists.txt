@@ -17,6 +17,10 @@ qtzettel_checks(tst_libraries)
 
 add_test(NAME tst_libraries COMMAND tst_libraries)
 
+if(QTZETTEL_LINT)
+    qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/testhelpers.h)
+endif()
+
 function(qtzettel_core_test name)
     qt_add_executable(${name} ${name}.cpp)
     target_link_libraries(${name} PRIVATE qtzettel_core Qt6::Test)

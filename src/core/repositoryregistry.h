@@ -57,5 +57,5 @@ private:
 
   StorageKit::Dir m_data;
   QList<Repository> m_repositories;
-  std::optional<QUuid> m_startRepository;
+  std::optional<QUuid> m_startRepository = std::nullopt;
 };

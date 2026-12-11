@@ -1,22 +1,12 @@
 #include "repositoryconfig.h"
+#include "testhelpers.h"
 
 #include <QDir>
 #include <QFile>
 #include <QTemporaryDir>
 #include <QTest>
 
-#include <expected>
-
 using namespace Qt::StringLiterals;
-
-namespace {
-
-template <typename T>
-QByteArray errorOf(const std::expected<T, QString> &result) {
-  return result ? QByteArray() : result.error().toUtf8();
-}
-
-} // namespace
 
 class tst_RepositoryConfig : public QObject {
   Q_OBJECT
