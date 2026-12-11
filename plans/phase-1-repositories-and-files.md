@@ -15,8 +15,6 @@ interface. These are steps 3 to 6 of the version 1 plan.
 - All types of this phase live in `src/core/` and have tests with no window.
 - `qtzettel_core` links StorageKit as `PRIVATE`. If a public header of a type includes a header of
   StorageKit, link it as `PUBLIC`.
-- Tests wait with `QVERIFY(QTest::qWaitFor(...))`, not with `QTRY_*`. The nesting limit of
-  clang-tidy fails each `QTRY_*` macro, and a branch outside the phases settles that.
 
 ## Requirements
 
@@ -269,6 +267,7 @@ Tests in `tests/tst_notestore.cpp`, `tests/tst_filenames.cpp` and
 | `newNoteNameStartsWithTheDate` | A repository with a date format creates names with no date |
 | `secondNoteWithTheSameTitleGetsItsOwnName` | A new note with a title that exists replaces the old note |
 | `namesThatDifferOnlyInCaseAreOneName` | `Note.md` and `note.md` are treated as two files, and one write replaces the other |
+| `namesInTwoUnicodeFormsAreOneName` | `Café.md` in two Unicode forms is treated as two files, and on APFS one write replaces the other |
 | `moveOf1200FilesToAnotherRepositoryLosesNone` | A bulk move stops after 999 files |
 | `stoppedMoveKeepsEachFileOnOneSide` | A move that fails half-way leaves files in no repository |
 | `listOfAMissingFolderIsAnError` | A missing folder looks like an empty folder |
