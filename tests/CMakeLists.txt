@@ -6,16 +6,18 @@ target_link_libraries(tst_app PRIVATE
     Qt6::QuickControls2 Qt6::Widgets Qt6::Test
 )
 qtzettel_checks(tst_app)
-
-add_test(NAME tst_app COMMAND tst_app)
+qtzettel_add_test(tst_app)
 set_tests_properties(tst_app PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_LOGGING_RULES=qt.qpa.fonts.warning=false")
+if(ANDROID)
+    # The offscreen platform looks for its fonts in a folder of the APK, which has none.
+    set_property(TEST tst_app APPEND PROPERTY ENVIRONMENT QT_QPA_FONTDIR=/system/fonts)
+endif()
 
 qt_add_executable(tst_libraries tst_libraries.cpp)
 target_link_libraries(tst_libraries PRIVATE qtzettel_core git2 md4c Qt6::Test)
 qtzettel_checks(tst_libraries)
-
-add_test(NAME tst_libraries COMMAND tst_libraries)
+qtzettel_add_test(tst_libraries)
 
 add_test(NAME qmlpreview-maps-app-qml COMMAND ${CMAKE_COMMAND}
     -DRSP=$<TARGET_PROPERTY:QtZettel,BINARY_DIR>/.rcc/qmlpreview/$<CONFIG>/QtZettel.rsp

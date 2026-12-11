@@ -107,6 +107,25 @@
         "ASAN_OPTIONS": "halt_on_error=1",
         "UBSAN_OPTIONS": "print_stacktrace=1:halt_on_error=1"
       }
+    },
+    {
+      "name": "android",
+      "configurePreset": "android",
+      "output": {
+        "outputOnFailure": true
+      },
+      "filter": {
+        "exclude": {
+          "label": "device"
+        }
+      }
+    },
+    {
+      "name": "android-device",
+      "configurePreset": "android",
+      "output": {
+        "outputOnFailure": true
+      }
     }
   ],
   "workflowPresets": [
@@ -136,6 +155,10 @@
         },
         {
           "type": "build",
+          "name": "android"
+        },
+        {
+          "type": "test",
           "name": "android"
         }
       ]
