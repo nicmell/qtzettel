@@ -61,10 +61,12 @@ These rules exist to keep the review cheap. Follow them.
    agents for a small scope and split a large one into shards of about
    equal line count.
 5. **Use the dedicated review agent where the tool has one.** If the
-   `qt-development-skills:qml-review-agent` definition shipped with
-   this plugin is available, launch the agents with it (read-only,
-   tools limited to Read, Grep, Glob and read-only Bash); otherwise
-   use the tool's general-purpose agent.
+   `qml-review-agent` definition (listed as
+   `qt-development-skills:qml-review-agent` when installed with the
+   plugin, plain `qml-review-agent` when copied by hand) is available,
+   launch the agents with it (read-only, tools limited to Read, Grep,
+   Glob and read-only Bash); otherwise use the tool's general-purpose
+   agent.
 
 ## Execution order
 
@@ -74,9 +76,9 @@ Never skip a phase.
 
 ```bash
 # codebase scope
-python3 <skill>/references/lint-scripts/qt_qml_lint.py --summary --qmllint <files...>
+python3 <skill>/references/lint-scripts/qt_qml_lint.py --summary --qmllint --qmllint-args="-I build/qml -I build/external/storagekit" <files...>
 # diff scope, run inside the repository; no file arguments
-python3 <skill>/references/lint-scripts/qt_qml_lint.py --summary --qmllint --diff=<range>
+python3 <skill>/references/lint-scripts/qt_qml_lint.py --summary --qmllint --qmllint-args="-I build/qml -I build/external/storagekit" --diff=<range>
 # fall back to `python` if python3 is not found
 ```
 
@@ -88,8 +90,10 @@ STA, IMG, PRF, STY, SIG, ERR, JS (48+ checks). Exit code 1 simply
 means findings exist; 2 means a usage or git error.
 
 `--qmllint` also runs qmllint and merges its warnings as `QL:<id>`
-rows; add `--qmllint-args="-I <dir>"` for a build directory with QML
-modules. The linter looks in `$QT_HOST_PATH/bin`, on PATH, in the
+rows. `--qmllint-args` gives qmllint the QML modules of the `dev`
+build of this project: run the linter from the repository root after
+`cmake --build --preset dev`, or qmllint fails the imports of QtUiLib
+and StorageKit. The linter looks in `$QT_HOST_PATH/bin`, on PATH, in the
 host bin directory reported by `qtpaths` or `qmake`, and in the
 newest Qt 6 kit of a Qt online installer under `~/Qt`, `C:\Qt` or
 `/opt/Qt` (`<version>/<kit>/bin`, kits such as `gcc_64`, `macos`,

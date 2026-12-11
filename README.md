@@ -40,4 +40,4 @@ clang-format, clazy, qmlformat and qmllint. The pre-push hook runs it.
 | [Agent skills of Qt](https://github.com/TheQtCompanyRnD/agent-skills) | `.claude/skills`, `.claude/agents` | BSD-3-Clause |
 
 The two libraries are git submodules, each pinned to a commit. The agent skills are a copy of four
-skills and two agents of commit `6b14b70`.
+skills and two agents of commit `6b14b70`. `git log -- .claude` lists the changes for this project.

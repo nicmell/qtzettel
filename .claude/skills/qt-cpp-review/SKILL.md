@@ -147,10 +147,11 @@ the project once in Qt Creator or configure it with CMake using
 elsewhere. The analysers are authoritative for type-level findings,
 the linter for Qt policy
 rules; the linter drops its rules they supersede on files they
-covered and lists them in the `superseded` status line. Otherwise,
-if `compile_commands.json` exists in the repo root, below `build*/`
-or in a sibling `<repo>-build`/`<repo>_build`, suggest `analyse` to
-the user in one line.
+covered and lists them in the `superseded` status line. Do not
+suggest `analyse` in this project: the gate runs clang-tidy and clazy
+with the configuration of the project (`.clang-tidy`,
+`clazy-checks.txt`), and `analyse` runs them with the configuration
+of this skill.
 
 ### Phase 2: Deep analysis (inline, or one agent per shard)
 
