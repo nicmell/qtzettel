@@ -80,9 +80,7 @@ void tst_App::noteStaysOpenWhenTheWindowGetsNarrow() {
   QVERIFY(shell->setProperty("notePath", u"note.md"_s));
 
   window->resize(390, 844);
-  QVERIFY(QTest::qWaitFor([notePane] {
-    return qFuzzyCompare(sceneRect(notePane).width(), 390.0);
-  }));
+  QTRY_COMPARE(sceneRect(notePane).width(), 390.0);
   QVERIFY(notePane->isVisible());
   QVERIFY(!notesList->isVisible());
   QCOMPARE(shell->property("notePath").toString(), u"note.md"_s);
@@ -116,9 +114,8 @@ void tst_App::menuButtonOpensTheSidebar() {
   QTest::mouseClick(
       window, Qt::LeftButton, {},
       menuButton->mapToScene(menuButton->boundingRect().center()).toPoint());
-  QVERIFY(QTest::qWaitFor([sidebar] { return sidebar->isVisible(); }));
-  QVERIFY(QTest::qWaitFor(
-      [sidebar] { return qFuzzyIsNull(sceneRect(sidebar).left()); }));
+  QTRY_VERIFY(sidebar->isVisible());
+  QTRY_COMPARE(sceneRect(sidebar).left(), 0.0);
 }
 
 void tst_App::rightPanelIsAColumnFrom1200() {
@@ -183,12 +180,10 @@ void tst_App::drawerClosesWhenItsPanelBecomesAColumn() {
   QVERIFY(shell);
   QVERIFY(popup);
   QVERIFY(shell->setProperty(flag.constData(), true));
-  QVERIFY(
-      QTest::qWaitFor([popup] { return popup->property("opened").toBool(); }));
+  QTRY_VERIFY(popup->property("opened").toBool());
 
   window->resize(1280, 800);
-  QVERIFY(QTest::qWaitFor(
-      [popup] { return !popup->property("visible").toBool(); }));
+  QTRY_VERIFY(!popup->property("visible").toBool());
   QVERIFY(!shell->property(flag.constData()).toBool());
 }
 

@@ -39,12 +39,12 @@ ApplicationWindow {
     // The spacing of the row shows this color as a line between two columns.
     Rectangle {
         anchors.fill: parent
-        color: window.maps.colors.border.colorBorderSecondary // qmllint disable compiler
+        color: window.maps.colors.border.colorBorderSecondary
     }
 
     RowLayout {
         anchors.fill: parent
-        spacing: window.maps.metrics.borderWidth // qmllint disable compiler
+        spacing: window.maps.metrics.borderWidth
 
         Rectangle {
             id: sidebarColumn
