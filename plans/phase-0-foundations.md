@@ -225,9 +225,11 @@ The two tests that exist stay: the window loads with no warning, and StorageKit 
 ### Done
 
 - The four tests pass, and `qmllint` reports nothing for the new files.
-- The app starts and shows the four placeholders at 1280 px, 800 px and 390 px. With no screen,
-  grab the window on the offscreen platform with `QQuickWindow::grabWindow()`, and look at the
-  images. Keep the program that grabs them out of the repository.
+- The app starts and shows the four placeholders at 1280 px. At 800 px and 390 px, the sidebar
+  and the right panel show in their open drawers. At 390 px, an open note takes the place of the
+  list. With no screen, grab the window on the offscreen platform with
+  `QQuickWindow::grabWindow()`, and look at the images. Keep the program that grabs them out of
+  the repository.
 
 ## Out of scope
 
