@@ -23,3 +23,11 @@ add_test(NAME qmlpreview-maps-app-qml COMMAND ${CMAKE_COMMAND}
     -DRSP=$<TARGET_PROPERTY:QtZettel,BINARY_DIR>/.rcc/qmlpreview/$<CONFIG>/QtZettel.rsp
     -DSOURCE_DIR=${PROJECT_SOURCE_DIR}/src/app
     -P ${PROJECT_SOURCE_DIR}/cmake/QmlPreviewMapCheck.cmake)
+
+if(ANDROID)
+    set(app_apk $<TARGET_PROPERTY:QtZettel,BINARY_DIR>/android-build-QtZettel/QtZettel.apk)
+    set(abi_libs lib/${CMAKE_ANDROID_ARCH_ABI})
+    add_test(NAME app-apk-has-openssl COMMAND ${CMAKE_COMMAND}
+        -DAPK=${app_apk} -DFILES=${abi_libs}/libssl_3.so,${abi_libs}/libcrypto_3.so
+        -P ${PROJECT_SOURCE_DIR}/cmake/ApkContentsCheck.cmake)
+endif()

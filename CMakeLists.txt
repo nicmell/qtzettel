@@ -27,6 +27,14 @@ if(ANDROID)
         CACHE FILEPATH "")
     set(OPENSSL_SSL_LIBRARY ${android_openssl}/${CMAKE_ANDROID_ARCH_ABI}/libssl_3.so
         CACHE FILEPATH "")
+    add_library(OpenSSL::Crypto SHARED IMPORTED)
+    set_target_properties(OpenSSL::Crypto PROPERTIES
+        IMPORTED_LOCATION ${OPENSSL_CRYPTO_LIBRARY}
+        INTERFACE_INCLUDE_DIRECTORIES ${OPENSSL_INCLUDE_DIR})
+    add_library(OpenSSL::SSL SHARED IMPORTED)
+    set_target_properties(OpenSSL::SSL PROPERTIES
+        IMPORTED_LOCATION ${OPENSSL_SSL_LIBRARY}
+        INTERFACE_LINK_LIBRARIES OpenSSL::Crypto)
 endif()
 find_package(OpenSSL 3...<4 REQUIRED)
 
