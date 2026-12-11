@@ -30,10 +30,12 @@ Page {
             }
 
             Label {
+                objectName: "noteTitle"
                 Layout.fillWidth: true
                 variant: Label.Heading5
                 elide: Label.ElideRight
                 text: pane.notePath
+                textFormat: Text.PlainText
             }
         }
     }

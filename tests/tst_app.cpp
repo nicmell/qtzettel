@@ -1,3 +1,5 @@
+#include <QFont>
+#include <QFontMetricsF>
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
 #include <QQuickItem>
@@ -41,6 +43,7 @@ private Q_SLOTS:
   void toolBarsOfThePanesLineUp();
   void drawerClosesWhenItsPanelBecomesAColumn_data();
   void drawerClosesWhenItsPanelBecomesAColumn();
+  void noteTitleShowsMarkupAsText();
 };
 
 void tst_App::initTestCase() { QQuickStyle::setStyle(u"QtUiLib"_s); }
@@ -187,6 +190,23 @@ void tst_App::drawerClosesWhenItsPanelBecomesAColumn() {
   QVERIFY(QTest::qWaitFor(
       [popup] { return !popup->property("visible").toBool(); }));
   QVERIFY(!shell->property(flag.constData()).toBool());
+}
+
+void tst_App::noteTitleShowsMarkupAsText() {
+  QQmlApplicationEngine engine;
+  QQuickWindow *window = loadMainWindow(engine, {1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *shell = window->findChild<QObject *>(u"shell"_s);
+  auto *title = window->findChild<QQuickItem *>(u"noteTitle"_s);
+  QVERIFY(shell);
+  QVERIFY(title);
+  const QString name = u"<b>x</b>.md"_s;
+  QVERIFY(shell->setProperty("notePath", name));
+
+  const QFontMetricsF metrics(title->property("font").value<QFont>());
+  QCOMPARE(title->property("contentWidth").toReal(),
+           metrics.horizontalAdvance(name));
 }
 
 QTEST_MAIN(tst_App)
