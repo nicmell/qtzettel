@@ -1,0 +1,58 @@
+#pragma once
+
+#include <StorageKit/Dir.h>
+
+#include <QByteArray>
+#include <QByteArrayView>
+#include <QDateTime>
+#include <QString>
+#include <QStringView>
+
+#include <expected>
+
+// The folder of `path`, or empty for a path at the root.
+QString parentOf(const QString &path);
+QString nameOf(const QString &path);
+// The path of `name` in `folder`, which is empty for the root.
+QString pathIn(const QString &folder, const QString &name);
+// `stem` and `suffix` as one name of at most 255 bytes of UTF-8, the limit of
+// ext4. `stem` loses whole characters at its end. APFS allows 255 UTF-16
+// units, which 255 bytes never pass (measured on macOS 26).
+QString fittedName(QStringView stem, QStringView suffix);
+
+// The file work that StorageKit does not have. Each path is relative to the
+// current folder of `dir`.
+
+// Where a write has put the data when it returns.
+enum class Sync {
+  // In the permanent storage of the drive.
+  Drive,
+  // In the drive, which can keep it in its cache and write it later. The
+  // caller calls flushDrive() after its last write.
+  System,
+};
+
+// Replaces the file at `path` with `bytes` through a temporary file and a
+// rename, or leaves the file as it was. Returns the modification time of the
+// new file.
+std::expected<QDateTime, QString> safeWrite(StorageKit::Dir &dir,
+                                            const QString &path,
+                                            QByteArrayView bytes,
+                                            Sync sync = Sync::Drive);
+
+// Makes the drive of the file at `path` write its cache to its permanent
+// storage.
+std::expected<void, QString> flushDrive(const StorageKit::Dir &dir,
+                                        const QString &path);
+
+std::expected<QByteArray, QString> readFile(const StorageKit::Dir &dir,
+                                            const QString &path);
+
+// Makes each folder of `path` that does not exist.
+std::expected<void, QString> makeFolders(StorageKit::Dir &dir,
+                                         const QString &path);
+
+// Removes the file or the folder at `path` with all its content, depth first. A
+// missing path is no error.
+std::expected<void, QString> removeTree(StorageKit::Dir &dir,
+                                        const QString &path);
