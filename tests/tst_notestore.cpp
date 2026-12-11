@@ -33,6 +33,7 @@ class tst_NoteStore : public QObject {
 
 private Q_SLOTS:
   void init();
+  void saveWritesAConflictCopyAfterAnOutsideChange_data();
   void saveWritesAConflictCopyAfterAnOutsideChange();
   void saveWritesAConflictCopyAfterAnOutsideDelete();
   void saveKeepsCrlfLineEndings();
@@ -62,14 +63,27 @@ private Q_SLOTS:
 
 void tst_NoteStore::init() { QTest::failOnWarning(); }
 
+void tst_NoteStore::saveWritesAConflictCopyAfterAnOutsideChange_data() {
+  QTest::addColumn<QByteArray>("outside");
+  QTest::newRow("new size") << "changed outside\n"_ba;
+  QTest::newRow("same size") << "FIRST\n"_ba;
+}
+
 void tst_NoteStore::saveWritesAConflictCopyAfterAnOutsideChange() {
+  QFETCH(QByteArray, outside);
   const QTemporaryDir root;
   QVERIFY(root.isValid());
   QVERIFY(writeFile(root.filePath(u"Ideas.md"_s), "first\n"));
   NoteStore store = storeAt(root);
   const auto note = store.read(u"Ideas.md"_s);
   QVERIFY2(note, errorOf(note).constData());
-  QVERIFY(writeFile(root.filePath(u"Ideas.md"_s), "changed outside\n"));
+  QFile changed(root.filePath(u"Ideas.md"_s));
+  QVERIFY(changed.open(QIODevice::WriteOnly));
+  QCOMPARE(changed.write(outside), outside.size());
+  QVERIFY(changed.flush());
+  QVERIFY(changed.setFileTime(thursdayMorning().addDays(1),
+                              QFileDevice::FileModificationTime));
+  changed.close();
 
   const auto saved = store.save(u"Ideas.md"_s, u"edited\n"_s, note->file);
   QVERIFY2(saved, errorOf(saved).constData());
@@ -77,7 +91,7 @@ void tst_NoteStore::saveWritesAConflictCopyAfterAnOutsideChange() {
   QVERIFY(copy);
   QCOMPARE(copy->path, u"Ideas (conflict 2026-03-05 091500).md"_s);
   QCOMPARE(contentOf(root.filePath(copy->path)), "edited\n"_ba);
-  QCOMPARE(contentOf(root.filePath(u"Ideas.md"_s)), "changed outside\n"_ba);
+  QCOMPARE(contentOf(root.filePath(u"Ideas.md"_s)), outside);
 }
 
 void tst_NoteStore::saveWritesAConflictCopyAfterAnOutsideDelete() {
@@ -170,6 +184,7 @@ void tst_NoteStore::failedSaveKeepsTheOldContent() {
     QVERIFY(!store.save(u"Ideas.md"_s, QString(1000, u'x'), note->file));
   }
   QCOMPARE(contentOf(root.filePath(u"Ideas.md"_s)), "old\n"_ba);
+  QCOMPARE(filesIn(root), QStringList{u"Ideas.md"_s});
 }
 
 void tst_NoteStore::noTemporaryFileStaysAfterASave() {
