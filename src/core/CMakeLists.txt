@@ -7,6 +7,7 @@ qt_add_library(qtzettel_core STATIC
     gitlibrary.cpp gitlibrary.h
     notestore.cpp notestore.h
     repository.h
+    repositoryconfig.cpp repositoryconfig.h
     repositoryregistry.cpp repositoryregistry.h
     textvariables.cpp textvariables.h
 )

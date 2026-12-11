@@ -1,0 +1,108 @@
+#include "repositoryconfig.h"
+
+#include <QDir>
+#include <QFile>
+#include <QTemporaryDir>
+#include <QTest>
+
+#include <expected>
+
+using namespace Qt::StringLiterals;
+
+namespace {
+
+template <typename T>
+QByteArray errorOf(const std::expected<T, QString> &result) {
+  return result ? QByteArray() : result.error().toUtf8();
+}
+
+} // namespace
+
+class tst_RepositoryConfig : public QObject {
+  Q_OBJECT
+
+private Q_SLOTS:
+  void init();
+  void folderPatternExcludesItsContent();
+  void questionMarkMatchesOneCharacter();
+  void starMatchesAnyRun();
+  void quotedPatternKeepsItsComma();
+  void uidRegexGivesTheNoteId();
+  void brokenRegexGivesNoIdAndNoCrash();
+  void unknownLinesSurviveASave();
+};
+
+void tst_RepositoryConfig::init() { QTest::failOnWarning(); }
+
+void tst_RepositoryConfig::folderPatternExcludesItsContent() {
+  const RepositoryConfig config =
+      RepositoryConfig::parse(u"excluded_paths = /archive/\n");
+
+  QVERIFY(config.isExcluded(u"archive"));
+  QVERIFY(config.isExcluded(u"archive/2025/Old.md"));
+}
+
+void tst_RepositoryConfig::questionMarkMatchesOneCharacter() {
+  const RepositoryConfig config =
+      RepositoryConfig::parse(u"excluded_paths = /draft-?.md\n");
+
+  QVERIFY(config.isExcluded(u"draft-1.md"));
+  QVERIFY(!config.isExcluded(u"draft-10.md"));
+}
+
+void tst_RepositoryConfig::starMatchesAnyRun() {
+  const RepositoryConfig config =
+      RepositoryConfig::parse(u"excluded_paths = /*.tmp\n");
+
+  QVERIFY(config.isExcluded(u"a.tmp"));
+  QVERIFY(config.isExcluded(u"folder/b.tmp"));
+}
+
+void tst_RepositoryConfig::quotedPatternKeepsItsComma() {
+  const RepositoryConfig config =
+      RepositoryConfig::parse(u"excluded_paths = \"/Plans, old.md\",/c.md\n");
+
+  QVERIFY(config.isExcluded(u"Plans, old.md"));
+  QVERIFY(config.isExcluded(u"c.md"));
+}
+
+void tst_RepositoryConfig::uidRegexGivesTheNoteId() {
+  const RepositoryConfig config =
+      RepositoryConfig::parse(u"uid_regex = ^\\d{8}\n");
+
+  QCOMPARE(config.noteId(u"20260305 Budget.md"), u"20260305"_s);
+}
+
+void tst_RepositoryConfig::brokenRegexGivesNoIdAndNoCrash() {
+  const RepositoryConfig config =
+      RepositoryConfig::parse(u"uid_regex = ^(\\d{8}\n");
+
+  QCOMPARE(config.noteId(u"20260305 Budget.md"), QString());
+}
+
+void tst_RepositoryConfig::unknownLinesSurviveASave() {
+  const QTemporaryDir root;
+  QVERIFY(root.isValid());
+  QVERIFY(QDir(root.path()).mkdir(u".qtzettel"_s));
+  QFile file(root.filePath(u".qtzettel/config"_s));
+  QVERIFY(file.open(QIODevice::WriteOnly));
+  QVERIFY(file.write("# Shared by all devices\n"
+                     "future_key = on\n"
+                     "uid_regex = ^\\d{8}\n") > 0);
+  file.close();
+  const QUrl url = QUrl::fromLocalFile(root.path());
+  auto config = RepositoryConfig::load(url);
+  QVERIFY2(config, errorOf(config).constData());
+
+  config->setExcludedTags({u"draft"_s});
+  const auto saved = config->save(url);
+  QVERIFY2(saved, errorOf(saved).constData());
+  QVERIFY(file.open(QIODevice::ReadOnly));
+  const QByteArray text = file.readAll();
+  QVERIFY2(text.contains("# Shared by all devices\n"), text.constData());
+  QVERIFY2(text.contains("future_key = on\n"), text.constData());
+  QVERIFY2(text.contains("excluded_tags = draft\n"), text.constData());
+}
+
+QTEST_GUILESS_MAIN(tst_RepositoryConfig)
+#include "tst_repositoryconfig.moc"

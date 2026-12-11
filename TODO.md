@@ -15,7 +15,7 @@ starts.
 - [ ] Phase 1: repositories and files (`plans/phase-1-repositories-and-files.md`)
   - [x] Step 3: `RepositoryRegistry`
   - [x] Step 4: `NoteStore`, names and dates
-  - [ ] Step 5: `RepositoryConfig`
+  - [x] Step 5: `RepositoryConfig`
   - [ ] Step 6: `RecycleBin`
 - [ ] Phase 2: Markdown and index (`plans/phase-2-markdown-and-index.md`)
   - [ ] Step 7: `MarkdownParser` and `Frontmatter`
