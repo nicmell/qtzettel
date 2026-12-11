@@ -139,7 +139,7 @@ public:
     for (const CopiedFile &file : m_files) {
       const StorageKit::FileInfo info =
           StorageKit::File(m_to, file.target).fileInfo();
-      if (!info.isFile() || info.size() != file.size) {
+      if (!info.isFile() || info.size() != file.sourceSize) {
         return std::unexpected(
             NoteStore::tr("The copy %1 is missing or short").arg(file.target));
       }
@@ -185,7 +185,6 @@ private:
   struct CopiedFile {
     QString source;
     QString target;
-    qint64 size = 0;
     qint64 sourceSize = 0;
     QDateTime sourceModified;
   };
@@ -247,7 +246,6 @@ private:
     }
     m_files.append({.source = transfer.source,
                     .target = transfer.target,
-                    .size = bytes->size(),
                     .sourceSize = entry.size(),
                     .sourceModified = entry.lastModified()});
     return {};
@@ -310,7 +308,7 @@ std::expected<Note, QString> NoteStore::read(const QString &path) const {
   if (!bytes) {
     return std::unexpected(bytes.error());
   }
-  return decoded(*bytes, {.size = info.size(),
+  return decoded(*bytes, {.size = bytes->size(),
                           .modified = info.lastModified(),
                           .hash = hashOf(*bytes)});
 }
