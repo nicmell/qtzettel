@@ -37,6 +37,7 @@ private Q_SLOTS:
   void sidebarIsADrawerUnder900();
   void menuButtonOpensTheSidebar();
   void rightPanelIsAColumnFrom1200();
+  void toolBarsOfThePanesLineUp_data();
   void toolBarsOfThePanesLineUp();
 };
 
@@ -131,9 +132,16 @@ void tst_App::rightPanelIsAColumnFrom1200() {
   QCOMPARE_LE(sceneRect(notePane).right(), panel.left());
 }
 
+void tst_App::toolBarsOfThePanesLineUp_data() {
+  QTest::addColumn<QSize>("size");
+  QTest::newRow("menu button shown") << QSize(800, 600);
+  QTest::newRow("both buttons hidden") << QSize(1280, 800);
+}
+
 void tst_App::toolBarsOfThePanesLineUp() {
+  QFETCH(QSize, size);
   QQmlApplicationEngine engine;
-  QQuickWindow *window = loadMainWindow(engine, {800, 600});
+  QQuickWindow *window = loadMainWindow(engine, size);
   QVERIFY(window);
   QVERIFY(QTest::qWaitForWindowExposed(window));
   auto *notesList = window->findChild<QQuickItem *>(u"notesList"_s);
