@@ -52,6 +52,7 @@ private Q_SLOTS:
   void moveOntoANameThatExistsKeepsBothNotes();
   void secondConflictCopyInOneSecondKeepsTheFirst();
   void saveKeepsTheByteOrderMark();
+  void moveStopsAtAFolderThatCannotBeListed();
 };
 
 void tst_NoteStore::init() { QTest::failOnWarning(); }
@@ -351,6 +352,28 @@ void tst_NoteStore::saveKeepsTheByteOrderMark() {
   QVERIFY2(saved, errorOf(saved).constData());
   QCOMPARE(contentOf(root.filePath(u"Ideas.md"_s)),
            "\xEF\xBB\xBF# Ideas\nmore\n"_ba);
+}
+
+void tst_NoteStore::moveStopsAtAFolderThatCannotBeListed() {
+  const QTemporaryDir sourceRoot;
+  const QTemporaryDir targetRoot;
+  QVERIFY(sourceRoot.isValid() && targetRoot.isValid());
+  QVERIFY(QDir(sourceRoot.path()).mkpath(u"Projects/Locked"_s));
+  QVERIFY(writeFile(sourceRoot.filePath(u"Projects/Plan.md"_s), "plan\n"));
+  QVERIFY(writeFile(sourceRoot.filePath(u"Projects/Locked/Secret.md"_s),
+                    "secret\n"));
+  const PermissionChange locked(sourceRoot.filePath(u"Projects/Locked"_s),
+                                QFileDevice::WriteOwner |
+                                    QFileDevice::ExeOwner);
+  QVERIFY(locked.isSet());
+  NoteStore source = storeAt(sourceRoot);
+  NoteStore target = storeAt(targetRoot);
+
+  QVERIFY(!source.move({u"Projects"_s}, target, QString()));
+  QCOMPARE(contentOf(sourceRoot.filePath(u"Projects/Plan.md"_s)), "plan\n"_ba);
+  QVERIFY(
+      QFileInfo::exists(sourceRoot.filePath(u"Projects/Locked/Secret.md"_s)));
+  QVERIFY(!QFileInfo::exists(targetRoot.filePath(u"Projects"_s)));
 }
 
 QTEST_GUILESS_MAIN(tst_NoteStore)

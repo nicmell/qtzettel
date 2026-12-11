@@ -11,7 +11,7 @@
 #include <QList>
 #include <QStringDecoder>
 
-#include <tuple>
+#include <ranges>
 #include <utility>
 
 using namespace Qt::StringLiterals;
@@ -116,17 +116,16 @@ public:
   explicit TreeCopy(const CopyRoots &roots)
       : m_from(roots.source), m_to(roots.target) {}
 
-  // On a failure, removes the copies that it made.
+  // On a failure, removes what it made.
   std::expected<void, QString> run(const QList<Transfer> &transfers) {
     for (const Transfer &transfer : transfers) {
-      m_targets.append(transfer.target);
       if (const auto copied = copyTree(transfer); !copied) {
         undo();
         return std::unexpected(copied.error());
       }
     }
     if (!m_files.isEmpty()) {
-      if (const auto flushed = flushDrive(m_to, m_files.constLast().path);
+      if (const auto flushed = flushDrive(m_to, m_files.constLast().target);
           !flushed) {
         undo();
         return std::unexpected(flushed.error());
@@ -139,53 +138,104 @@ public:
   [[nodiscard]] std::expected<void, QString> verify() const {
     for (const CopiedFile &file : m_files) {
       const StorageKit::FileInfo info =
-          StorageKit::File(m_to, file.path).fileInfo();
+          StorageKit::File(m_to, file.target).fileInfo();
       if (!info.isFile() || info.size() != file.size) {
         return std::unexpected(
-            NoteStore::tr("The copy %1 is missing or short").arg(file.path));
+            NoteStore::tr("The copy %1 is missing or short").arg(file.target));
       }
     }
     return {};
   }
 
+  // Removes each source file that has the size and the time of its copy, and
+  // then each source folder that is empty. Returns the paths that stay.
+  QStringList removeSources() {
+    QStringList kept;
+    kept.reserve(m_files.size() + m_folders.size());
+    for (const CopiedFile &file : std::as_const(m_files)) {
+      const StorageKit::FileInfo now =
+          StorageKit::File(m_from, file.source).fileInfo();
+      const bool unchanged = now.size() == file.sourceSize &&
+                             now.lastModified() == file.sourceModified;
+      if (now.exists() && (!unchanged || !m_from.remove(file.source))) {
+        kept.append(file.source);
+      }
+    }
+    for (const Transfer &folder :
+         std::views::reverse(std::as_const(m_folders))) {
+      if (!m_from.rmdir(folder.source)) {
+        kept.append(folder.source);
+      }
+    }
+    return kept;
+  }
+
   void undo() {
-    for (const QString &target : std::as_const(m_targets)) {
-      // Best effort: the sources stay as they were.
-      std::ignore = removeTree(m_to, target);
+    // Best effort: the sources stay as they were.
+    for (const CopiedFile &file : std::as_const(m_files)) {
+      m_to.remove(file.target);
+    }
+    for (const Transfer &folder :
+         std::views::reverse(std::as_const(m_folders))) {
+      m_to.rmdir(folder.target);
     }
   }
 
 private:
   struct CopiedFile {
-    QString path;
+    QString source;
+    QString target;
     qint64 size = 0;
+    qint64 sourceSize = 0;
+    QDateTime sourceModified;
   };
 
   std::expected<void, QString> copyTree(const Transfer &transfer) {
     QList<Transfer> pending{transfer};
     while (!pending.isEmpty()) {
       const Transfer next = pending.takeLast();
-      StorageKit::Dir folder = m_from;
-      if (!folder.cd(next.source)) {
-        if (const auto copied = copyFile(next); !copied) {
+      const StorageKit::FileInfo entry =
+          StorageKit::File(m_from, next.source).fileInfo();
+      if (!entry.isDir()) {
+        if (const auto copied = copyFile(next, entry); !copied) {
           return std::unexpected(copied.error());
         }
         continue;
       }
-      if (!m_to.mkdir(next.target)) {
-        return std::unexpected(
-            NoteStore::tr("Could not make the folder %1").arg(next.target));
+      const auto children = copyFolder(next, entry);
+      if (!children) {
+        return std::unexpected(children.error());
       }
-      const StorageKit::FileInfoList entries = folder.entryInfoList();
-      for (const StorageKit::FileInfo &entry : entries) {
-        pending.append({.source = pathIn(next.source, entry.fileName()),
-                        .target = pathIn(next.target, entry.fileName())});
-      }
+      pending.append(*children);
     }
     return {};
   }
 
-  std::expected<void, QString> copyFile(const Transfer &transfer) {
+  // Makes the folder of `transfer`. Returns the transfers of its content.
+  std::expected<QList<Transfer>, QString>
+  copyFolder(const Transfer &transfer, const StorageKit::FileInfo &entry) {
+    StorageKit::Dir folder = m_from;
+    if (!entry.isReadable() || !folder.cd(transfer.source)) {
+      return std::unexpected(
+          NoteStore::tr("Could not read the folder %1").arg(transfer.source));
+    }
+    if (!m_to.mkdir(transfer.target)) {
+      return std::unexpected(
+          NoteStore::tr("Could not make the folder %1").arg(transfer.target));
+    }
+    m_folders.append(transfer);
+    const StorageKit::FileInfoList entries = folder.entryInfoList();
+    QList<Transfer> children;
+    children.reserve(entries.size());
+    for (const StorageKit::FileInfo &child : entries) {
+      children.append({.source = pathIn(transfer.source, child.fileName()),
+                       .target = pathIn(transfer.target, child.fileName())});
+    }
+    return children;
+  }
+
+  std::expected<void, QString> copyFile(const Transfer &transfer,
+                                        const StorageKit::FileInfo &entry) {
     const auto bytes = readFile(m_from, transfer.source);
     if (!bytes) {
       return std::unexpected(bytes.error());
@@ -195,14 +245,19 @@ private:
         !written) {
       return std::unexpected(written.error());
     }
-    m_files.append({.path = transfer.target, .size = bytes->size()});
+    m_files.append({.source = transfer.source,
+                    .target = transfer.target,
+                    .size = bytes->size(),
+                    .sourceSize = entry.size(),
+                    .sourceModified = entry.lastModified()});
     return {};
   }
 
   StorageKit::Dir m_from;
   StorageKit::Dir m_to;
-  QStringList m_targets;
   QList<CopiedFile> m_files;
+  // Each folder that the copy made, parents before their content.
+  QList<Transfer> m_folders;
 };
 
 std::expected<QStringList, QString> moveInside(StorageKit::Dir &root,
@@ -393,12 +448,11 @@ std::expected<QStringList, QString> NoteStore::move(const QStringList &paths,
     tree.undo();
     return std::unexpected(verified.error());
   }
-  for (const Transfer &transfer : *transfers) {
-    if (const auto removed = ::removeTree(m_root, transfer.source); !removed) {
-      return std::unexpected(
-          tr("%1 has a copy at %2, but could not be removed: %3")
-              .arg(transfer.source, transfer.target, removed.error()));
-    }
+  if (const QStringList kept = tree.removeSources(); !kept.isEmpty()) {
+    return std::unexpected(
+        tr("The move copied everything, but these changed or could not be "
+           "removed, so they stay: %1")
+            .arg(kept.join(u", "_s)));
   }
   return targetsOf(*transfers);
 }

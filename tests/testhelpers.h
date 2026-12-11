@@ -5,6 +5,7 @@
 #include <QDate>
 #include <QDateTime>
 #include <QFile>
+#include <QFileDevice>
 #include <QIODevice>
 #include <QString>
 #include <QTime>
@@ -35,6 +36,24 @@ inline QByteArray contentOf(const QString &path) {
   QFile file(path);
   return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
 }
+
+// Other permissions for the file or the folder at `path`, until the end of the
+// scope.
+class PermissionChange {
+public:
+  PermissionChange(const QString &path, QFileDevice::Permissions permissions)
+      : m_path(path), m_previous(QFile::permissions(path)),
+        m_set(QFile::setPermissions(path, permissions)) {}
+  ~PermissionChange() { QFile::setPermissions(m_path, m_previous); }
+  Q_DISABLE_COPY_MOVE(PermissionChange)
+
+  [[nodiscard]] bool isSet() const { return m_set; }
+
+private:
+  QString m_path;
+  QFileDevice::Permissions m_previous;
+  bool m_set;
+};
 
 // Writes past `bytes` fail in this process, as on a full disk.
 class FileSizeLimit {
