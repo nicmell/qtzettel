@@ -7,6 +7,7 @@
 #include <QRegularExpressionMatch>
 
 #include <algorithm>
+#include <optional>
 #include <utility>
 
 using namespace Qt::StringLiterals;
@@ -84,16 +85,18 @@ QRegularExpression pathRegex(QStringView pattern) {
     glob.chop(1);
   }
   QString regex;
-  for (const QChar unit : std::as_const(glob)) {
-    const char16_t character = unit.unicode();
-    if (character == u'*') {
-      regex += u".*"_s;
-    } else if (character == u'?') {
-      regex += u'.';
-    } else {
-      regex += QRegularExpression::escape(QString(character));
+  qsizetype literal = 0;
+  for (qsizetype index = 0; index < glob.size(); ++index) {
+    const char16_t character = glob.at(index).unicode();
+    if (character != u'*' && character != u'?') {
+      continue;
     }
+    regex += QRegularExpression::escape(
+        QStringView(glob).sliced(literal, index - literal));
+    regex += character == u'*' ? u".*"_s : u"."_s;
+    literal = index + 1;
   }
+  regex += QRegularExpression::escape(QStringView(glob).sliced(literal));
   if (folder) {
     regex += u"(/.*)?"_s;
   }
@@ -106,7 +109,11 @@ QList<QRegularExpression> pathRegexes(const QStringList &patterns) {
   QList<QRegularExpression> regexes;
   regexes.reserve(patterns.size());
   for (const QString &pattern : patterns) {
-    regexes.append(pathRegex(pattern));
+    // A pattern with half of a surrogate pair does not compile, and each
+    // match of it warns.
+    if (QRegularExpression regex = pathRegex(pattern); regex.isValid()) {
+      regexes.append(std::move(regex));
+    }
   }
   return regexes;
 }
@@ -124,6 +131,45 @@ void putLine(QStringList &lines, QStringView key, const QString &value) {
 
 QString textOf(const QStringList &lines) {
   return lines.isEmpty() ? QString() : lines.join(u'\n') + u'\n';
+}
+
+bool hasLineBreak(QStringView value) {
+  return value.contains(u'\n') || value.contains(u'\r');
+}
+
+// A line of the file.
+struct Line {
+  QStringView key;
+  QStringView value;
+};
+
+// Why the file cannot hold `line`, if it cannot.
+std::optional<QString> lineProblem(const Line &line) {
+  if (hasLineBreak(line.value)) {
+    return RepositoryConfig::tr("The value of %1 cannot hold a line break")
+        .arg(line.key);
+  }
+  if (line.value != line.value.trimmed()) {
+    return RepositoryConfig::tr(
+               "The value of %1 cannot start or end with a space")
+        .arg(line.key);
+  }
+  return std::nullopt;
+}
+
+// Why the line of `key` cannot hold the list `items`, if it cannot.
+std::optional<QString> listProblem(QStringView key, const QStringList &items) {
+  for (const QString &item : items) {
+    if (item.trimmed().isEmpty()) {
+      return RepositoryConfig::tr("An item of %1 is empty").arg(key);
+    }
+    if (item.contains(u'"') || hasLineBreak(item)) {
+      return RepositoryConfig::tr(
+                 "An item of %1 cannot hold a double quote or a line break")
+          .arg(key);
+    }
+  }
+  return std::nullopt;
 }
 
 QRegularExpression uidRegexOf(const QString &pattern) {
@@ -147,7 +193,9 @@ RepositoryConfig::load(const QUrl &root) {
   if (!bytes) {
     return std::unexpected(bytes.error());
   }
-  return parse(QString::fromUtf8(*bytes));
+  RepositoryConfig config = parse(QString::fromUtf8(*bytes));
+  config.m_validUtf8 = bytes->isValidUtf8();
+  return config;
 }
 
 RepositoryConfig RepositoryConfig::parse(QStringView text) {
@@ -177,6 +225,11 @@ std::expected<void, QString> RepositoryConfig::save(const QUrl &root) {
   if (!current) {
     return std::unexpected(current.error());
   }
+  if (!current->m_validUtf8) {
+    return std::unexpected(
+        tr("%1 is not UTF-8 text, so the app does not change it")
+            .arg(configPath));
+  }
   QStringList lines = current->m_lines;
   for (const auto [key, value] : std::as_const(m_changes).asKeyValueRange()) {
     putLine(lines, key, value);
@@ -199,31 +252,51 @@ QString RepositoryConfig::text() const { return textOf(m_lines); }
 
 QString RepositoryConfig::uidRegex() const { return m_uidRegex.pattern(); }
 
-void RepositoryConfig::setUidRegex(const QString &pattern) {
+std::expected<void, QString>
+RepositoryConfig::setUidRegex(const QString &pattern) {
+  if (const auto problem =
+          lineProblem({.key = uidRegexKey, .value = pattern})) {
+    return std::unexpected(*problem);
+  }
   m_uidRegex = uidRegexOf(pattern);
   setLine(uidRegexKey, pattern);
+  return {};
 }
 
 QString RepositoryConfig::mount() const { return m_mount; }
 
-void RepositoryConfig::setMount(const QString &mount) {
+std::expected<void, QString> RepositoryConfig::setMount(const QString &mount) {
+  if (const auto problem = lineProblem({.key = mountKey, .value = mount})) {
+    return std::unexpected(*problem);
+  }
   m_mount = mount;
   setLine(mountKey, mount);
+  return {};
 }
 
 QStringList RepositoryConfig::excludedPaths() const { return m_excludedPaths; }
 
-void RepositoryConfig::setExcludedPaths(const QStringList &patterns) {
+std::expected<void, QString>
+RepositoryConfig::setExcludedPaths(const QStringList &patterns) {
+  if (const auto problem = listProblem(excludedPathsKey, patterns)) {
+    return std::unexpected(*problem);
+  }
   m_excludedPaths = patterns;
   m_pathPatterns = pathRegexes(patterns);
   setLine(excludedPathsKey, listValue(patterns));
+  return {};
 }
 
 QStringList RepositoryConfig::excludedTags() const { return m_excludedTags; }
 
-void RepositoryConfig::setExcludedTags(const QStringList &tags) {
+std::expected<void, QString>
+RepositoryConfig::setExcludedTags(const QStringList &tags) {
+  if (const auto problem = listProblem(excludedTagsKey, tags)) {
+    return std::unexpected(*problem);
+  }
   m_excludedTags = tags;
   setLine(excludedTagsKey, listValue(tags));
+  return {};
 }
 
 bool RepositoryConfig::isExcluded(QStringView path) const {

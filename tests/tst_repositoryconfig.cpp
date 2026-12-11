@@ -21,6 +21,11 @@ private Q_SLOTS:
   void brokenRegexGivesNoIdAndNoCrash();
   void unknownLinesSurviveASave();
   void saveKeepsAChangeFromOutside();
+  void saveRefusesAFileThatIsNotUtf8();
+  void settersKeepOnlyWhatTheFileCanHold_data();
+  void settersKeepOnlyWhatTheFileCanHold();
+  void patternOutsideTheBmpMatches();
+  void patternThatCannotCompileMatchesNothing();
 };
 
 void tst_RepositoryConfig::init() { QTest::failOnWarning(); }
@@ -85,7 +90,7 @@ void tst_RepositoryConfig::unknownLinesSurviveASave() {
   auto config = RepositoryConfig::load(url);
   QVERIFY2(config, errorOf(config).constData());
 
-  config->setExcludedTags({u"draft"_s});
+  QVERIFY(config->setExcludedTags({u"draft"_s}));
   const auto saved = config->save(url);
   QVERIFY2(saved, errorOf(saved).constData());
   QVERIFY(file.open(QIODevice::ReadOnly));
@@ -106,13 +111,69 @@ void tst_RepositoryConfig::saveKeepsAChangeFromOutside() {
   QVERIFY2(config, errorOf(config).constData());
   QVERIFY(writeFile(path, "uid_regex = ^\\d{12}\nmount = Notes\n"));
 
-  config->setExcludedTags({u"draft"_s});
+  QVERIFY(config->setExcludedTags({u"draft"_s}));
   const auto saved = config->save(url);
   QVERIFY2(saved, errorOf(saved).constData());
   const QByteArray text = contentOf(path);
   QVERIFY2(text.contains("uid_regex = ^\\d{12}\n"), text.constData());
   QVERIFY2(text.contains("mount = Notes\n"), text.constData());
   QVERIFY2(text.contains("excluded_tags = draft\n"), text.constData());
+}
+
+void tst_RepositoryConfig::saveRefusesAFileThatIsNotUtf8() {
+  const QTemporaryDir root;
+  QVERIFY(root.isValid());
+  QVERIFY(QDir(root.path()).mkdir(u".qtzettel"_s));
+  const QString path = root.filePath(u".qtzettel/config"_s);
+  const QByteArray latin1 = "# Caf\xe9 notes\nmount = Notes\n";
+  QVERIFY(writeFile(path, latin1));
+  const QUrl url = QUrl::fromLocalFile(root.path());
+  auto config = RepositoryConfig::load(url);
+  QVERIFY2(config, errorOf(config).constData());
+
+  QVERIFY(config->setExcludedTags({u"draft"_s}));
+  QVERIFY(!config->save(url));
+  QCOMPARE(contentOf(path), latin1);
+}
+
+void tst_RepositoryConfig::settersKeepOnlyWhatTheFileCanHold_data() {
+  QTest::addColumn<QString>("uidRegex");
+  QTest::addColumn<QStringList>("excludedPaths");
+  QTest::newRow("quote and comma in an item")
+      << QString() << QStringList{u"/Plans \"old, new.md"_s};
+  QTest::newRow("line break in a value")
+      << u"^\\d+\nmount = x"_s << QStringList();
+  QTest::newRow("empty item") << QString() << QStringList{u"/a"_s, QString()};
+  QTest::newRow("space around a value") << u" ^\\d+ "_s << QStringList();
+}
+
+void tst_RepositoryConfig::settersKeepOnlyWhatTheFileCanHold() {
+  QFETCH(QString, uidRegex);
+  QFETCH(QStringList, excludedPaths);
+  RepositoryConfig config;
+
+  const bool uidRegexSet = config.setUidRegex(uidRegex).has_value();
+  const bool excludedPathsSet =
+      config.setExcludedPaths(excludedPaths).has_value();
+  QVERIFY(!uidRegexSet || !excludedPathsSet);
+  const RepositoryConfig reparsed = RepositoryConfig::parse(config.text());
+  QCOMPARE(reparsed.uidRegex(), config.uidRegex());
+  QCOMPARE(reparsed.mount(), config.mount());
+  QCOMPARE(reparsed.excludedPaths(), config.excludedPaths());
+}
+
+void tst_RepositoryConfig::patternOutsideTheBmpMatches() {
+  const RepositoryConfig config =
+      RepositoryConfig::parse(u"excluded_paths = /\U0001F4C1 Archive/\n");
+
+  QVERIFY(config.isExcluded(u"\U0001F4C1 Archive/Old.md"));
+}
+
+void tst_RepositoryConfig::patternThatCannotCompileMatchesNothing() {
+  const RepositoryConfig config = RepositoryConfig::parse(
+      u"excluded_paths = /a"_s + QChar(0xD83D) + u"b.md\n"_s);
+
+  QVERIFY(!config.isExcluded(u"a.md"));
 }
 
 QTEST_GUILESS_MAIN(tst_RepositoryConfig)

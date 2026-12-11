@@ -24,19 +24,20 @@ public:
   static RepositoryConfig parse(QStringView text);
 
   // Reads the file again, and changes only the lines of the keys whose setters
-  // ran. Each other line, and each change from outside, stays.
+  // ran. Each other line, and each change from outside, stays. Refuses a file
+  // that is not valid UTF-8.
   std::expected<void, QString> save(const QUrl &root);
   [[nodiscard]] QString text() const;
 
   [[nodiscard]] QString uidRegex() const;
-  void setUidRegex(const QString &pattern);
+  std::expected<void, QString> setUidRegex(const QString &pattern);
   // It has no effect on desktop.
   [[nodiscard]] QString mount() const;
-  void setMount(const QString &mount);
+  std::expected<void, QString> setMount(const QString &mount);
   [[nodiscard]] QStringList excludedPaths() const;
-  void setExcludedPaths(const QStringList &patterns);
+  std::expected<void, QString> setExcludedPaths(const QStringList &patterns);
   [[nodiscard]] QStringList excludedTags() const;
-  void setExcludedTags(const QStringList &tags);
+  std::expected<void, QString> setExcludedTags(const QStringList &tags);
 
   // REPO-17: true when a pattern of excluded_paths matches `path`, relative to
   // the root of the repository.
@@ -51,6 +52,7 @@ private:
   void setLine(QStringView key, const QString &value);
 
   QStringList m_lines;
+  bool m_validUtf8 = true;
   // The new value of each key whose setter ran, as its line holds it.
   QMap<QString, QString> m_changes;
   QString m_mount;
