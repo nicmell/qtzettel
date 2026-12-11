@@ -157,13 +157,18 @@ Use a `TapHandler` for right-click and for long-press. Do not depend on the atta
 
 ### Icons
 
-- Use Phosphor regular icons (MIT). Each file has `viewBox="0 0 256 256"` and
-  `fill="currentColor"`.
-- Put the files in `src/app/icons/`, with the license file of the icon set.
-- Register them with `RESOURCES` in `qt_add_qml_module`, as `examples/gallery/CMakeLists.txt`
-  lines 58 to 86 do. QML then uses relative paths, such as `icon.source: "icons/list.svg"`.
-- The gallery of QtUiLib has 26 of the files. Take the other files from the Phosphor repository,
-  at a release that is more than 7 days old.
+- Use Phosphor regular icons (MIT), through `qtuilib_phosphor_icons()` of QtUiLib. It takes the
+  named icons from the npm package `@phosphor-icons/core`, and gives each file the resource path
+  `icons/<name>.svg`.
+- Run `npm ci --omit=dev` in `external/qtuilib` once, before the configure. Without the package,
+  the configure stops with a message. Add the step to the build in `README.md` and to "Build and
+  test" in `CLAUDE.md`.
+- Call the function in `src/app/CMakeLists.txt`, the folder of `qt_add_qml_module`, and pass its
+  list to `RESOURCES`. QML then uses relative paths, such as `icon.source: "icons/list.svg"`.
+- The app ships the license of Phosphor. Add
+  `external/qtuilib/node_modules/@phosphor-icons/core/LICENSE` to the resources as `icons/LICENSE`.
+- The lock file of QtUiLib fixes the version of the package. Its `.npmrc` installs only versions
+  that are more than 7 days old.
 
 ## Steps
 
@@ -245,6 +250,6 @@ The sync button of the sidebar is disabled until phase 7.
 ## Report back
 
 - The declarations of `Workspace`, the models and `AppConfiguration`.
-- The list of icon files, with the release of the icon set.
+- The names of the Phosphor icons that the app takes.
 - The object names that the tests use.
 - Each difference from this plan, with its reason.

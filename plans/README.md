@@ -93,7 +93,7 @@ Rules:
 | Path | Content |
 |---|---|
 | `src/core/` | The target `qtzettel_core` (phase 0 creates it) |
-| `src/app/` | `main.cpp`, the QML files, the C++ models for QML, `icons/` |
+| `src/app/` | `main.cpp`, the QML files and the C++ models for QML |
 | `tests/` | One test program for each unit: `tst_<unit>.cpp` |
 | `external/` | The submodules |
 
@@ -120,14 +120,14 @@ temporary folder.
 
 | Library | Version | Folder | Use | License |
 |---|---|---|---|---|
-| QtUiLib | pinned commit | `external/qtuilib` | Controls style and components | BSD-3-Clause |
+| QtUiLib | pinned commit | `external/qtuilib` | Controls style, components and the Lato font | BSD-3-Clause. Lato: SIL Open Font License |
 | StorageKit | pinned commit | `external/storagekit` | File access | No license file |
 | libgit2 | v1.9.7 | `external/libgit2` | Git | GPL-2.0 with linking exception |
 | libssh2 | libssh2-1.11.1 | `external/libssh2` | SSH transport of libgit2 | BSD-3-Clause |
 | md4c | v0.6.0 | `external/md4c` | Markdown parser | MIT |
 | QtKeychain | 0.18.0 | `external/qtkeychain` | Tokens, private keys, passphrases | BSD-3-Clause |
 | OpenSSL | 3.x from Homebrew | installed | Crypto of libssh2, key generation | Apache-2.0 |
-| Phosphor icons | regular set | `src/app/icons/` | Icons | MIT |
+| Phosphor icons | the version in the lock file of QtUiLib | `external/qtuilib/node_modules`, through `qtuilib_phosphor_icons()` | Icons | MIT |
 
 Never add a library version that is less than 7 days old.
 
