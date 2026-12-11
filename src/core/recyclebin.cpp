@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <optional>
+#include <tuple>
 #include <utility>
 
 using namespace Qt::StringLiterals;
@@ -88,28 +89,38 @@ std::expected<void, QString> RecycleBin::moveToBin(const QStringList &paths) {
     return std::unexpected(made.error());
   }
   const QDateTime now = m_clock();
-  std::optional<QString> failure = std::nullopt;
+  QList<BinItem> added;
+  added.reserve(paths.size());
   for (const QString &path : paths) {
-    const QUuid id = QUuid::createUuid();
-    const QString folder = itemFolder(id);
-    if (!m_data.mkdir(folder) ||
-        !m_data.rename(pathIn(m_repositoryFolder, path),
-                       pathIn(folder, nameOf(path)))) {
-      // Best effort: an empty folder in the bin, which no entry names.
-      m_data.rmdir(folder);
-      failure = tr("Could not move %1 to the bin").arg(path);
-      break;
-    }
-    items->append({.id = id, .path = path, .deleted = now});
+    added.append({.id = QUuid::createUuid(), .path = path, .deleted = now});
   }
-  // The index names each item that moved, also after a failure.
-  if (const auto written = writeItems(*items); !written) {
+  // Each item that moves has its entry, also after a stop of the app.
+  if (const auto written = writeItems(*items + added); !written) {
     return std::unexpected(written.error());
   }
+  std::optional<QString> failure = std::nullopt;
+  items->reserve(items->size() + added.size());
+  for (const BinItem &item : std::as_const(added)) {
+    const QString folder = itemFolder(item.id);
+    if (m_data.mkdir(folder) &&
+        m_data.rename(pathIn(m_repositoryFolder, item.path),
+                      pathIn(folder, nameOf(item.path)))) {
+      items->append(item);
+      continue;
+    }
+    // Best effort: an empty folder in the bin, which no entry names.
+    m_data.rmdir(folder);
+    if (!failure) {
+      failure = tr("Could not move %1 to the bin").arg(item.path);
+    }
+  }
   if (failure) {
+    // Best effort: deleteForever() and the expiry clear an entry whose item
+    // did not move.
+    std::ignore = writeItems(*items);
     return std::unexpected(*failure);
   }
-  return removeExpired(*items);
+  return {};
 }
 
 std::expected<QString, QString> RecycleBin::restore(QUuid item) {
@@ -171,7 +182,32 @@ std::expected<void, QString> RecycleBin::deleteExpired() {
   if (!items) {
     return std::unexpected(items.error());
   }
-  return removeExpired(*items);
+  if (m_expiryDays == 0) {
+    return {};
+  }
+  const QDateTime now = m_clock();
+  QList<BinItem> kept;
+  std::optional<QString> failure = std::nullopt;
+  for (const BinItem &item : *items) {
+    if (item.deleted.addDays(m_expiryDays) > now) {
+      kept.append(item);
+      continue;
+    }
+    if (const auto removed = removeTree(m_data, itemFolder(item.id));
+        !removed) {
+      kept.append(item);
+      failure = removed.error();
+    }
+  }
+  if (kept.size() != items->size()) {
+    if (const auto written = writeItems(kept); !written) {
+      return std::unexpected(written.error());
+    }
+  }
+  if (failure) {
+    return std::unexpected(*failure);
+  }
+  return {};
 }
 
 QString RecycleBin::itemFolder(QUuid item) const {
@@ -189,36 +225,6 @@ RecycleBin::writeItems(const QList<BinItem> &items) {
                 QJsonDocument(QJsonObject{{u"items"_s, list}}).toJson());
   if (!written) {
     return std::unexpected(written.error());
-  }
-  return {};
-}
-
-std::expected<void, QString>
-RecycleBin::removeExpired(const QList<BinItem> &items) {
-  if (m_expiryDays == 0) {
-    return {};
-  }
-  const QDateTime now = m_clock();
-  QList<BinItem> kept;
-  std::optional<QString> failure = std::nullopt;
-  for (const BinItem &item : items) {
-    if (item.deleted.addDays(m_expiryDays) > now) {
-      kept.append(item);
-      continue;
-    }
-    if (const auto removed = removeTree(m_data, itemFolder(item.id));
-        !removed) {
-      kept.append(item);
-      failure = removed.error();
-    }
-  }
-  if (kept.size() != items.size()) {
-    if (const auto written = writeItems(kept); !written) {
-      return std::unexpected(written.error());
-    }
-  }
-  if (failure) {
-    return std::unexpected(*failure);
   }
   return {};
 }

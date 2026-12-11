@@ -59,6 +59,8 @@ private Q_SLOTS:
   void twoDeletedFilesWithTheSameNameBothRestore();
   void restoreDoesNotReplaceANewFile();
   void deleteOf1200FilesMovesAll();
+  void deleteWithAnIndexThatCannotBeWrittenMovesNothing();
+  void expiredItemThatCannotBeRemovedDoesNotFailADelete();
 };
 
 void tst_RecycleBin::init() { QTest::failOnWarning(); }
@@ -109,6 +111,8 @@ void tst_RecycleBin::itemsPastTheExpiryAreDeleted() {
   folder.passDays(8);
   const auto second = bin.moveToBin({u"New.md"_s});
   QVERIFY2(second, errorOf(second).constData());
+  const auto expired = bin.deleteExpired();
+  QVERIFY2(expired, errorOf(expired).constData());
   const auto items = bin.items();
   QVERIFY2(items && items->size() == 1, errorOf(items).constData());
   QCOMPARE(items->constFirst().path, u"New.md"_s);
@@ -176,6 +180,41 @@ void tst_RecycleBin::deleteOf1200FilesMovesAll() {
            QStringList());
   const QDir trash(folder.trashPath());
   QCOMPARE(trash.entryList(QDir::Dirs | QDir::NoDotAndDotDot).size(), 1200);
+}
+
+void tst_RecycleBin::deleteWithAnIndexThatCannotBeWrittenMovesNothing() {
+  DataFolder folder;
+  QVERIFY(folder.makeRepository());
+  QVERIFY(folder.put(u"Ideas.md"_s, "ideas\n"));
+  RecycleBin bin = folder.bin(7);
+
+  {
+    const FileSizeLimit limit(16);
+    QVERIFY(limit.isSet());
+    QVERIFY(!bin.moveToBin({u"Ideas.md"_s}));
+  }
+  QCOMPARE(folder.contentOf(u"Ideas.md"_s), "ideas\n"_ba);
+}
+
+void tst_RecycleBin::expiredItemThatCannotBeRemovedDoesNotFailADelete() {
+  DataFolder folder;
+  QVERIFY(folder.makeRepository());
+  QVERIFY(folder.put(u"Old.md"_s, "old\n"));
+  QVERIFY(folder.put(u"New.md"_s, "new\n"));
+  RecycleBin bin = folder.bin(7);
+  const auto first = bin.moveToBin({u"Old.md"_s});
+  QVERIFY2(first, errorOf(first).constData());
+  const auto items = bin.items();
+  QVERIFY2(items && items->size() == 1, errorOf(items).constData());
+  const PermissionChange locked(
+      folder.trashPath() + u'/' +
+          items->constFirst().id.toString(QUuid::WithoutBraces),
+      QFileDevice::ReadOwner | QFileDevice::ExeOwner);
+  QVERIFY(locked.isSet());
+
+  folder.passDays(8);
+  const auto second = bin.moveToBin({u"New.md"_s});
+  QVERIFY2(second, errorOf(second).constData());
 }
 
 QTEST_GUILESS_MAIN(tst_RecycleBin)

@@ -35,7 +35,7 @@ public:
 
   [[nodiscard]] std::expected<QList<BinItem>, QString> items() const;
   // NAV-15: moves notes and folders of the repository to the bin, each with one
-  // rename. Then deletes the items past the expiry.
+  // rename.
   std::expected<void, QString> moveToBin(const QStringList &paths);
   // BIN-03: moves the item back to its old path and makes the folders that are
   // missing. When a file has the old name now, the item takes the next free
@@ -48,7 +48,6 @@ public:
 private:
   [[nodiscard]] QString itemFolder(QUuid item) const;
   std::expected<void, QString> writeItems(const QList<BinItem> &items);
-  std::expected<void, QString> removeExpired(const QList<BinItem> &items);
 
   StorageKit::Dir m_data;
   QString m_repositoryFolder;

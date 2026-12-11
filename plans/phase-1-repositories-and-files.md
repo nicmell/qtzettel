@@ -222,10 +222,13 @@ not see it (D14).
 
 - Each deleted file or folder gets its own folder with a new ID, and one entry in `index.json`
   with the old path and the time of the delete.
+- A delete writes the entries first and then moves the items. A move that fails drops its entry.
+  So an item in the bin always has an entry, also after the app stops during a delete.
 - Restore puts the item back at its old path and makes missing folders. If a file with that name
   exists now, restore uses the next free name.
-- The expiry runs at the start of the app and after each delete. A value of 0 days keeps all
-  items.
+- The caller runs `deleteExpired()` at the start of the app and after each delete. A delete does
+  not run the expiry, so an item that the expiry cannot remove never fails a delete. A value of 0
+  days keeps all items.
 - The bin and the repositories are in one data folder, on one volume. A `Dir` on the data folder
   moves an item with one `Dir::rename`, with no copy.
 
