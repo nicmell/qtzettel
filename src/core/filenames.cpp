@@ -1,6 +1,7 @@
 #include "filenames.h"
 
 #include "dateformatter.h"
+#include "fileoperations.h"
 
 #include <algorithm>
 #include <array>
@@ -82,9 +83,9 @@ QString FileNames::takeFreeName(const StorageKit::FileInfo &entry) {
 }
 
 QString FileNames::take(QStringView base, QStringView suffix) {
-  QString name = base.toString() + suffix;
+  QString name = fittedName(base, suffix);
   for (int number = 2; contains(name); ++number) {
-    name = base.toString() + u' ' + QString::number(number) + suffix;
+    name = fittedName(base, u' ' + QString::number(number) + suffix);
   }
   m_keys.insert(key(name));
   return name;
@@ -97,6 +98,9 @@ QString FileNames::replaceForbidden(QStringView name) {
         forbiddenCharacters.contains(character)) {
       character = u'_';
     }
+  }
+  if (replaced.startsWith(u'.')) {
+    replaced[0] = u'_';
   }
   return replaced;
 }
@@ -121,14 +125,15 @@ NewNoteName FileNames::newNoteName(QStringView title,
     const QString date = replaceForbidden(id);
     stem = stem.isEmpty() ? date : date + u' ' + stem;
   }
-  return {.id = id, .fileName = stem + u'.' + properties.extension};
+  return {.id = id, .fileName = fittedName(stem, u'.' + properties.extension)};
 }
 
 QString FileNames::conflictCopyName(QStringView name, const QDateTime &now) {
   const SplitName parts = split(name);
-  return parts.stem.toString() + u" (conflict "_s +
-         DateFormatter(u"yyyy-MM-dd HHmmss"_s).format(now) + u')' +
-         parts.suffix;
+  return fittedName(parts.stem,
+                    u" (conflict "_s +
+                        DateFormatter(u"yyyy-MM-dd HHmmss"_s).format(now) +
+                        u')' + parts.suffix);
 }
 
 QString FileNames::typedName(const StorageKit::FileInfo &entry,

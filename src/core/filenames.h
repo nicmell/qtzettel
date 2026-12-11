@@ -43,8 +43,8 @@ public:
   QString takeFolderName(QStringView name);
   QString takeFreeName(const StorageKit::FileInfo &entry);
 
-  // NOTE-08: `name` with `_` in place of each control character and each of /
-  // \ < > : " | ? * %.
+  // NOTE-08: `name` with `_` in place of each control character, each of / \ <
+  // > : " | ? * %, and a dot at its start, which hides a file.
   static QString replaceForbidden(QStringView name);
   // REPO-07
   static bool isNoteExtension(QStringView extension);

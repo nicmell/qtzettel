@@ -54,6 +54,10 @@ private Q_SLOTS:
   void saveKeepsTheByteOrderMark();
   void moveStopsAtAFolderThatCannotBeListed();
   void saveAfterItsFolderWentAwayWritesAConflictCopy();
+  void longNameSaves();
+  void conflictCopyOfALongNameKeepsTheText();
+  void longTitleGivesANameThatFits();
+  void renameOntoAnotherNoteByCaseIsRefused();
 };
 
 void tst_NoteStore::init() { QTest::failOnWarning(); }
@@ -393,6 +397,65 @@ void tst_NoteStore::saveAfterItsFolderWentAwayWritesAConflictCopy() {
   const auto *copy = std::get_if<ConflictCopy>(&*saved);
   QVERIFY(copy);
   QCOMPARE(contentOf(root.filePath(copy->path)), "edited\n"_ba);
+}
+
+void tst_NoteStore::longNameSaves() {
+  const QTemporaryDir root;
+  QVERIFY(root.isValid());
+  const QString name = QString(247, u'n') + u".md"_s;
+  QVERIFY(writeFile(root.filePath(name), "old\n"));
+  NoteStore store = storeAt(root);
+  const auto note = store.read(name);
+  QVERIFY2(note, errorOf(note).constData());
+
+  const auto saved = store.save(name, u"new\n"_s, note->file);
+  QVERIFY2(saved, errorOf(saved).constData());
+  QCOMPARE(contentOf(root.filePath(name)), "new\n"_ba);
+}
+
+void tst_NoteStore::conflictCopyOfALongNameKeepsTheText() {
+  const QTemporaryDir root;
+  QVERIFY(root.isValid());
+  const QString name = QString(247, u'n') + u".md"_s;
+  QVERIFY(writeFile(root.filePath(name), "first\n"));
+  NoteStore store = storeAt(root);
+  const auto note = store.read(name);
+  QVERIFY2(note, errorOf(note).constData());
+  QVERIFY(writeFile(root.filePath(name), "changed outside\n"));
+
+  const auto saved = store.save(name, u"edited\n"_s, note->file);
+  QVERIFY2(saved, errorOf(saved).constData());
+  const auto *copy = std::get_if<ConflictCopy>(&*saved);
+  QVERIFY(copy);
+  QCOMPARE_LE(copy->path.toUtf8().size(), 255);
+  QCOMPARE(contentOf(root.filePath(copy->path)), "edited\n"_ba);
+}
+
+void tst_NoteStore::longTitleGivesANameThatFits() {
+  const QTemporaryDir root;
+  QVERIFY(root.isValid());
+  NoteStore store = storeAt(root);
+  const QString title = QString(300, u't');
+
+  const auto created = store.createNote({.folder = QString(), .title = title});
+  QVERIFY2(created, errorOf(created).constData());
+  QCOMPARE_LE(created->toUtf8().size(), 255);
+  QVERIFY(contentOf(root.filePath(*created)).startsWith("# " + title.toUtf8()));
+}
+
+void tst_NoteStore::renameOntoAnotherNoteByCaseIsRefused() {
+  const QTemporaryDir root;
+  QVERIFY(root.isValid());
+  QVERIFY(writeFile(root.filePath(u"note.md"_s), "lower\n"));
+  if (QFileInfo::exists(root.filePath(u"NOTE.md"_s))) {
+    QSKIP("The temporary folder ignores letter case.");
+  }
+  QVERIFY(writeFile(root.filePath(u"Note.md"_s), "upper\n"));
+  NoteStore store = storeAt(root);
+
+  QVERIFY(!store.rename({.path = u"note.md"_s, .newName = u"Note"_s}));
+  QCOMPARE(contentOf(root.filePath(u"note.md"_s)), "lower\n"_ba);
+  QCOMPARE(contentOf(root.filePath(u"Note.md"_s)), "upper\n"_ba);
 }
 
 QTEST_GUILESS_MAIN(tst_NoteStore)

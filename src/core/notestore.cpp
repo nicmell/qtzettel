@@ -391,11 +391,13 @@ std::expected<QString, QString> NoteStore::rename(const Renaming &renaming) {
     return std::unexpected(
         tr("The folder holds a note or a folder named \"%1\"").arg(newName));
   }
-  QString renamed = pathIn(folder, newName);
-  if (!m_root.rename(renaming.path, renamed)) {
+  // Unlike Dir::rename(), it refuses a name that another entry has, also on
+  // a volume that tells letter case apart.
+  StorageKit::File file(m_root, renaming.path);
+  if (!file.rename(newName)) {
     return std::unexpected(tr("Could not rename %1").arg(renaming.path));
   }
-  return renamed;
+  return pathIn(folder, newName);
 }
 
 std::expected<QString, QString> NoteStore::makeFolder(const NewFolder &folder) {

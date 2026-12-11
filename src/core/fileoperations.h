@@ -6,6 +6,7 @@
 #include <QByteArrayView>
 #include <QDateTime>
 #include <QString>
+#include <QStringView>
 
 #include <expected>
 
@@ -14,6 +15,10 @@ QString parentOf(const QString &path);
 QString nameOf(const QString &path);
 // The path of `name` in `folder`, which is empty for the root.
 QString pathIn(const QString &folder, const QString &name);
+// `stem` and `suffix` as one name of at most 255 bytes of UTF-8, the limit of
+// ext4. `stem` loses whole characters at its end. APFS allows 255 UTF-16
+// units, which 255 bytes never pass (measured on macOS 26).
+QString fittedName(QStringView stem, QStringView suffix);
 
 // The file work that StorageKit does not have. Each path is relative to the
 // current folder of `dir`.

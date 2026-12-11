@@ -41,6 +41,9 @@ private Q_SLOTS:
   void loadRefusesAListOfAnotherShape();
   void loadRefusesAListThatContradictsItself_data();
   void loadRefusesAListThatContradictsItself();
+  void extensionOutsideTheNoteExtensionsIsRefused_data();
+  void extensionOutsideTheNoteExtensionsIsRefused();
+  void loadedExtensionOutsideTheNoteExtensionsBecomesMd();
 };
 
 void tst_RepositoryRegistry::init() { QTest::failOnWarning(); }
@@ -184,6 +187,42 @@ void tst_RepositoryRegistry::loadRefusesAListThatContradictsItself() {
   QVERIFY(writeFile(data.filePath(AppPaths::repositoryList()), json));
 
   QVERIFY(!RepositoryRegistry::load(AppPaths(data.path())));
+}
+
+void tst_RepositoryRegistry::extensionOutsideTheNoteExtensionsIsRefused_data() {
+  QTest::addColumn<QString>("extension");
+  QTest::newRow("empty") << QString();
+  QTest::newRow("not a note") << u"pdf"_s;
+  QTest::newRow("separator") << u"md/x"_s;
+}
+
+void tst_RepositoryRegistry::extensionOutsideTheNoteExtensionsIsRefused() {
+  QFETCH(QString, extension);
+  const QTemporaryDir data;
+  QVERIFY(data.isValid());
+  auto registry = RepositoryRegistry::load(AppPaths(data.path()));
+  QVERIFY2(registry, errorOf(registry).constData());
+  const auto work = registry->create(u"Work"_s);
+  QVERIFY2(work, errorOf(work).constData());
+  RepositoryProperties properties;
+  properties.extension = extension;
+
+  QVERIFY(!registry->setProperties(work->id, properties));
+  QCOMPARE(registry->repositories().constFirst().properties.extension, u"md"_s);
+}
+
+void tst_RepositoryRegistry::
+    loadedExtensionOutsideTheNoteExtensionsBecomesMd() {
+  const QTemporaryDir data;
+  QVERIFY(data.isValid());
+  const QByteArray id = QUuid::createUuid().toByteArray(QUuid::WithoutBraces);
+  QVERIFY(writeFile(data.filePath(AppPaths::repositoryList()),
+                    R"({"repositories": [{"id": ")" + id +
+                        R"(", "title": "Work", "extension": "pdf"}]})"));
+
+  const auto registry = RepositoryRegistry::load(AppPaths(data.path()));
+  QVERIFY2(registry, errorOf(registry).constData());
+  QCOMPARE(registry->repositories().constFirst().properties.extension, u"md"_s);
 }
 
 QTEST_GUILESS_MAIN(tst_RepositoryRegistry)

@@ -1,5 +1,6 @@
 #include "repositoryregistry.h"
 
+#include "filenames.h"
 #include "fileoperations.h"
 
 #include <QJsonArray>
@@ -67,6 +68,7 @@ std::optional<Repository> fromJson(const QJsonObject &object) {
   const RepositoryProperties defaults;
   const int expiry =
       object.value(u"binExpiryDays"_s).toInt(defaults.binExpiryDays);
+  const QString extension = object.value(u"extension"_s).toString();
   return Repository{
       .id = id,
       .title = object.value(u"title"_s).toString(),
@@ -77,8 +79,9 @@ std::optional<Repository> fromJson(const QJsonObject &object) {
               .defaultText =
                   object.value(u"defaultText"_s).toString(defaults.defaultText),
               .dateFormat = object.value(u"dateFormat"_s).toString(),
-              .extension =
-                  object.value(u"extension"_s).toString(defaults.extension),
+              .extension = FileNames::isNoteExtension(extension)
+                               ? extension
+                               : defaults.extension,
               .titleSource = titleSourceFromName(
                   object.value(u"titleSource"_s).toString()),
               .binExpiryDays =
@@ -290,6 +293,11 @@ RepositoryRegistry::setProperties(QUuid id,
   const auto index = find(id);
   if (!index) {
     return std::unexpected(index.error());
+  }
+  if (!FileNames::isNoteExtension(properties.extension)) {
+    return std::unexpected(
+        tr("\"%1\" is not an extension of notes, such as md or txt")
+            .arg(properties.extension));
   }
   if (!isBinExpiry(properties.binExpiryDays)) {
     return std::unexpected(tr("The bin keeps items for 0 to %1 days, not %2")

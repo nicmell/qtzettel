@@ -12,6 +12,8 @@ private Q_SLOTS:
   void forbiddenCharactersBecomeUnderscores();
   void namesThatDifferOnlyInCaseAreOneName();
   void namesInTwoUnicodeFormsAreOneName();
+  void leadingDotBecomesAnUnderscore_data();
+  void leadingDotBecomesAnUnderscore();
 };
 
 void tst_FileNames::forbiddenCharactersBecomeUnderscores_data() {
@@ -43,6 +45,20 @@ void tst_FileNames::namesThatDifferOnlyInCaseAreOneName() {
 void tst_FileNames::namesInTwoUnicodeFormsAreOneName() {
   FileNames names({u"Cafe\u0301.md"_s});
   QCOMPARE(names.takeFileName(u"Caf\u00e9.md"), u"Caf\u00e9 2.md"_s);
+}
+
+void tst_FileNames::leadingDotBecomesAnUnderscore_data() {
+  QTest::addColumn<QString>("title");
+  QTest::addColumn<QString>("name");
+  QTest::newRow("title") << u".NET notes"_s << u"_NET notes"_s;
+  QTest::newRow("folder") << u".archive"_s << u"_archive"_s;
+  QTest::newRow("dot inside") << u"v1.2"_s << u"v1.2"_s;
+}
+
+void tst_FileNames::leadingDotBecomesAnUnderscore() {
+  QFETCH(QString, title);
+  QFETCH(QString, name);
+  QCOMPARE(FileNames::replaceForbidden(title), name);
 }
 
 QTEST_GUILESS_MAIN(tst_FileNames)

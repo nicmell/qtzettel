@@ -8,6 +8,7 @@
 #include <QList>
 #include <QRandomGenerator>
 #include <QStringTokenizer>
+#include <QTextBoundaryFinder>
 #include <QtLogging>
 
 #include <cerrno>
@@ -18,6 +19,7 @@ using namespace Qt::StringLiterals;
 
 namespace {
 
+constexpr qsizetype maxNameBytes = 255;
 constexpr int randomDigits = 8;
 constexpr int hexBase = 16;
 
@@ -37,8 +39,8 @@ QString temporaryPath(const QString &path) {
   const QString random =
       QString::number(QRandomGenerator::global()->generate(), hexBase)
           .rightJustified(randomDigits, u'0');
-  return path.left(slash + 1) + u'.' + path.mid(slash + 1) + u'.' + random +
-         u".tmp"_s;
+  return path.left(slash + 1) +
+         fittedName(u'.' + path.mid(slash + 1), u'.' + random + u".tmp"_s);
 }
 
 bool writeAll(QIODevice &device, QByteArrayView bytes) {
@@ -89,6 +91,25 @@ QString nameOf(const QString &path) {
 
 QString pathIn(const QString &folder, const QString &name) {
   return folder.isEmpty() ? name : folder + u'/' + name;
+}
+
+QString fittedName(QStringView stem, QStringView suffix) {
+  const qsizetype room = maxNameBytes - suffix.toUtf8().size();
+  if (stem.toUtf8().size() <= room) {
+    return stem.toString() + suffix;
+  }
+  QTextBoundaryFinder characters(QTextBoundaryFinder::Grapheme, stem);
+  qsizetype end = 0;
+  qsizetype bytes = 0;
+  for (qsizetype next = characters.toNextBoundary(); next > 0;
+       next = characters.toNextBoundary()) {
+    bytes += stem.sliced(end, next - end).toUtf8().size();
+    if (bytes > room) {
+      break;
+    }
+    end = next;
+  }
+  return stem.first(end).toString() + suffix;
 }
 
 std::expected<QDateTime, QString> safeWrite(StorageKit::Dir &dir,
