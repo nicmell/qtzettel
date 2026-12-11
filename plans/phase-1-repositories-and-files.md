@@ -8,11 +8,15 @@ interface. These are steps 3 to 6 of the version 1 plan.
 
 ## Before you start
 
-- Phase 0 is merged.
+- Phase 0 is merged. Its report is the description of pull request #7.
 - StorageKit 0.1.1 is merged, and the submodule points at it. `NoteStore` needs its root checks,
   `NewOnly`, `File::handle()` and a `Dir::rename` that replaces a file.
 - Decisions that apply: D1, D2, D14 and D18.
 - All types of this phase live in `src/core/` and have tests with no window.
+- `qtzettel_core` links StorageKit as `PRIVATE`. If a public header of a type includes a header of
+  StorageKit, link it as `PUBLIC`.
+- Tests wait with `QVERIFY(QTest::qWaitFor(...))`, not with `QTRY_*`. The nesting limit of
+  clang-tidy fails each `QTRY_*` macro, and a branch outside the phases settles that.
 
 ## Requirements
 
@@ -124,7 +128,8 @@ properties, and make the first repository.
 `DateFormatter` supports these letters: `y`, `M`, `d`, `H`, `h`, `m`, `s`, `S`, `E` and `a`.
 The count of a letter sets the width, as in Java: `MM` is `03`, `MMM` is `Mar`, `EE` is `Thu`.
 Text between single quotes is literal, and two single quotes give one. Other characters copy
-through.
+through. The names of months and days are English, from `QLocale::c()`, whatever the locale of
+the system. Then two devices give one note the same name.
 
 `TextVariables` takes the values and the clock from the caller. Phase 5 adds `$uuid$` for
 snippets, and phase 4 adds the view-mode variables.
@@ -168,8 +173,16 @@ Save does these steps:
 
 A file that is not valid UTF-8 opens read-only (Q-36). Save refuses it.
 
+A UTF-8 byte order mark at the start of a file stays. Read removes it from the text and reports
+it, and save writes it back. A file with both line endings takes the ending of its first line.
+
 A move to another repository copies each file, makes sure that each copy exists with the same
 size, and only then removes the source. A move inside one repository is one rename.
+
+A new file never replaces a file that exists. `Dir::rename` and the last step of `safeWrite()`
+replace a file of the same name without a word. So a new note, a conflict copy, and each copy or
+move first make sure that the target name is free. If it is not free, they take the next free
+name of `FileNames`. Without this rule, two conflict copies in one second get one name.
 
 ### `safeWrite()`
 
@@ -178,9 +191,16 @@ README of StorageKit:
 
 1. Open `.<name>.<8 hex digits>.tmp` in the folder of the target with `WriteOnly | NewOnly`.
    Phase 7 relies on this name.
-2. Write the bytes. Call `fsync()` on `handle()`.
+2. Write the bytes. On macOS, call `fcntl()` with `F_FULLFSYNC` on `handle()`. On other systems,
+   call `fsync()` on `handle()`.
 3. Close the file, and rename it over the target. `Dir::rename` replaces a file that exists.
 4. If a step fails, remove the temporary file and report the failure.
+
+On macOS, `fsync()` sends the data to the drive, but the drive can write it later and in another
+order (`man 2 fsync`). After a power loss, the rename can then stay without the data.
+`F_FULLFSYNC` flushes the whole cache of the drive, so it is slow. A bulk copy, such as a move of
+1200 files, calls `fsync()` for each file and `F_FULLFSYNC` one time. That call comes after the
+copies and before the remove of the sources.
 
 Each file that the app writes goes through `safeWrite()`: notes, conflict copies,
 `repositories.json`, the index of the bin and `.qtzettel/config`.
@@ -206,6 +226,8 @@ not see it (D14).
   exists now, restore uses the next free name.
 - The expiry runs at the start of the app and after each delete. A value of 0 days keeps all
   items.
+- The bin and the repositories are in one data folder, on one volume. A `Dir` on the data folder
+  moves an item with one `Dir::rename`, with no copy.
 
 ## Steps
 
@@ -250,6 +272,10 @@ Tests in `tests/tst_notestore.cpp`, `tests/tst_filenames.cpp` and
 | `fileThatIsNotUtf8OpensReadOnly` | A save writes replacement characters over a file in another encoding |
 | `quotedTextInAPatternIsLiteral` | `'Entry 'yyyy` formats the letters of `Entry` as date fields |
 | `monthAndMinuteLettersDiffer` | `MM` and `mm` give the same value |
+| `moveOntoANameThatExistsKeepsBothNotes` | A move into a folder with a note of the same name replaces that note |
+| `secondConflictCopyInOneSecondKeepsTheFirst` | Two saves with a conflict in one second leave one conflict copy, and the text of the first save is lost |
+| `saveKeepsTheByteOrderMark` | A note that starts with a byte order mark loses it at the first save |
+| `monthNameIsEnglishInEveryLocale` | With an Italian locale, `MMM` gives `mar`, and two devices name one note in two ways |
 
 ### Step 5: `RepositoryConfig`
 
@@ -283,8 +309,12 @@ Tests in `tests/tst_recyclebin.cpp`.
 - `Dir` of StorageKit returns `bool` and drops the error code. `entryInfoList` returns an empty
   list for an error. Call `exists()` first, to tell a missing folder from an empty one.
 - `File::open(WriteOnly)` truncates the file in place. Write each file with `safeWrite()`.
-- `Dir::rename` replaces a file that exists, as `rename(2)` does. Before a rename that the user
-  asks for, check that no other file has the new name.
+- `Dir::rename` replaces a file that exists, as `rename(2)` does. When it renames a folder, it
+  also replaces an empty folder of the new name. Before a rename that the user asks for, make sure
+  that no other file has the new name. `File::rename` refuses a name that exists, and allows a
+  change of letter case only.
+- `entryInfoList` with `QDir::NoFilter` lists the names that start with a dot. With other
+  filters it drops them, unless the filters hold `QDir::Hidden`.
 - StorageKit has no copy, no recursive remove and no way to set a file time. `NoteStore` builds
   the first two. A copy has a new time.
 - `mkdir` makes one level, and an open does not make the folder of the file.
@@ -307,3 +337,4 @@ Tests in `tests/tst_recyclebin.cpp`.
 - The JSON form of `repositories.json` and of the bin index.
 - Each difference from this plan, with its reason.
 - Each StorageKit behavior that the plan did not list.
+- The time of each test with 1200 files.
