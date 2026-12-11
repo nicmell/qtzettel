@@ -58,12 +58,19 @@ block()
     set(REGEX_BACKEND builtin)
     set(USE_NTLMCLIENT OFF)
     set(USE_GSSAPI OFF)
-    # libgit2 would find an installed libssh2, and its link test for keys in memory runs before
-    # libssh2_static exists.
+    # The libssh2 of external/ for libgit2, and the result of its link test of keys in memory, which
+    # fails before libssh2_static is built.
     set(LIBSSH2_INCLUDE_DIR ${PROJECT_SOURCE_DIR}/external/libssh2/include)
     set(LIBSSH2_LIBRARY libssh2_static)
     set(HAVE_LIBSSH2_MEMORY_CREDENTIALS 1 CACHE INTERNAL "")
     add_subdirectory(external/libgit2 SYSTEM EXCLUDE_FROM_ALL)
+    get_target_property(libgit2_libraries libgit2package LINK_LIBRARIES)
+    if(NOT libssh2_static IN_LIST libgit2_libraries)
+        list(FILTER libgit2_libraries INCLUDE REGEX ssh2)
+        message(FATAL_ERROR "libgit2 links the libssh2 that pkg-config found, "
+            "${libgit2_libraries}, in place of libssh2_static of external/libssh2. Take its "
+            "libssh2.pc out of the search path of pkg-config.")
+    endif()
 
     set(BUILD_TRANSLATIONS OFF)
     set(BUILD_TEST_APPLICATION OFF)
