@@ -17,6 +17,7 @@ A Qt Quick app for Qt 6.12, styled with QtUiLib, with StorageKit for the storage
 - `external/qtuilib` and `external/storagekit`: QtUiLib and StorageKit, as git submodules. They build with their own rules: without the strict macros of Qt, `-Weverything`, clang-tidy and `-Werror`. Their headers are system headers here.
 - `cmake/QtZettelChecks.cmake`: `qtzettel_checks(<target>)` gives a target of the project the warnings, the strict macros of Qt and the lint tests of its files.
 - `plans/`: one plan for each phase of version 1, and one for the changes to StorageKit. `plans/README.md` is the index.
+- `TODO.md`: the progress of version 1, with one checkbox for each phase and each step of `plans/`.
 - `.claude/skills/` and `.claude/agents/`: the skills `qt-cpp-review`, `qt-qml-review`, `qt-qml` and `qt-ui-design`, and the agents of the two reviews, copied from the agent skills of Qt. The copies have changes for this project. README.md names the commit.
 - `.mcp.json`: the server `qmlpreview`, the live preview of QML. It is `QmlPreviewMcpServer` in the `bin` folder of Qt, and Claude Code finds it through `PATH`. The component "QML Live Preview for AI Agents" of the Qt installer installs it. It previews the app of `build/`, because only the `dev` preset defines `QT_QML_DEBUG`. `src/app/CMakeLists.txt` writes the resource map that the server reads to find the QML files of the app.
 
