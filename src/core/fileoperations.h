@@ -12,11 +12,27 @@
 // The file work that StorageKit does not have. Each path is relative to the
 // current folder of `dir`.
 
+// Where a write has put the data when it returns.
+enum class Sync {
+  // In the permanent storage of the drive.
+  Drive,
+  // In the drive, which can keep it in its cache and write it later. The
+  // caller calls flushDrive() after its last write.
+  System,
+};
+
 // Replaces the file at `path` with `bytes` through a temporary file and a
 // rename, or leaves the file as it was. Returns the modification time of the
 // new file.
-std::expected<QDateTime, QString>
-safeWrite(StorageKit::Dir &dir, const QString &path, QByteArrayView bytes);
+std::expected<QDateTime, QString> safeWrite(StorageKit::Dir &dir,
+                                            const QString &path,
+                                            QByteArrayView bytes,
+                                            Sync sync = Sync::Drive);
+
+// Makes the drive of the file at `path` write its cache to its permanent
+// storage.
+std::expected<void, QString> flushDrive(const StorageKit::Dir &dir,
+                                        const QString &path);
 
 std::expected<QByteArray, QString> readFile(const StorageKit::Dir &dir,
                                             const QString &path);

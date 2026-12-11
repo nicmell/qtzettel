@@ -24,6 +24,9 @@ function(qtzettel_core_test name)
     add_test(NAME ${name} COMMAND ${name})
 endfunction()
 
+qtzettel_core_test(tst_dateformatter)
+qtzettel_core_test(tst_filenames)
+qtzettel_core_test(tst_notestore)
 qtzettel_core_test(tst_repositoryregistry)
 
 add_test(NAME qmlpreview-maps-app-qml COMMAND ${CMAKE_COMMAND}

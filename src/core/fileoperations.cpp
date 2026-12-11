@@ -52,25 +52,28 @@ bool writeAll(QIODevice &device, QByteArrayView bytes) {
   return true;
 }
 
-bool flushToDrive(int handle) {
+bool flush(int handle, Sync sync) {
 #ifdef Q_OS_DARWIN
   // fsync() leaves the data in the cache of the drive, which can write it
   // later and in another order (man 2 fsync). F_FULLFSYNC fails on a file
   // system that does not support it.
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
-  return ::fcntl(handle, F_FULLFSYNC) == 0 || ::fsync(handle) == 0;
+  if (sync == Sync::Drive && ::fcntl(handle, F_FULLFSYNC) == 0) {
+    return true;
+  }
 #else
-  return ::fsync(handle) == 0;
+  Q_UNUSED(sync)
 #endif
+  return ::fsync(handle) == 0;
 }
 
 // The reason of a failure, or nothing.
 std::expected<void, QString> writeAndFlush(StorageKit::File &file,
-                                           QByteArrayView bytes) {
+                                           QByteArrayView bytes, Sync sync) {
   if (!writeAll(file, bytes)) {
     return std::unexpected(file.errorString());
   }
-  if (!flushToDrive(file.handle())) {
+  if (!flush(file.handle(), sync)) {
     return std::unexpected(qt_error_string(errno));
   }
   return {};
@@ -78,15 +81,16 @@ std::expected<void, QString> writeAndFlush(StorageKit::File &file,
 
 } // namespace
 
-std::expected<QDateTime, QString>
-safeWrite(StorageKit::Dir &dir, const QString &path, QByteArrayView bytes) {
+std::expected<QDateTime, QString> safeWrite(StorageKit::Dir &dir,
+                                            const QString &path,
+                                            QByteArrayView bytes, Sync sync) {
   const QString temporary = temporaryPath(path);
   StorageKit::File file(dir, temporary);
   if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
     return std::unexpected(
         fileError("Could not write %1: %2", path, file.errorString()));
   }
-  const auto written = writeAndFlush(file, bytes);
+  const auto written = writeAndFlush(file, bytes, sync);
   file.close();
   // Best effort, below: a temporary file that stays is hidden, and no other
   // write takes its name.
@@ -101,6 +105,20 @@ safeWrite(StorageKit::Dir &dir, const QString &path, QByteArrayView bytes) {
     return std::unexpected(pathError("Could not replace %1", path));
   }
   return modified;
+}
+
+std::expected<void, QString> flushDrive(const StorageKit::Dir &dir,
+                                        const QString &path) {
+  StorageKit::File file(dir, path);
+  if (!file.open(QIODevice::ReadOnly)) {
+    return std::unexpected(
+        fileError("Could not open %1: %2", path, file.errorString()));
+  }
+  if (!flush(file.handle(), Sync::Drive)) {
+    return std::unexpected(
+        fileError("Could not write %1: %2", path, qt_error_string(errno)));
+  }
+  return {};
 }
 
 std::expected<QByteArray, QString> readFile(const StorageKit::Dir &dir,

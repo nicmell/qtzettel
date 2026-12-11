@@ -1,0 +1,59 @@
+#pragma once
+
+#include "repository.h"
+
+#include <StorageKit/FileInfo.h>
+
+#include <QDateTime>
+#include <QSet>
+#include <QString>
+#include <QStringList>
+#include <QStringView>
+
+// The name of a new note, and its ID: the date in the date format of the
+// repository.
+struct NewNoteName {
+  QString id;
+  QString fileName;
+};
+
+// The rules for the names of note files, and the names that one folder holds.
+// Two names are one name when they differ only in letter case or in Unicode
+// form.
+class FileNames {
+public:
+  // `names` holds each name of the folder, from its listing.
+  explicit FileNames(const QStringList &names);
+
+  [[nodiscard]] bool contains(QStringView name) const;
+  // `name` when the folder does not hold it, or else the name with a space and
+  // the first free number from 2 before the extension. The folder holds the
+  // name from then on.
+  QString takeFileName(QStringView name);
+  // As takeFileName(), with the number at the end.
+  QString takeFolderName(QStringView name);
+
+  // NOTE-08: `name` with `_` in place of each control character and each of /
+  // \ < > : " | ? * %.
+  static QString replaceForbidden(QStringView name);
+  // REPO-07
+  static bool isNoteExtension(QStringView extension);
+  static bool isNoteName(QStringView name);
+  // Q-02: the title and the extension, after the date and a space when the
+  // repository has a date format.
+  static NewNoteName newNoteName(QStringView title,
+                                 const RepositoryProperties &properties,
+                                 const QDateTime &now);
+  // NOTE-20: `<name> (conflict yyyy-MM-dd HHmmss).<extension>`.
+  static QString conflictCopyName(QStringView name, const QDateTime &now);
+  // NOTE-08 and NOTE-11: the name that a rename gives to `entry` when the user
+  // types `typed`. A note keeps its extension when `typed` has no extension
+  // of a note.
+  static QString typedName(const StorageKit::FileInfo &entry,
+                           QStringView typed);
+
+private:
+  QString take(QStringView base, QStringView suffix);
+
+  QSet<QString> m_keys;
+};

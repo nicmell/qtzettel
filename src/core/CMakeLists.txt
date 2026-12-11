@@ -1,9 +1,14 @@
 qt_add_library(qtzettel_core STATIC
     apppaths.cpp apppaths.h
+    clock.h
+    dateformatter.cpp dateformatter.h
     fileoperations.cpp fileoperations.h
+    filenames.cpp filenames.h
     gitlibrary.cpp gitlibrary.h
+    notestore.cpp notestore.h
     repository.h
     repositoryregistry.cpp repositoryregistry.h
+    textvariables.cpp textvariables.h
 )
 target_include_directories(qtzettel_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(qtzettel_core

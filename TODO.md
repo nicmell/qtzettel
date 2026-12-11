@@ -14,7 +14,7 @@ starts.
   - [x] Step 2: adaptive shell
 - [ ] Phase 1: repositories and files (`plans/phase-1-repositories-and-files.md`)
   - [x] Step 3: `RepositoryRegistry`
-  - [ ] Step 4: `NoteStore`, names and dates
+  - [x] Step 4: `NoteStore`, names and dates
   - [ ] Step 5: `RepositoryConfig`
   - [ ] Step 6: `RecycleBin`
 - [ ] Phase 2: Markdown and index (`plans/phase-2-markdown-and-index.md`)
