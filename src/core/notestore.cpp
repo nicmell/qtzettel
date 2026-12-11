@@ -324,6 +324,9 @@ NoteStore::save(const QString &path, QStringView text, const NoteFile &file) {
   const QByteArray bytes = encoded(text, file);
   if (changedSince(m_root, path, file.stamp)) {
     const QString folder = parentOf(path);
+    if (const auto made = makeFolders(m_root, folder); !made) {
+      return std::unexpected(made.error());
+    }
     auto names = FileNames::inFolder(m_root, folder);
     if (!names) {
       return std::unexpected(names.error());

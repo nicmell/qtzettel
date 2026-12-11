@@ -53,6 +53,7 @@ private Q_SLOTS:
   void secondConflictCopyInOneSecondKeepsTheFirst();
   void saveKeepsTheByteOrderMark();
   void moveStopsAtAFolderThatCannotBeListed();
+  void saveAfterItsFolderWentAwayWritesAConflictCopy();
 };
 
 void tst_NoteStore::init() { QTest::failOnWarning(); }
@@ -374,6 +375,24 @@ void tst_NoteStore::moveStopsAtAFolderThatCannotBeListed() {
   QVERIFY(
       QFileInfo::exists(sourceRoot.filePath(u"Projects/Locked/Secret.md"_s)));
   QVERIFY(!QFileInfo::exists(targetRoot.filePath(u"Projects"_s)));
+}
+
+void tst_NoteStore::saveAfterItsFolderWentAwayWritesAConflictCopy() {
+  const QTemporaryDir root;
+  QVERIFY(root.isValid());
+  QVERIFY(QDir(root.path()).mkdir(u"Projects"_s));
+  QVERIFY(writeFile(root.filePath(u"Projects/Ideas.md"_s), "first\n"));
+  NoteStore store = storeAt(root);
+  const auto note = store.read(u"Projects/Ideas.md"_s);
+  QVERIFY2(note, errorOf(note).constData());
+  QVERIFY(QDir(root.filePath(u"Projects"_s)).removeRecursively());
+
+  const auto saved =
+      store.save(u"Projects/Ideas.md"_s, u"edited\n"_s, note->file);
+  QVERIFY2(saved, errorOf(saved).constData());
+  const auto *copy = std::get_if<ConflictCopy>(&*saved);
+  QVERIFY(copy);
+  QCOMPARE(contentOf(root.filePath(copy->path)), "edited\n"_ba);
 }
 
 QTEST_GUILESS_MAIN(tst_NoteStore)
