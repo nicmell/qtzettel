@@ -5,7 +5,7 @@ one pull request. The pull request of a step ticks the step here. The last step 
 ticks the phase. `plans/README.md` says what each phase needs before it starts.
 
 - [x] StorageKit (`plans/storagekit.md`)
-  - [x] Part A: root checks, empty names and `SaveFile` (StorageKit `local-roots-and-save-file`)
+  - [x] Part A: root checks, empty names, `NewOnly` and `File::handle()` (StorageKit `local-roots-and-save-file`)
   - [x] Part B: `file://` roots on Android (StorageKit `local-roots-and-save-file`)
   - [x] The submodule moves to the new commit (`bump-storagekit`)
 - [ ] Phase 0: foundations (`plans/phase-0-foundations.md`)
