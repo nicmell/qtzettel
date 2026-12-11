@@ -2,6 +2,7 @@
 
 #include <QCoreApplication>
 #include <QList>
+#include <QMap>
 #include <QRegularExpression>
 #include <QString>
 #include <QStringList>
@@ -12,8 +13,7 @@
 
 // The configuration of a repository in .qtzettel/config, which sync carries to
 // the other devices (REPO-13, REPO-20). Each line of the file has the form
-// `key = value`. A setter changes the line of its key only, so each other line
-// stays as it was.
+// `key = value`.
 class RepositoryConfig {
   Q_DECLARE_TR_FUNCTIONS(RepositoryConfig)
 
@@ -23,7 +23,9 @@ public:
   static std::expected<RepositoryConfig, QString> load(const QUrl &root);
   static RepositoryConfig parse(QStringView text);
 
-  [[nodiscard]] std::expected<void, QString> save(const QUrl &root) const;
+  // Reads the file again, and changes only the lines of the keys whose setters
+  // ran. Each other line, and each change from outside, stays.
+  std::expected<void, QString> save(const QUrl &root);
   [[nodiscard]] QString text() const;
 
   [[nodiscard]] QString uidRegex() const;
@@ -49,6 +51,8 @@ private:
   void setLine(QStringView key, const QString &value);
 
   QStringList m_lines;
+  // The new value of each key whose setter ran, as its line holds it.
+  QMap<QString, QString> m_changes;
   QString m_mount;
   QRegularExpression m_uidRegex;
   QStringList m_excludedPaths;

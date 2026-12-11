@@ -20,6 +20,7 @@ private Q_SLOTS:
   void uidRegexGivesTheNoteId();
   void brokenRegexGivesNoIdAndNoCrash();
   void unknownLinesSurviveASave();
+  void saveKeepsAChangeFromOutside();
 };
 
 void tst_RepositoryConfig::init() { QTest::failOnWarning(); }
@@ -91,6 +92,26 @@ void tst_RepositoryConfig::unknownLinesSurviveASave() {
   const QByteArray text = file.readAll();
   QVERIFY2(text.contains("# Shared by all devices\n"), text.constData());
   QVERIFY2(text.contains("future_key = on\n"), text.constData());
+  QVERIFY2(text.contains("excluded_tags = draft\n"), text.constData());
+}
+
+void tst_RepositoryConfig::saveKeepsAChangeFromOutside() {
+  const QTemporaryDir root;
+  QVERIFY(root.isValid());
+  QVERIFY(QDir(root.path()).mkdir(u".qtzettel"_s));
+  const QString path = root.filePath(u".qtzettel/config"_s);
+  QVERIFY(writeFile(path, "uid_regex = ^\\d{8}\n"));
+  const QUrl url = QUrl::fromLocalFile(root.path());
+  auto config = RepositoryConfig::load(url);
+  QVERIFY2(config, errorOf(config).constData());
+  QVERIFY(writeFile(path, "uid_regex = ^\\d{12}\nmount = Notes\n"));
+
+  config->setExcludedTags({u"draft"_s});
+  const auto saved = config->save(url);
+  QVERIFY2(saved, errorOf(saved).constData());
+  const QByteArray text = contentOf(path);
+  QVERIFY2(text.contains("uid_regex = ^\\d{12}\n"), text.constData());
+  QVERIFY2(text.contains("mount = Notes\n"), text.constData());
   QVERIFY2(text.contains("excluded_tags = draft\n"), text.constData());
 }
 

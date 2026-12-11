@@ -111,6 +111,21 @@ QList<QRegularExpression> pathRegexes(const QStringList &patterns) {
   return regexes;
 }
 
+void putLine(QStringList &lines, QStringView key, const QString &value) {
+  const QString line = key + u" = "_s + value;
+  for (qsizetype index = lines.size() - 1; index >= 0; --index) {
+    if (keyOf(lines.at(index)) == key) {
+      lines[index] = line;
+      return;
+    }
+  }
+  lines.append(line);
+}
+
+QString textOf(const QStringList &lines) {
+  return lines.isEmpty() ? QString() : lines.join(u'\n') + u'\n';
+}
+
 QRegularExpression uidRegexOf(const QString &pattern) {
   return QRegularExpression(pattern,
                             QRegularExpression::UseUnicodePropertiesOption);
@@ -157,22 +172,30 @@ RepositoryConfig RepositoryConfig::parse(QStringView text) {
   return config;
 }
 
-std::expected<void, QString> RepositoryConfig::save(const QUrl &root) const {
+std::expected<void, QString> RepositoryConfig::save(const QUrl &root) {
+  const auto current = load(root);
+  if (!current) {
+    return std::unexpected(current.error());
+  }
+  QStringList lines = current->m_lines;
+  for (const auto [key, value] : std::as_const(m_changes).asKeyValueRange()) {
+    putLine(lines, key, value);
+  }
+  const QString merged = textOf(lines);
   StorageKit::Dir dir(root);
   if (const auto made = makeFolders(dir, configFolder.toString()); !made) {
     return std::unexpected(made.error());
   }
   if (const auto written =
-          safeWrite(dir, configPath.toString(), text().toUtf8());
+          safeWrite(dir, configPath.toString(), merged.toUtf8());
       !written) {
     return std::unexpected(written.error());
   }
+  *this = parse(merged);
   return {};
 }
 
-QString RepositoryConfig::text() const {
-  return m_lines.isEmpty() ? QString() : m_lines.join(u'\n') + u'\n';
-}
+QString RepositoryConfig::text() const { return textOf(m_lines); }
 
 QString RepositoryConfig::uidRegex() const { return m_uidRegex.pattern(); }
 
@@ -226,12 +249,6 @@ QString RepositoryConfig::noteId(QStringView fileName) const {
 }
 
 void RepositoryConfig::setLine(QStringView key, const QString &value) {
-  const QString line = key + u" = "_s + value;
-  for (qsizetype index = m_lines.size() - 1; index >= 0; --index) {
-    if (keyOf(m_lines.at(index)) == key) {
-      m_lines[index] = line;
-      return;
-    }
-  }
-  m_lines.append(line);
+  putLine(m_lines, key, value);
+  m_changes.insert(key.toString(), value);
 }
