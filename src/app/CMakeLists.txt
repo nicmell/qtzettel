@@ -8,6 +8,7 @@ qtzettel_checks(qtzettel_ui)
 
 qt_add_executable(QtZettel main.cpp)
 set_target_properties(QtZettel PROPERTIES
+    MACOSX_BUNDLE_GUI_IDENTIFIER io.github.nicmell.qtzettel
     MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
     MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}
     MACOSX_BUNDLE_COPYRIGHT ""
