@@ -9,8 +9,8 @@ interface. These are steps 3 to 6 of the version 1 plan.
 ## Before you start
 
 - Phase 0 is merged.
-- Part A of `storagekit.md` is merged, and the submodule points at it. `NoteStore` needs
-  `SaveFile` and the root checks.
+- StorageKit 0.1.1 is merged, and the submodule points at it. `NoteStore` needs its root checks,
+  `NewOnly`, `File::handle()` and a `Dir::rename` that replaces a file.
 - Decisions that apply: D1, D2, D14 and D18.
 - All types of this phase live in `src/core/` and have tests with no window.
 
@@ -90,6 +90,7 @@ file `20260305 Budget.md` gets the ID `20260305`.
 | `TextVariables` | Replaces `$title$`, `$id$`, `$filename$` and `$$<pattern>$$` in a text |
 | `FileNames` | The rules for the name of a note file |
 | `NoteStore` | File work inside one repository, with paths relative to its root |
+| `safeWrite()` | A function that replaces a whole file through a temporary file and a rename |
 | `RepositoryConfig` | Reads and writes `.qtzettel/config`. Matches the exclusion patterns |
 | `RecycleBin` | The bin of one repository |
 
@@ -116,7 +117,7 @@ properties, and make the first repository.
   the first heading keeps the title that the user typed (NOTE-10).
 - The other defaults: no date format, extension `md`, title source Default, bin expiry 7 days.
 - The registry also keeps the start preference of REPO-06: a repository, or the last opened note.
-- Write `repositories.json` with `SaveFile`.
+- Write `repositories.json` with `safeWrite()`.
 
 ### `DateFormatter` and `TextVariables`
 
@@ -140,7 +141,7 @@ snippets, and phase 4 adds the view-mode variables.
 
 ### `NoteStore`
 
-One `NoteStore` works on one repository root, through `Dir`, `File` and `SaveFile` of StorageKit.
+One `NoteStore` works on one repository root, through `Dir` and `File` of StorageKit.
 All paths are relative to the root.
 
 | Function | Behavior |
@@ -149,7 +150,7 @@ All paths are relative to the root.
 | Read a note | The text, the line ending, a flag for valid UTF-8, and a stamp |
 | Save a note | Takes the stamp from the read. Returns the new stamp, or the path of a conflict copy |
 | Create a note | Takes a folder and a title. Fills the note from the default text. Returns the path |
-| Rename | A note or a folder |
+| Rename | A note or a folder. It refuses a name that exists |
 | Make a folder | One level |
 | Copy and move | A list of notes or folders, to a folder of this store or of another store |
 | Remove a tree | Depth first. `RecycleBin` uses it for "delete forever" |
@@ -163,12 +164,26 @@ Save does these steps:
    compare the hash.
 3. If the hash differs or the file is missing, write the text to a conflict copy and return its
    path. Do not touch the note.
-4. In the other case, write the text with `SaveFile`, with the line ending of the read.
+4. In the other case, write the text with `safeWrite()`, with the line ending of the read.
 
 A file that is not valid UTF-8 opens read-only (Q-36). Save refuses it.
 
 A move to another repository copies each file, makes sure that each copy exists with the same
 size, and only then removes the source. A move inside one repository is one rename.
+
+### `safeWrite()`
+
+`safeWrite()` replaces a whole file, or leaves the old file as it was. It follows the save in the
+README of StorageKit:
+
+1. Open `.<name>.<8 hex digits>.tmp` in the folder of the target with `WriteOnly | NewOnly`.
+   Phase 7 relies on this name.
+2. Write the bytes. Call `fsync()` on `handle()`.
+3. Close the file, and rename it over the target. `Dir::rename` replaces a file that exists.
+4. If a step fails, remove the temporary file and report the failure.
+
+Each file that the app writes goes through `safeWrite()`: notes, conflict copies,
+`repositories.json`, the index of the bin and `.qtzettel/config`.
 
 ### `RepositoryConfig`
 
@@ -221,6 +236,9 @@ Branch: `note-store`. Tests in `tests/tst_notestore.cpp`, `tests/tst_filenames.c
 | `saveKeepsCrlfLineEndings` | A save of a CRLF file rewrites each line |
 | `sameContentWithANewTimeIsNotAConflict` | A touch of the file with no change makes a conflict copy at each save |
 | `renameWithoutExtensionKeepsTheOldExtension` | A rename to `Ideas` loses `.md`, and the file is no longer a note |
+| `renameRefusesANameThatExists` | A rename to the name of another note replaces that note |
+| `failedSaveKeepsTheOldContent` | A save that fails half-way leaves a short or empty note |
+| `noTemporaryFileStaysAfterASave` | Each save leaves a file `.<name>.<8 hex digits>.tmp` next to the note |
 | `forbiddenCharactersBecomeUnderscores` | A title with `?` gives a file name that other systems refuse |
 | `firstHeadingKeepsTheTypedTitle` | After a replacement in the file name, the note shows the changed name as its title |
 | `newNoteNameStartsWithTheDate` | A repository with a date format creates names with no date |
@@ -264,7 +282,9 @@ Branch: `recycle-bin`. Tests in `tests/tst_recyclebin.cpp`.
 
 - `Dir` of StorageKit returns `bool` and drops the error code. `entryInfoList` returns an empty
   list for an error. Call `exists()` first, to tell a missing folder from an empty one.
-- `File::open(WriteOnly)` truncates the file in place. Use `SaveFile` for each write of a note.
+- `File::open(WriteOnly)` truncates the file in place. Write each file with `safeWrite()`.
+- `Dir::rename` replaces a file that exists, as `rename(2)` does. Before a rename that the user
+  asks for, check that no other file has the new name.
 - StorageKit has no copy, no recursive remove and no way to set a file time. `NoteStore` builds
   the first two. A copy has a new time.
 - `mkdir` makes one level, and an open does not make the folder of the file.

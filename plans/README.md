@@ -9,7 +9,8 @@ StorageKit. A new session receives one plan and builds that phase.
 2. Do the steps of the plan in order. Each step is one branch and one pull request.
 3. Write the tests of a step before its code. Each test in a plan names the bug that it catches.
 4. Run `cmake --workflow --preset gate` before each push. The pre-push hook runs it too.
-5. At the end, write the report that the section "Report back" of the plan asks for.
+5. In the pull request of each step, tick the step in `TODO.md`, as its first lines say.
+6. At the end, write the report that the section "Report back" of the plan asks for.
 
 If a fact in a plan disagrees with the code, the code is right. Stop, and report the difference.
 
