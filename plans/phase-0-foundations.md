@@ -211,7 +211,7 @@ The two tests that exist stay: the window loads with no warning, and StorageKit 
 ## Out of scope
 
 - Content of the panes. Phase 3 fills the sidebar and the list.
-- Icons. Phase 3 adds the Phosphor files. The menu button has text for now.
+- Icons. Phase 3 adds the Phosphor icons through QtUiLib. The menu button has text for now.
 
 ## Report back
 

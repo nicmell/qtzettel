@@ -34,7 +34,7 @@ clang-format, clazy, qmlformat and qmllint. The pre-push hook runs it.
 
 | Dependency | Folder | License |
 |---|---|---|
-| [QtUiLib](https://github.com/nicmell/qtuilib) | `external/qtuilib` | BSD-3-Clause, and the licenses of Qt for the files that come from Qt |
+| [QtUiLib](https://github.com/nicmell/qtuilib) | `external/qtuilib` | BSD-3-Clause, the licenses of Qt for the files that come from Qt, and the SIL Open Font License for the Lato font |
 | [StorageKit](https://github.com/nicmell/StorageKit) | `external/storagekit` | No license file |
 | Qt 6.12 | installed | LGPL-3.0, GPL or commercial |
 | [Agent skills of Qt](https://github.com/TheQtCompanyRnD/agent-skills) | `.claude/skills`, `.claude/agents` | BSD-3-Clause |
