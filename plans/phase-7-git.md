@@ -98,6 +98,11 @@ Set these Git configuration values at init and at clone:
 | `core.autocrlf` | `false` | The app keeps the line ending of each file |
 | `core.filemode` | `false` | A change of file mode is not a change of a note |
 
+At init and at clone, also write the line `.*.????????.tmp` to `.git/info/exclude`. The line
+names the temporary files of `SaveFile` of StorageKit, such as `.Ideas.md.3f2a9c1e.tmp`. If a
+save stops in a crash, its temporary file stays in the folder. Without the line, step 2 commits
+it. The file `.git/info/exclude` stays on the device.
+
 A clone with no branch uses the default branch of the remote. That is the behavior of libgit2.
 
 ### Secrets and credentials
@@ -206,6 +211,7 @@ and two clones of it in a temporary folder. The two clones act as two devices.
 | `commitMessageHasTheDate` | The message holds `$$yyyy$$` as text |
 | `noChangeMakesNoCommit` | Each sync adds an empty commit |
 | `ignoredFilesStayLocal` | A file that `.gitignore` names goes to the remote |
+| `temporaryFileOfASaveStaysLocal` | A temporary file that a crash of `SaveFile` left in the folder goes to the remote |
 | `cloneCreatesNoSymbolicLink` | A link in the remote becomes a link in the folder |
 | `resetGoesBackToTheRemoteState` | After a reset, local commits are still there |
 | `syncReturnsTheChangedPaths` | The list of changed paths is empty after a pull |
