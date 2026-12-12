@@ -6,14 +6,17 @@ qt_add_library(qtzettel_core STATIC
     frontmatter.cpp frontmatter.h
     gitlibrary.cpp gitlibrary.h
     htmlentities.cpp htmlentities.h
+    localstate.cpp localstate.h
     markdowndocument.h
     markdownparser.cpp markdownparser.h
+    noteindex.cpp noteindex.h
     notemetadata.cpp notemetadata.h
     notestore.cpp notestore.h
     recyclebin.cpp recyclebin.h
     repository.h
     repositoryconfig.cpp repositoryconfig.h
     repositoryregistry.cpp repositoryregistry.h
+    sqlconnection.cpp sqlconnection.h
     textkey.h
     textvariables.cpp textvariables.h
 )

@@ -1,0 +1,86 @@
+#include "localstate.h"
+
+#include <QDir>
+#include <QSqlQuery>
+#include <QVariant>
+
+#include <utility>
+
+using namespace Qt::StringLiterals;
+
+std::expected<LocalState, QString>
+LocalState::open(const AppPaths &paths, QUuid repository, Clock clock) {
+  const QString path =
+      paths.baseUrl().toLocalFile() + u'/' + AppPaths::state(repository);
+  auto connection = SqlConnection::open(path);
+  if (!connection) {
+    return std::unexpected(connection.error());
+  }
+  if (const auto made = connection->run(
+          u"CREATE TABLE IF NOT EXISTS opens (path TEXT PRIMARY KEY, count "
+          "INTEGER NOT NULL, last_open INTEGER NOT NULL)"_s);
+      !made) {
+    return std::unexpected(
+        tr("Could not make the tables of %1: %2")
+            .arg(QDir::toNativeSeparators(path), made.error()));
+  }
+  return LocalState(std::move(*connection), std::move(clock));
+}
+
+LocalState::LocalState(SqlConnection connection, Clock clock)
+    : m_connection(std::move(connection)), m_clock(std::move(clock)) {}
+
+std::expected<void, QString> LocalState::recordOpen(const QString &path) {
+  const auto recorded = m_connection.run(
+      u"INSERT INTO opens (path, count, last_open) VALUES (?, 1, ?) ON "
+      "CONFLICT (path) DO UPDATE SET count = count + 1, last_open = "
+      "excluded.last_open"_s,
+      {path, m_clock().toMSecsSinceEpoch()});
+  if (!recorded) {
+    return std::unexpected(
+        tr("Could not record the open of %1: %2").arg(path, recorded.error()));
+  }
+  return {};
+}
+
+std::expected<OpenCounts, QString> LocalState::openCounts() const {
+  auto query = m_connection.run(u"SELECT path, count FROM opens"_s);
+  if (!query) {
+    return std::unexpected(
+        tr("Could not read the open counts: %1").arg(query.error()));
+  }
+  OpenCounts counts;
+  while (query->next()) {
+    counts.insert(query->value(0).toString(), query->value(1).toInt());
+  }
+  return counts;
+}
+
+std::expected<QStringList, QString> LocalState::recentNotes(int count) const {
+  auto query = m_connection.run(
+      u"SELECT path FROM opens ORDER BY last_open DESC, path LIMIT ?"_s,
+      {count});
+  if (!query) {
+    return std::unexpected(
+        tr("Could not read the recent notes: %1").arg(query.error()));
+  }
+  QStringList paths;
+  while (query->next()) {
+    paths.append(query->value(0).toString());
+  }
+  return paths;
+}
+
+std::expected<void, QString> LocalState::move(const PathChange &change) {
+  // The path itself, and each path below it when it is a folder. SQLite counts
+  // the characters of length() and substr() in the same way.
+  const auto moved = m_connection.run(
+      u"UPDATE OR REPLACE opens SET path = ? || substr(path, length(?) + 1) "
+      "WHERE path = ? OR substr(path, 1, length(?) + 1) = ? || '/'"_s,
+      {change.to, change.from, change.from, change.from, change.from});
+  if (!moved) {
+    return std::unexpected(tr("Could not move the opens of %1 to %2: %3")
+                               .arg(change.from, change.to, moved.error()));
+  }
+  return {};
+}

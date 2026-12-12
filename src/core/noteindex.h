@@ -1,0 +1,107 @@
+#pragma once
+
+#include "apppaths.h"
+#include "localstate.h"
+#include "notemetadata.h"
+#include "notestore.h"
+#include "repository.h"
+#include "repositoryconfig.h"
+#include "sqlconnection.h"
+
+#include <QCoreApplication>
+#include <QDateTime>
+#include <QList>
+#include <QString>
+#include <QStringList>
+#include <QUrl>
+#include <Qt>
+
+#include <expected>
+#include <optional>
+
+// NAV-11
+enum class SortKey {
+  Title,
+  Modified,
+  Created,
+  Words,
+  FileName,
+  OpenCount,
+};
+
+struct NoteOrder {
+  SortKey key = SortKey::Modified;
+  Qt::SortOrder direction = Qt::DescendingOrder;
+};
+
+// A note, as the index holds it.
+struct IndexedNote {
+  QString path;
+  QString fileName;
+  QString title;
+  QString noteId;
+  QDateTime created;
+  QDateTime modified;
+  int words = 0;
+  int characters = 0;
+  QString preview;
+  bool pinned = false;
+  bool bookmarked = false;
+};
+
+struct TagCount {
+  QString key;
+  // The first form that a scan saw.
+  QString display;
+  int notes = 0;
+};
+
+// D5: the SQLite index of the notes of a repository, in AppPaths::index() of
+// the data folder. The notes are the source of truth (GEN-09), so a delete of
+// the file loses nothing. The index works on the thread that opens it.
+class NoteIndex {
+  Q_DECLARE_TR_FUNCTIONS(NoteIndex)
+
+public:
+  // Makes the file when it is missing.
+  static std::expected<NoteIndex, QString> open(const AppPaths &paths,
+                                                const Repository &repository);
+
+  // Reads each note that is new or changed since the last scan, and removes
+  // the notes that are gone or excluded. A failure keeps the index as it was.
+  std::expected<void, QString> scan();
+  // SRCH-08: reads the note at `path` again after a save, or removes it when it
+  // is gone or excluded.
+  std::expected<void, QString> updateNote(const QString &path);
+
+  // The notes of `folder`, not of its subfolders. Pinned notes come first
+  // (NAV-16).
+  [[nodiscard]] std::expected<QList<IndexedNote>, QString>
+  notesIn(const QString &folder, NoteOrder order,
+          const OpenCounts &openCounts) const;
+  [[nodiscard]] std::expected<QList<TagCount>, QString> tags() const;
+  [[nodiscard]] std::expected<QList<NoteName>, QString> authors() const;
+  [[nodiscard]] std::expected<QStringList, QString>
+  attributeValues(const QString &key) const;
+  [[nodiscard]] std::expected<QList<NoteHeading>, QString>
+  headings(const QString &path) const;
+  [[nodiscard]] std::expected<std::optional<IndexedNote>, QString>
+  noteAt(const QString &path) const;
+  [[nodiscard]] std::expected<std::optional<IndexedNote>, QString>
+  noteWithId(const QString &noteId) const;
+
+private:
+  NoteIndex(SqlConnection connection, const QUrl &root,
+            const RepositoryProperties &properties);
+
+  std::expected<void, QString> scanIn(const RepositoryConfig &config);
+  std::expected<void, QString> updateIn(const QString &path,
+                                        const RepositoryConfig &config);
+  std::expected<void, QString> indexNote(const QString &path,
+                                         const RepositoryConfig &config);
+
+  SqlConnection m_connection;
+  QUrl m_root;
+  NoteStore m_store;
+  TitleSource m_titleSource;
+};

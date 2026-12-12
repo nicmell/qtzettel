@@ -25,7 +25,7 @@ starts.
 - [ ] Phase 2: Markdown and index (`plans/phase-2-markdown-and-index.md`)
   - [x] Step 7: `MarkdownParser` and `Frontmatter`
   - [x] Step 8: `NoteMetadata`
-  - [ ] Step 9: `NoteIndex` and `LocalState`
+  - [x] Step 9: `NoteIndex` and `LocalState`
   - [ ] Step 10: `LinkResolver` and backlinks
   - [ ] Step 11: `SearchQuery`
 - [ ] Phase 3: explorer and navigation (`plans/phase-3-explorer-and-navigation.md`)

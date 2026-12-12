@@ -1,0 +1,601 @@
+#include "noteindex.h"
+
+#include "filenames.h"
+#include "fileoperations.h"
+
+#include <StorageKit/Dir.h>
+#include <StorageKit/File.h>
+#include <StorageKit/FileInfo.h>
+
+#include <QCollator>
+#include <QDir>
+#include <QHash>
+#include <QSqlDatabase>
+#include <QSqlError>
+#include <QSqlQuery>
+#include <QVariant>
+
+#include <algorithm>
+#include <array>
+#include <optional>
+#include <utility>
+
+using namespace Qt::StringLiterals;
+
+namespace {
+
+constexpr auto schema = std::to_array<QStringView>({
+    u"CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, path TEXT NOT "
+    u"NULL UNIQUE, folder TEXT NOT NULL, file_name TEXT NOT NULL, title TEXT "
+    u"NOT NULL, note_id TEXT NOT NULL, created INTEGER NOT NULL, modified "
+    u"INTEGER NOT NULL, size INTEGER NOT NULL, words INTEGER NOT NULL, "
+    u"characters INTEGER NOT NULL, preview TEXT NOT NULL, pinned INTEGER NOT "
+    u"NULL, bookmarked INTEGER NOT NULL)",
+    u"CREATE INDEX IF NOT EXISTS notes_by_folder ON notes (folder)",
+    u"CREATE INDEX IF NOT EXISTS notes_by_note_id ON notes (note_id)",
+    u"CREATE TABLE IF NOT EXISTS tags (note INTEGER NOT NULL, tag TEXT NOT "
+    u"NULL)",
+    u"CREATE INDEX IF NOT EXISTS tags_by_note ON tags (note)",
+    u"CREATE INDEX IF NOT EXISTS tags_by_tag ON tags (tag)",
+    u"CREATE TABLE IF NOT EXISTS tag_names (tag TEXT PRIMARY KEY, display TEXT "
+    u"NOT NULL)",
+    u"CREATE TABLE IF NOT EXISTS authors (note INTEGER NOT NULL, author TEXT "
+    u"NOT NULL, display TEXT NOT NULL)",
+    u"CREATE INDEX IF NOT EXISTS authors_by_note ON authors (note)",
+    u"CREATE INDEX IF NOT EXISTS authors_by_author ON authors (author)",
+    u"CREATE TABLE IF NOT EXISTS attributes (note INTEGER NOT NULL, key TEXT "
+    u"NOT NULL, value TEXT NOT NULL)",
+    u"CREATE INDEX IF NOT EXISTS attributes_by_note ON attributes (note)",
+    u"CREATE INDEX IF NOT EXISTS attributes_by_key ON attributes (key)",
+    u"CREATE TABLE IF NOT EXISTS links (source INTEGER NOT NULL, target TEXT "
+    u"NOT NULL, heading TEXT NOT NULL DEFAULT '', resolved INTEGER)",
+    u"CREATE INDEX IF NOT EXISTS links_by_source ON links (source)",
+    u"CREATE INDEX IF NOT EXISTS links_by_resolved ON links (resolved)",
+    u"CREATE TABLE IF NOT EXISTS headings (note INTEGER NOT NULL, position "
+    u"INTEGER NOT NULL, level INTEGER NOT NULL, text TEXT NOT NULL, slug TEXT "
+    u"NOT NULL, line INTEGER NOT NULL)",
+    u"CREATE INDEX IF NOT EXISTS headings_by_note ON headings (note)",
+    u"CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5 (title, body, "
+    u"tokenize = 'porter unicode61 remove_diacritics 2')",
+});
+
+// The rows of one note in the tables other than notes.
+constexpr auto detailDeletions = std::to_array<QStringView>({
+    u"DELETE FROM tags WHERE note = ?",
+    u"DELETE FROM authors WHERE note = ?",
+    u"DELETE FROM attributes WHERE note = ?",
+    u"DELETE FROM links WHERE source = ?",
+    u"DELETE FROM headings WHERE note = ?",
+    u"DELETE FROM notes_fts WHERE rowid = ?",
+});
+
+constexpr QStringView noteColumns =
+    u"path, file_name, title, note_id, created, modified, words, characters, "
+    u"preview, pinned, bookmarked";
+
+QString failure(const QString &error) {
+  return NoteIndex::tr("The index of the notes failed: %1").arg(error);
+}
+
+// A note file that the scan found.
+struct ListedNote {
+  QString path;
+  qint64 size = 0;
+  QDateTime modified;
+};
+
+// The file of a note when the index read it last.
+struct StoredStamp {
+  qint64 id = 0;
+  qint64 size = 0;
+  qint64 modified = 0;
+};
+
+// The notes of the repository, without the excluded ones (REPO-18).
+std::expected<QList<ListedNote>, QString>
+listNotes(const NoteStore &store, const RepositoryConfig &config) {
+  QList<ListedNote> notes;
+  QStringList folders{QString()};
+  while (!folders.isEmpty()) {
+    const QString folder = folders.takeLast();
+    const auto entries = store.list(folder);
+    if (!entries) {
+      return std::unexpected(entries.error());
+    }
+    for (const StorageKit::FileInfo &entry : *entries) {
+      const QString path = pathIn(folder, entry.fileName());
+      if (config.isExcluded(path)) {
+        continue;
+      }
+      if (entry.isDir()) {
+        folders.append(path);
+      } else if (FileNames::isNoteName(entry.fileName())) {
+        notes.append({.path = path,
+                      .size = entry.size(),
+                      .modified = entry.lastModified()});
+      }
+    }
+  }
+  return notes;
+}
+
+std::expected<QHash<QString, StoredStamp>, QString>
+storedStamps(const SqlConnection &connection) {
+  auto query = connection.run(u"SELECT path, id, size, modified FROM notes"_s);
+  if (!query) {
+    return std::unexpected(failure(query.error()));
+  }
+  QHash<QString, StoredStamp> stamps;
+  while (query->next()) {
+    stamps.insert(query->value(0).toString(),
+                  {.id = query->value(1).toLongLong(),
+                   .size = query->value(2).toLongLong(),
+                   .modified = query->value(3).toLongLong()});
+  }
+  return stamps;
+}
+
+// Runs each statement of `statements` with the same values.
+std::expected<void, QString> runEach(const SqlConnection &connection,
+                                     const QList<QStringView> &statements,
+                                     const QVariantList &values) {
+  for (const QStringView statement : statements) {
+    if (const auto ran = connection.run(statement.toString(), values); !ran) {
+      return std::unexpected(failure(ran.error()));
+    }
+  }
+  return {};
+}
+
+// Runs `work` in one transaction, which a failure rolls back.
+template <typename Work>
+std::expected<void, QString> inTransaction(const SqlConnection &connection,
+                                           Work work) {
+  QSqlDatabase database = connection.database();
+  if (!database.transaction()) {
+    return std::unexpected(failure(database.lastError().text()));
+  }
+  // The rollback is best effort: the error to report is the first one.
+  if (std::expected<void, QString> done = work(); !done) {
+    database.rollback();
+    return done;
+  }
+  if (!database.commit()) {
+    const QString error = database.lastError().text();
+    database.rollback();
+    return std::unexpected(failure(error));
+  }
+  return {};
+}
+
+std::expected<qint64, QString> writeNoteRow(const SqlConnection &connection,
+                                            const NoteStamp &stamp,
+                                            const QString &path,
+                                            const NoteMetadata &metadata) {
+  auto query = connection.run(
+      u"INSERT INTO notes (path, folder, file_name, title, note_id, created, "
+      "modified, size, words, characters, preview, pinned, bookmarked) VALUES "
+      "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (path) DO UPDATE "
+      "SET folder = excluded.folder, file_name = excluded.file_name, title = "
+      "excluded.title, note_id = excluded.note_id, created = excluded.created, "
+      "modified = excluded.modified, size = excluded.size, words = "
+      "excluded.words, characters = excluded.characters, preview = "
+      "excluded.preview, pinned = excluded.pinned, bookmarked = "
+      "excluded.bookmarked RETURNING id"_s,
+      {path, parentOf(path), nameOf(path), metadata.title, metadata.noteId,
+       metadata.created.toMSecsSinceEpoch(), stamp.modified.toMSecsSinceEpoch(),
+       stamp.size, metadata.words, metadata.characters, metadata.preview,
+       metadata.pinned, metadata.bookmarked});
+  if (!query || !query->next()) {
+    return std::unexpected(
+        failure(query ? query->lastError().text() : query.error()));
+  }
+  return query->value(0).toLongLong();
+}
+
+// Runs statements until one fails.
+class Statements {
+public:
+  explicit Statements(const SqlConnection &connection)
+      : m_connection(&connection) {}
+
+  void run(const QString &sql, const QVariantList &values) {
+    if (m_error) {
+      return;
+    }
+    if (const auto ran = m_connection->run(sql, values); !ran) {
+      m_error = ran.error();
+    }
+  }
+
+  [[nodiscard]] std::expected<void, QString> result() const {
+    if (m_error) {
+      return std::unexpected(failure(*m_error));
+    }
+    return {};
+  }
+
+private:
+  const SqlConnection *m_connection;
+  std::optional<QString> m_error = std::nullopt;
+};
+
+std::expected<void, QString> writeDetails(const SqlConnection &connection,
+                                          qint64 id,
+                                          const NoteMetadata &metadata) {
+  Statements statements(connection);
+  for (const NoteName &tag : metadata.tags) {
+    statements.run(u"INSERT INTO tags (note, tag) VALUES (?, ?)"_s,
+                   {id, tag.key});
+    // TAG-05: a tag keeps the first form that a scan saw.
+    statements.run(
+        u"INSERT OR IGNORE INTO tag_names (tag, display) VALUES (?, ?)"_s,
+        {tag.key, tag.display});
+  }
+  for (const NoteName &author : metadata.authors) {
+    statements.run(
+        u"INSERT INTO authors (note, author, display) VALUES (?, ?, ?)"_s,
+        {id, author.key, author.display});
+  }
+  for (const NoteAttribute &attribute : metadata.attributes) {
+    for (const QString &value : attribute.values) {
+      statements.run(
+          u"INSERT INTO attributes (note, key, value) VALUES (?, ?, ?)"_s,
+          {id, attribute.key, value});
+    }
+  }
+  for (const QString &target : metadata.links) {
+    statements.run(u"INSERT INTO links (source, target) VALUES (?, ?)"_s,
+                   {id, target});
+  }
+  for (qsizetype position = 0; position < metadata.headings.size();
+       ++position) {
+    const NoteHeading &heading = metadata.headings.at(position);
+    statements.run(u"INSERT INTO headings (note, position, level, text, slug, "
+                   "line) VALUES (?, ?, ?, ?, ?, ?)"_s,
+                   {id, position, heading.level, heading.text, heading.slug,
+                    heading.line});
+  }
+  // The search reads text in Unicode form C.
+  statements.run(
+      u"INSERT INTO notes_fts (rowid, title, body) VALUES (?, ?, ?)"_s,
+      {id, metadata.title.normalized(QString::NormalizationForm_C),
+       metadata.plainText.normalized(QString::NormalizationForm_C)});
+  return statements.result();
+}
+
+std::expected<void, QString> removeNote(const SqlConnection &connection,
+                                        qint64 id) {
+  QList<QStringView> statements(detailDeletions.begin(), detailDeletions.end());
+  statements.append(u"DELETE FROM notes WHERE id = ?");
+  return runEach(connection, statements, {id});
+}
+
+std::expected<std::optional<qint64>, QString>
+rowIdOf(const SqlConnection &connection, const QString &path) {
+  auto query = connection.run(u"SELECT id FROM notes WHERE path = ?"_s, {path});
+  if (!query) {
+    return std::unexpected(failure(query.error()));
+  }
+  if (!query->next()) {
+    return std::nullopt;
+  }
+  return query->value(0).toLongLong();
+}
+
+std::expected<void, QString>
+removeUnusedTagNames(const SqlConnection &connection) {
+  return runEach(
+      connection,
+      {u"DELETE FROM tag_names WHERE tag NOT IN (SELECT tag FROM tags)"}, {});
+}
+
+IndexedNote noteOf(const QSqlQuery &query) {
+  return {
+      .path = query.value(u"path"_s).toString(),
+      .fileName = query.value(u"file_name"_s).toString(),
+      .title = query.value(u"title"_s).toString(),
+      .noteId = query.value(u"note_id"_s).toString(),
+      .created = QDateTime::fromMSecsSinceEpoch(
+          query.value(u"created"_s).toLongLong()),
+      .modified = QDateTime::fromMSecsSinceEpoch(
+          query.value(u"modified"_s).toLongLong()),
+      .words = query.value(u"words"_s).toInt(),
+      .characters = query.value(u"characters"_s).toInt(),
+      .preview = query.value(u"preview"_s).toString(),
+      .pinned = query.value(u"pinned"_s).toBool(),
+      .bookmarked = query.value(u"bookmarked"_s).toBool(),
+  };
+}
+
+std::expected<QList<IndexedNote>, QString>
+notesWhere(const SqlConnection &connection, const QString &condition,
+           const QVariantList &values) {
+  auto query =
+      connection.run(u"SELECT "_s + noteColumns + u" FROM notes WHERE "_s +
+                         condition + u" ORDER BY path"_s,
+                     values);
+  if (!query) {
+    return std::unexpected(failure(query.error()));
+  }
+  QList<IndexedNote> notes;
+  while (query->next()) {
+    notes.append(noteOf(*query));
+  }
+  return notes;
+}
+
+template <typename Value> int compared(const Value &left, const Value &right) {
+  if (left < right) {
+    return -1;
+  }
+  return right < left ? 1 : 0;
+}
+
+// NAV-11: compares two notes by one key.
+class NoteComparison {
+public:
+  NoteComparison(SortKey key, const OpenCounts &openCounts)
+      : m_key(key), m_openCounts(&openCounts) {}
+
+  [[nodiscard]] int operator()(const IndexedNote &left,
+                               const IndexedNote &right) const {
+    switch (m_key) {
+    case SortKey::Title:
+      return m_collator.compare(left.title, right.title);
+    case SortKey::FileName:
+      return m_collator.compare(left.fileName, right.fileName);
+    case SortKey::Modified:
+      return compared(left.modified, right.modified);
+    case SortKey::Created:
+      return compared(left.created, right.created);
+    case SortKey::Words:
+      return compared(left.words, right.words);
+    case SortKey::OpenCount:
+      return compared(m_openCounts->value(left.path),
+                      m_openCounts->value(right.path));
+    }
+    return 0;
+  }
+
+private:
+  SortKey m_key;
+  const OpenCounts *m_openCounts;
+  QCollator m_collator;
+};
+
+// A stable sort: notes that compare equal keep the order of their paths.
+void sortNotes(QList<IndexedNote> &notes, NoteOrder order,
+               const OpenCounts &openCounts) {
+  const NoteComparison compare(order.key, openCounts);
+  const int sign = order.direction == Qt::AscendingOrder ? 1 : -1;
+  std::ranges::stable_sort(notes, [&compare, sign](const IndexedNote &left,
+                                                   const IndexedNote &right) {
+    return sign * compare(left, right) < 0;
+  });
+}
+
+} // namespace
+
+std::expected<NoteIndex, QString>
+NoteIndex::open(const AppPaths &paths, const Repository &repository) {
+  const QString base = paths.baseUrl().toLocalFile() + u'/';
+  auto connection = SqlConnection::open(base + AppPaths::index(repository.id));
+  if (!connection) {
+    return std::unexpected(connection.error());
+  }
+  if (const auto made = runEach(
+          *connection, QList<QStringView>(schema.begin(), schema.end()), {});
+      !made) {
+    return std::unexpected(made.error());
+  }
+  return NoteIndex(
+      std::move(*connection),
+      QUrl::fromLocalFile(base + AppPaths::repository(repository.id)),
+      repository.properties);
+}
+
+NoteIndex::NoteIndex(SqlConnection connection, const QUrl &root,
+                     const RepositoryProperties &properties)
+    : m_connection(std::move(connection)), m_root(root),
+      m_store(root, properties, [] { return QDateTime::currentDateTime(); }),
+      m_titleSource(properties.titleSource) {}
+
+std::expected<void, QString> NoteIndex::scan() {
+  const auto config = RepositoryConfig::load(m_root);
+  if (!config) {
+    return std::unexpected(config.error());
+  }
+  return inTransaction(m_connection,
+                       [this, &config] { return scanIn(*config); });
+}
+
+std::expected<void, QString> NoteIndex::updateNote(const QString &path) {
+  const auto config = RepositoryConfig::load(m_root);
+  if (!config) {
+    return std::unexpected(config.error());
+  }
+  return inTransaction(
+      m_connection, [this, &config, &path] { return updateIn(path, *config); });
+}
+
+std::expected<QList<IndexedNote>, QString>
+NoteIndex::notesIn(const QString &folder, NoteOrder order,
+                   const OpenCounts &openCounts) const {
+  auto found = notesWhere(m_connection, u"folder = ?"_s, {folder});
+  if (!found) {
+    return std::unexpected(found.error());
+  }
+  QList<IndexedNote> notes = std::move(*found);
+  sortNotes(notes, order, openCounts);
+  std::ranges::stable_partition(
+      notes, [](const IndexedNote &note) { return note.pinned; });
+  return notes;
+}
+
+std::expected<QList<TagCount>, QString> NoteIndex::tags() const {
+  auto query = m_connection.run(
+      u"SELECT t.tag, n.display, COUNT(DISTINCT t.note) FROM tags t JOIN "
+      "tag_names n ON n.tag = t.tag GROUP BY t.tag ORDER BY t.tag"_s);
+  if (!query) {
+    return std::unexpected(failure(query.error()));
+  }
+  QList<TagCount> tags;
+  while (query->next()) {
+    tags.append({.key = query->value(0).toString(),
+                 .display = query->value(1).toString(),
+                 .notes = query->value(2).toInt()});
+  }
+  return tags;
+}
+
+std::expected<QList<NoteName>, QString> NoteIndex::authors() const {
+  // With min(), SQLite takes the display of the row of the first rowid.
+  auto query = m_connection.run(
+      u"SELECT author, display, min(rowid) FROM authors GROUP BY author ORDER "
+      "BY author"_s);
+  if (!query) {
+    return std::unexpected(failure(query.error()));
+  }
+  QList<NoteName> authors;
+  while (query->next()) {
+    authors.append({.display = query->value(1).toString(),
+                    .key = query->value(0).toString()});
+  }
+  return authors;
+}
+
+std::expected<QStringList, QString>
+NoteIndex::attributeValues(const QString &key) const {
+  auto query = m_connection.run(
+      u"SELECT DISTINCT value FROM attributes WHERE key = ? ORDER BY value"_s,
+      {key});
+  if (!query) {
+    return std::unexpected(failure(query.error()));
+  }
+  QStringList values;
+  while (query->next()) {
+    values.append(query->value(0).toString());
+  }
+  return values;
+}
+
+std::expected<QList<NoteHeading>, QString>
+NoteIndex::headings(const QString &path) const {
+  auto query = m_connection.run(
+      u"SELECT h.level, h.text, h.slug, h.line FROM headings h JOIN notes n "
+      "ON n.id = h.note WHERE n.path = ? ORDER BY h.position"_s,
+      {path});
+  if (!query) {
+    return std::unexpected(failure(query.error()));
+  }
+  QList<NoteHeading> headings;
+  while (query->next()) {
+    headings.append({.level = query->value(0).toInt(),
+                     .text = query->value(1).toString(),
+                     .slug = query->value(2).toString(),
+                     .line = query->value(3).toInt()});
+  }
+  return headings;
+}
+
+std::expected<std::optional<IndexedNote>, QString>
+NoteIndex::noteAt(const QString &path) const {
+  const auto notes = notesWhere(m_connection, u"path = ?"_s, {path});
+  if (!notes) {
+    return std::unexpected(notes.error());
+  }
+  if (notes->isEmpty()) {
+    return std::nullopt;
+  }
+  return notes->constFirst();
+}
+
+std::expected<std::optional<IndexedNote>, QString>
+NoteIndex::noteWithId(const QString &noteId) const {
+  const auto notes = notesWhere(m_connection, u"note_id = ?"_s, {noteId});
+  if (!notes) {
+    return std::unexpected(notes.error());
+  }
+  if (notes->isEmpty()) {
+    return std::nullopt;
+  }
+  return notes->constFirst();
+}
+
+std::expected<void, QString> NoteIndex::scanIn(const RepositoryConfig &config) {
+  const auto notes = listNotes(m_store, config);
+  if (!notes) {
+    return std::unexpected(notes.error());
+  }
+  auto stamps = storedStamps(m_connection);
+  if (!stamps) {
+    return std::unexpected(stamps.error());
+  }
+  for (const ListedNote &note : *notes) {
+    const auto stored = stamps->constFind(note.path);
+    const bool unchanged =
+        stored != stamps->cend() && stored->size == note.size &&
+        stored->modified == note.modified.toMSecsSinceEpoch();
+    stamps->remove(note.path);
+    if (unchanged) {
+      continue;
+    }
+    if (const auto indexed = indexNote(note.path, config); !indexed) {
+      return indexed;
+    }
+  }
+  // What stays of the stamps is of notes that are gone or excluded.
+  for (const StoredStamp &gone : std::as_const(*stamps)) {
+    if (const auto removed = removeNote(m_connection, gone.id); !removed) {
+      return removed;
+    }
+  }
+  return removeUnusedTagNames(m_connection);
+}
+
+std::expected<void, QString>
+NoteIndex::indexNote(const QString &path, const RepositoryConfig &config) {
+  const auto note = m_store.read(path);
+  if (!note) {
+    return std::unexpected(note.error());
+  }
+  const NoteMetadata metadata =
+      readMetadata({.fileName = nameOf(path),
+                    .modified = note->file.stamp.modified,
+                    .text = note->text},
+                   config, m_titleSource);
+  const auto id = writeNoteRow(m_connection, note->file.stamp, path, metadata);
+  if (!id) {
+    return std::unexpected(id.error());
+  }
+  const QList<QStringView> deletions(detailDeletions.begin(),
+                                     detailDeletions.end());
+  if (const auto removed = runEach(m_connection, deletions, {*id}); !removed) {
+    return removed;
+  }
+  return writeDetails(m_connection, *id, metadata);
+}
+
+std::expected<void, QString>
+NoteIndex::updateIn(const QString &path, const RepositoryConfig &config) {
+  const bool isNote =
+      !config.isExcluded(path) && FileNames::isNoteName(nameOf(path)) &&
+      StorageKit::File(StorageKit::Dir(m_root), path).fileInfo().isFile();
+  if (isNote) {
+    if (const auto indexed = indexNote(path, config); !indexed) {
+      return indexed;
+    }
+  } else {
+    const auto id = rowIdOf(m_connection, path);
+    if (!id) {
+      return std::unexpected(id.error());
+    }
+    if (*id) {
+      if (const auto removed = removeNote(m_connection, **id); !removed) {
+        return removed;
+      }
+    }
+  }
+  return removeUnusedTagNames(m_connection);
+}
