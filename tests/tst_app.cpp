@@ -340,6 +340,7 @@ private Q_SLOTS:
   void folderLinkToTheShownFolderShowsTheList();
   void resizeKeepsTheImageShown();
   void findShortcutSleepsUnderAPage();
+  void backlinkInTheDrawerClosesTheDrawer();
   void saveShots_data();
   void saveShots();
 };
@@ -1627,6 +1628,38 @@ void tst_App::findShortcutSleepsUnderAPage() {
   QTest::keySequence(window, QKeySequence::Find);
 
   QCOMPARE(window->activeFocusItem(), focus);
+}
+
+void tst_App::backlinkInTheDrawerClosesTheDrawer() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "# A\n"));
+  QVERIFY(data.put(*repository, u"b.md"_s, "[[a]]\n"));
+  App app(data);
+  QQuickWindow *window = app.load({1000, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QVERIFY(viewOfNote(app, window, u"a.md"_s));
+  auto *shell = window->findChild<QObject *>(u"shell"_s);
+  auto *drawer = window->findChild<QObject *>(u"rightDrawer"_s);
+  auto *tab = window->findChild<QQuickItem *>(u"backlinksTab"_s);
+  auto *list = window->findChild<QQuickItem *>(u"backlinksList"_s);
+  QVERIFY(shell);
+  QVERIFY(drawer);
+  QVERIFY(tab);
+  QVERIFY(list);
+  QVERIFY(shell->setProperty("rightPanelOpen", true));
+  QTRY_VERIFY(drawer->property("opened").toBool());
+  click(window, tab);
+  QTRY_COMPARE(list->property("count").toInt(), 1);
+  QTRY_VERIFY(rowAt(list, 0) && rowAt(list, 0)->isVisible());
+
+  click(window, rowAt(list, 0));
+
+  QTRY_COMPARE(app.workspace().notePath(), u"b.md"_s);
+  QTRY_VERIFY(!drawer->property("opened").toBool());
 }
 
 void tst_App::saveShots_data() {

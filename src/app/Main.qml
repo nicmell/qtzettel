@@ -230,6 +230,7 @@ ApplicationWindow {
             notePane.showLine(line);
             shell.rightPanelOpen = false;
         }
+        onNavigated: shell.rightPanelOpen = false
         onFailed: message => window.report(message)
     }
 
