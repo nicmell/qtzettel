@@ -547,33 +547,64 @@ SyncService::loginOf(const Slot &slot) {
 }
 
 QFuture<bool> SyncService::askHostKey(const HostKey &key) {
+  return ask(key, ++m_lastWaiter);
+}
+
+QFuture<bool> SyncService::ask(const HostKey &key, quint64 waiter) {
   auto answer = std::make_shared<QPromise<bool>>();
   answer->start();
   QFuture<bool> future = answer->future();
-  m_questions.append({key, answer});
+  const auto joined = std::ranges::find(m_questions, key, &Question::key);
+  if (joined != m_questions.end()) {
+    joined->answers.append({waiter, answer});
+    return future;
+  }
+  m_questions.append({.key = key, .answers = {{waiter, answer}}});
   if (m_questions.size() == 1) {
     Q_EMIT hostKeyAsked();
   }
   return future;
 }
 
+void SyncService::withdraw(quint64 waiter) {
+  const auto waits = [waiter](const Question &question) {
+    return std::ranges::contains(
+        question.answers, waiter,
+        &decltype(question.answers)::value_type::first);
+  };
+  const auto found = std::ranges::find_if(std::as_const(m_questions), waits);
+  if (found == m_questions.cend()) {
+    return;
+  }
+  const qsizetype index = found - m_questions.cbegin();
+  Question question = m_questions.takeAt(index);
+  // The promise goes, and its future is cancelled.
+  question.answers.removeIf(
+      [waiter](const auto &answer) { return answer.first == waiter; });
+  if (!question.answers.isEmpty()) {
+    m_questions.insert(index, std::move(question));
+  } else if (index == 0) {
+    Q_EMIT hostKeyAsked();
+  }
+}
+
 std::optional<HostKey> SyncService::hostKeyQuestion() const {
   if (m_questions.isEmpty()) {
     return std::nullopt;
   }
-  return m_questions.constFirst().first;
+  return m_questions.constFirst().key;
 }
 
 void SyncService::answerHostKey(bool trust) {
   if (m_questions.isEmpty()) {
     return;
   }
-  const std::shared_ptr<QPromise<bool>> answer = m_questions.takeFirst().second;
-  answer->addResult(trust);
-  answer->finish();
-  if (!m_questions.isEmpty()) {
-    Q_EMIT hostKeyAsked();
+  const Question question = m_questions.takeFirst();
+  for (const auto &[waiter, answer] : question.answers) {
+    answer->addResult(trust);
+    answer->finish();
   }
+  Q_EMIT hostKeyAsked();
 }
 
 std::function<std::expected<void, QString>(const HostKey &)>
@@ -591,12 +622,15 @@ bool SyncService::waitForTrust(const HostKey &key,
   struct Answer {
     QSemaphore ready;
     std::atomic_bool trusted = false;
+    // Only the thread of the service uses it.
+    quint64 waiter = 0;
   };
   auto answer = std::make_shared<Answer>();
   QMetaObject::invokeMethod(
       this,
       [this, key, answer] {
-        askHostKey(key)
+        answer->waiter = ++m_lastWaiter;
+        ask(key, answer->waiter)
             .then([answer](bool trusted) {
               answer->trusted.store(trusted);
               answer->ready.release();
@@ -606,6 +640,10 @@ bool SyncService::waitForTrust(const HostKey &key,
       Qt::QueuedConnection);
   while (!answer->ready.tryAcquire(1, answerPoll)) {
     if (cancel.load()) {
+      // After the question, which the same queue carries.
+      QMetaObject::invokeMethod(
+          this, [this, answer] { withdraw(answer->waiter); },
+          Qt::QueuedConnection);
       return false;
     }
   }

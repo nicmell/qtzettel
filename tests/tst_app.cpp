@@ -553,6 +553,7 @@ private Q_SLOTS:
   void setupFormFollowsTheUrlKind();
   void hostKeyDialogShowsTheFingerprint();
   void sshKeyChangesOnTheSyncPage();
+  void secondHostKeyQuestionWaitsForItsAnswer();
   void saveShots_data();
   void saveShots();
 
@@ -3157,6 +3158,40 @@ void tst_App::sshKeyChangesOnTheSyncPage() {
 
   QTRY_COMPARE(app.workspace().repositories().constFirst().sync.sshKey,
                second->key.id);
+}
+
+void tst_App::secondHostKeyQuestionWaitsForItsAnswer() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  const QList<QByteArray> first =
+      QByteArray(testkeys::ed25519OpenSsh.publicLine.latin1()).split(' ');
+  const QList<QByteArray> second =
+      QByteArray(testkeys::ecdsaPem.publicLine.latin1()).split(' ');
+  QFuture<bool> firstAnswer = app.service().askHostKey(
+      hostKeyOf(u"one.example.com"_s, QByteArray::fromBase64(first.at(1))));
+  QFuture<bool> secondAnswer = app.service().askHostKey(
+      hostKeyOf(u"two.example.com"_s, QByteArray::fromBase64(second.at(1))));
+  auto *dialog = window->findChild<QQuickItem *>(u"hostKeyDialog"_s);
+  QVERIFY(dialog);
+  auto *host = dialog->findChild<QQuickItem *>(u"hostKeyHost"_s);
+  QVERIFY(host);
+  QTRY_VERIFY(dialog->property("opened").toBool());
+  QCOMPARE(host->property("text").toString(), u"one.example.com"_s);
+
+  QVERIFY(QMetaObject::invokeMethod(dialog, "accept"));
+
+  QTRY_VERIFY(firstAnswer.isFinished());
+  QVERIFY(firstAnswer.result());
+  QTRY_VERIFY(dialog->property("opened").toBool());
+  QCOMPARE(host->property("text").toString(), u"two.example.com"_s);
+  // The deferred calls of the dialog run.
+  QTest::qWait(200);
+  QVERIFY(!secondAnswer.isFinished());
+  QVERIFY(dialog->property("opened").toBool());
 }
 
 void tst_App::saveShots_data() {

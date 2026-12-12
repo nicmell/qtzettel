@@ -152,8 +152,8 @@ Q_SIGNALS:
   void resetDone();
   // GIT-09: the guard stopped a sync of the open repository.
   void stopped();
-  // D20: a sync or a clone waits for the answer about the key of an unknown
-  // host.
+  // D20: the oldest question about the key of an unknown host changed: a new
+  // one, or none.
   void hostKeyAsked();
 
 private:

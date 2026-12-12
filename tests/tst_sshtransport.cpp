@@ -185,8 +185,10 @@ public:
                    .progress = {}}) {
     QObject::connect(&m_service, &SyncService::hostKeyAsked, &m_service,
                      [this, trust] {
-                       m_questions.append(*m_service.hostKeyQuestion());
-                       m_service.answerHostKey(trust);
+                       if (const auto question = m_service.hostKeyQuestion()) {
+                         m_questions.append(*question);
+                         m_service.answerHostKey(trust);
+                       }
                      });
     m_error = prepare(url, key);
   }
@@ -270,6 +272,7 @@ private Q_SLOTS:
   void changedHostKeyStopsTheSync();
   void knownHostsOfTheUserAreIgnored();
   void keyOfANewTypeForAKnownHostAsksTheUser();
+  void cancelledCloneWithdrawsItsQuestion();
 
 private:
   // The SSH URL of the remote, or a skip with no sshd.
@@ -545,6 +548,36 @@ void tst_SshTransport::keyOfANewTypeForAKnownHostAsksTheUser() {
   QVERIFY2(checked, errorOf(checked).constData());
   QCOMPARE(questions, 1);
   QVERIFY(contentOf(path).startsWith(ecdsaLine + "host ssh-ed25519 "));
+}
+
+void tst_SshTransport::cancelledCloneWithdrawsItsQuestion() {
+  const auto url = remoteUrl();
+  if (!url) {
+    QSKIP("No sshd");
+  }
+  const QTemporaryDir data;
+  QVERIFY(data.isValid());
+  ReadyHost host;
+  MemoryStore secrets;
+  SyncService service({.dataFolder = data.path(),
+                       .host = &host,
+                       .secrets = &secrets,
+                       .clock = thursdayMorning,
+                       .timers = makeQtTimer,
+                       .progress = {}});
+  const QUuid repository = QUuid::createUuid();
+  QFuture<std::expected<void, QString>> cloned =
+      service.clone(repository, {.url = *url, .branch = {}},
+                    {.userName = {},
+                     .password = {},
+                     .privateKey = QString(testkeys::ed25519Pem.privateKey),
+                     .passphrase = {}});
+  QTRY_VERIFY(service.hostKeyQuestion().has_value());
+
+  service.cancelClone(repository);
+
+  QTRY_VERIFY(cloned.isFinished());
+  QTRY_VERIFY(!service.hostKeyQuestion().has_value());
 }
 
 QTEST_GUILESS_MAIN(tst_SshTransport)
