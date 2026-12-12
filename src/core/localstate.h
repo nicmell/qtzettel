@@ -5,12 +5,14 @@
 #include "sqlconnection.h"
 
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QHash>
 #include <QString>
 #include <QStringList>
 #include <QUuid>
 
 #include <expected>
+#include <optional>
 
 // NOTE-12: the count of opens of each note, by its path.
 using OpenCounts = QHash<QString, int>;
@@ -19,6 +21,12 @@ using OpenCounts = QHash<QString, int>;
 struct PathChange {
   QString from;
   QString to;
+};
+
+// A note, and the time of its last open.
+struct NoteOpen {
+  QString path;
+  QDateTime time;
 };
 
 // The data of a repository that stays on this device, in AppPaths::state() of
@@ -37,6 +45,9 @@ public:
   // REPO-06: at most `count` notes, the note opened last first.
   [[nodiscard]] std::expected<QStringList, QString>
   recentNotes(int count) const;
+  // REPO-06: none when no note was opened.
+  [[nodiscard]] std::expected<std::optional<NoteOpen>, QString>
+  lastOpen() const;
   // The caller of a rename or a move of a note or a folder tells the state.
   std::expected<void, QString> move(const PathChange &change);
 

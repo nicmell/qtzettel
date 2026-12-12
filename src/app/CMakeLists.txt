@@ -1,7 +1,8 @@
 qt_add_library(qtzettel_ui STATIC)
 qtuilib_phosphor_icons(phosphor_icons
-    arrow-bend-up-right arrow-clockwise arrow-counter-clockwise arrow-left bookmark-simple
-    caret-right copy file file-text folder folder-plus lightning list magnifying-glass plus
+    archive arrow-bend-up-right arrow-clockwise arrow-counter-clockwise arrow-down arrow-left
+    arrow-up arrows-clockwise bookmark-simple books caret-right caret-up-down copy eye eye-slash
+    file file-text folder folder-open folder-plus gear lightning list magnifying-glass plus
     push-pin rows sort-ascending sort-descending trash x
 )
 set(phosphor_license ${PROJECT_SOURCE_DIR}/external/qtuilib/node_modules/@phosphor-icons/core/LICENSE)
@@ -9,14 +10,18 @@ set_source_files_properties(${phosphor_license} PROPERTIES QT_RESOURCE_ALIAS ico
 qt_add_qml_module(qtzettel_ui
     URI QtZettel
     QML_FILES
-        AdaptiveDialog.qml Breadcrumb.qml ConfirmDialog.qml DestinationPicker.qml FolderRow.qml
-        Main.qml NewNoteDialog.qml NotePane.qml NoteRow.qml NotesListPane.qml RecycleBinPage.qml
-        RenameDialog.qml RightPanel.qml ShellState.qml Sidebar.qml
+        AdaptiveDialog.qml Breadcrumb.qml ConfigurationPage.qml ConfirmDialog.qml
+        DestinationPicker.qml FolderRow.qml Main.qml NewNoteDialog.qml NotePane.qml NoteRow.qml
+        NotesListPane.qml RecycleBinPage.qml RenameDialog.qml RepositoriesPage.qml
+        RepositoryForm.qml RightPanel.qml ShellState.qml Sidebar.qml
     SOURCES
         appconfiguration.cpp appconfiguration.h
+        attributemodel.cpp attributemodel.h
         binmodel.cpp binmodel.h
         destinationmodel.cpp destinationmodel.h
+        notelinkmodels.cpp notelinkmodels.h
         notelistmodel.cpp notelistmodel.h
+        repositoryeditor.cpp repositoryeditor.h
         repositorylistmodel.cpp repositorylistmodel.h
         workspace.cpp workspace.h
     RESOURCES ${phosphor_icons} ${phosphor_license}

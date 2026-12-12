@@ -673,6 +673,10 @@ NoteIndex::notesIn(const QString &folder, NoteOrder order,
   return notes;
 }
 
+std::expected<QList<IndexedNote>, QString> NoteIndex::bookmarkedNotes() const {
+  return notesWhere(m_connection, u"bookmarked = 1"_s, {});
+}
+
 std::expected<QList<TagCount>, QString> NoteIndex::tags() const {
   auto query = m_connection.run(
       u"SELECT t.tag, n.display, COUNT(DISTINCT t.note) FROM tags t JOIN "

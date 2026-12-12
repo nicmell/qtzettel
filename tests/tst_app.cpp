@@ -17,8 +17,10 @@
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QScopeGuard>
+#include <QSignalSpy>
 #include <QStyleHints>
 #include <QTest>
+#include <QUuid>
 #include <QVariant>
 
 #include <algorithm>
@@ -88,6 +90,30 @@ QList<QQuickItem *> visibleTree(QQuickItem *root) {
   return items;
 }
 
+// The visible items named `name` of `root` and below it, from the top.
+QList<QQuickItem *> itemsNamed(QQuickItem *root, const QString &name) {
+  QList<QQuickItem *> items = visibleTree(root);
+  items.removeIf(
+      [&name](const QQuickItem *item) { return item->objectName() != name; });
+  std::ranges::sort(items, {},
+                    [](const QQuickItem *item) { return sceneRect(item).y(); });
+  return items;
+}
+
+// The rows of the group `group` of the attributes of the sidebar, as
+// "name count".
+QStringList attributeRows(QQuickItem *sidebar, const QString &group) {
+  QStringList rows;
+  const QList<QQuickItem *> items = itemsNamed(sidebar, u"attributeRow"_s);
+  for (const QQuickItem *item : items) {
+    if (item->property("group").toString() == group) {
+      rows.append(item->property("name").toString() + u' ' +
+                  item->property("count").toString());
+    }
+  }
+  return rows;
+}
+
 // The texts of the parts of the breadcrumb, from the root.
 QStringList breadcrumbTexts(QQuickItem *breadcrumb) {
   QList<QQuickItem *> parts = visibleTree(breadcrumb);
@@ -127,6 +153,12 @@ private Q_SLOTS:
   void breadcrumbFollowsTheFolder();
   void listAt390HasNoHorizontalOverflow();
   void secondTapOnASelectedNoteDeselectsIt();
+  void rightClickOnNewRepositoryCreatesOneAtOnce();
+  void tagRowsShowTheirCounts();
+  void tapOnAnAttributeValueAsksForASearch();
+  void bookmarkedNoteShowsInTheSidebar();
+  void firstStartOpensTheIntroductionNote();
+  void startOpensTheLastNote();
   void saveShots_data();
   void saveShots();
 };
@@ -425,6 +457,146 @@ void tst_App::secondTapOnASelectedNoteDeselectsIt() {
   QCOMPARE(app.workspace().notePath(), QString());
 }
 
+void tst_App::rightClickOnNewRepositoryCreatesOneAtOnce() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QTRY_COMPARE(app.workspace().repositories().size(), 1);
+  auto *entry = window->findChild<QQuickItem *>(u"repositoriesEntry"_s);
+  QVERIFY(entry);
+  click(window, entry);
+  auto *pages = window->findChild<QQuickItem *>(u"pages"_s);
+  QVERIFY(pages);
+  QTRY_COMPARE(pages->property("depth").toInt(), 2);
+  QTRY_VERIFY(!pages->property("busy").toBool());
+  auto *button = window->findChild<QQuickItem *>(u"newRepositoryButton"_s);
+  QVERIFY(button);
+
+  QTest::mouseClick(
+      window, Qt::RightButton, {},
+      button->mapToScene(button->boundingRect().center()).toPoint());
+
+  QTRY_COMPARE(app.workspace().repositories().size(), 2);
+  QCOMPARE(app.workspace().repositories().constLast().title, u"Notes 2"_s);
+  QVERIFY(!window->findChild<QQuickItem *>(u"repositoryForm"_s));
+}
+
+void tst_App::tagRowsShowTheirCounts() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "# A\n\n#idea #draft\n"));
+  QVERIFY(data.put(*repository, u"b.md"_s, "# B\n\n#idea\n"));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *sidebar = window->findChild<QQuickItem *>(u"sidebar"_s);
+  QVERIFY(sidebar);
+  QTRY_COMPARE(attributeRows(sidebar, u"Tags"_s),
+               (QStringList{u"draft 1"_s, u"idea 2"_s}));
+
+  QVERIFY(data.put(*repository, u"b.md"_s, "# B\n\n#draft #plan\n"));
+  app.workspace().refresh();
+
+  QTRY_COMPARE(attributeRows(sidebar, u"Tags"_s),
+               (QStringList{u"draft 2"_s, u"idea 1"_s, u"plan 1"_s}));
+}
+
+void tst_App::tapOnAnAttributeValueAsksForASearch() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "# A\n\n#idea\n"));
+  App app(data);
+  QSignalSpy searches(&app.workspace(), &Workspace::searchRequested);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *sidebar = window->findChild<QQuickItem *>(u"sidebar"_s);
+  QVERIFY(sidebar);
+  QTRY_COMPARE(attributeRows(sidebar, u"Tags"_s), QStringList{u"idea 1"_s});
+
+  click(window, itemsNamed(sidebar, u"attributeRow"_s).constFirst());
+
+  QTRY_COMPARE(searches.count(), 1);
+  QCOMPARE(searches.constFirst(), (QVariantList{u"tags"_s, u"idea"_s}));
+}
+
+void tst_App::bookmarkedNoteShowsInTheSidebar() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"Folder/marked.md"_s,
+                   "---\nbookmark: true\n---\n# Marked\n"));
+  QVERIFY(data.put(*repository, u"plain.md"_s, "# Plain\n"));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *sidebar = window->findChild<QQuickItem *>(u"sidebar"_s);
+  QVERIFY(sidebar);
+
+  const auto bookmarks = [sidebar] {
+    QStringList titles;
+    const QList<QQuickItem *> rows = itemsNamed(sidebar, u"bookmarkRow"_s);
+    titles.reserve(rows.size());
+    for (const QQuickItem *row : rows) {
+      titles.append(row->property("title").toString());
+    }
+    return titles;
+  };
+  QTRY_COMPARE(bookmarks(), QStringList{u"Marked"_s});
+}
+
+void tst_App::firstStartOpensTheIntroductionNote() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *title = window->findChild<QQuickItem *>(u"noteTitle"_s);
+  QVERIFY(title);
+
+  QTRY_COMPARE(app.workspace().notePath(), u"Welcome.md"_s);
+  QTRY_COMPARE(title->property("text").toString(), u"Welcome"_s);
+}
+
+void tst_App::startOpensTheLastNote() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto notes = data.addRepository(u"Notes"_s);
+  QVERIFY2(notes, errorOf(notes).constData());
+  const auto archive = data.addRepository(u"Archive"_s);
+  QVERIFY2(archive, errorOf(archive).constData());
+  QVERIFY(data.put(*notes, u"a.md"_s, "# A\n"));
+  QVERIFY(data.put(*archive, u"b.md"_s, "# B\n"));
+  const QString archiveId = archive->id.toString(QUuid::WithoutBraces);
+  {
+    Workspace earlier(data.path(), thursdayMorning);
+    QTRY_VERIFY(!earlier.repositoryId().isEmpty());
+    earlier.setRepositoryId(archiveId);
+    QTRY_COMPARE(earlier.repositoryId(), archiveId);
+    earlier.setNotePath(u"b.md"_s);
+    QTRY_COMPARE(earlier.notePath(), u"b.md"_s);
+  }
+
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+
+  QTRY_COMPARE(app.workspace().repositoryId(), archiveId);
+  QTRY_COMPARE(app.workspace().notePath(), u"b.md"_s);
+}
+
 void tst_App::saveShots_data() {
   QTest::addColumn<QSize>("size");
   QTest::addColumn<QString>("state");
@@ -433,6 +605,9 @@ void tst_App::saveShots_data() {
   QTest::newRow("1280") << wide << u"note"_s;
   QTest::newRow("1280-new-note") << wide << u"new note"_s;
   QTest::newRow("1280-bin") << wide << u"bin"_s;
+  QTest::newRow("1280-repositories") << wide << u"repositories"_s;
+  QTest::newRow("1280-settings") << wide << u"settings"_s;
+  QTest::newRow("390-repository-form") << phone << u"form"_s;
   QTest::newRow("390") << phone << u"list"_s;
   QTest::newRow("390-sidebar") << phone << u"sidebar"_s;
   QTest::newRow("390-selection") << phone << u"selection"_s;
@@ -498,6 +673,23 @@ void tst_App::saveShots() {
     for (const char key : {'T', 'r', 'i', 'p', '?'}) {
       QTest::keyClick(window, key);
     }
+  } else if (state == u"repositories"_s || state == u"form"_s) {
+    auto *sidebar = window->findChild<QQuickItem *>(u"sidebar"_s);
+    QVERIFY(sidebar);
+    QVERIFY(QMetaObject::invokeMethod(sidebar, "repositoriesRequested"));
+    QTRY_VERIFY(window->findChild<QQuickItem *>(u"repositoriesPage"_s));
+    if (state == u"form"_s) {
+      auto *page = window->findChild<QQuickItem *>(u"repositoriesPage"_s);
+      QVERIFY(QMetaObject::invokeMethod(
+          page, "formRequested",
+          Q_ARG(QString, app.workspace().repositoryId())));
+      QTRY_VERIFY(window->findChild<QQuickItem *>(u"repositoryForm"_s));
+    }
+  } else if (state == u"settings"_s) {
+    auto *sidebar = window->findChild<QQuickItem *>(u"sidebar"_s);
+    QVERIFY(sidebar);
+    QVERIFY(QMetaObject::invokeMethod(sidebar, "settingsRequested"));
+    QTRY_VERIFY(window->findChild<QQuickItem *>(u"configurationPage"_s));
   } else if (state == u"bin"_s) {
     notes->moveToBin({u"ideas.md"_s, u"Journal"_s});
     QTRY_COMPARE(list->property("count").toInt(), 3);

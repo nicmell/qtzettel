@@ -5,6 +5,7 @@
 #include "frontmatter.h"
 #include "localstate.h"
 #include "noteindex.h"
+#include "notemetadata.h"
 #include "notestore.h"
 #include "recyclebin.h"
 #include "repository.h"
@@ -22,6 +23,7 @@
 
 #include <expected>
 #include <memory>
+#include <optional>
 
 struct WorkerState;
 
@@ -74,6 +76,44 @@ struct NotesChange {
 struct OpenedRepository {
   Repository repository;
   QList<Repository> repositories;
+  std::optional<QUuid> start;
+  // REPO-06 and GEN-10: a note to open at start.
+  QString note;
+};
+
+// The list of repositories after a change.
+struct RegistryChange {
+  QList<Repository> repositories;
+  std::optional<QUuid> start;
+  // The open repository, when the change opened it again.
+  std::optional<Repository> reopened;
+};
+
+// What the form of a repository edits: its properties, and the keys of
+// REPO-13 in its configuration.
+struct RepositorySettings {
+  // Null for a new repository.
+  QUuid id;
+  QString title;
+  RepositoryProperties properties;
+  QString uidRegex;
+  QStringList excludedPaths;
+  QStringList excludedTags;
+};
+
+// The value of an attribute: of "tags", of "authors", or of a key of the
+// frontmatter.
+struct AttributeValue {
+  QString attribute;
+  QString value;
+};
+
+// NAV-24: what the attributes section of the sidebar shows.
+struct AttributeContent {
+  QList<TagCount> tags;
+  QList<NoteName> authors;
+  // The values of each key that the user added, in the order of the keys.
+  QList<NoteAttribute> properties;
 };
 
 // The open repository with its current folder, and the open note. All file and
@@ -92,6 +132,8 @@ class Workspace : public QObject {
   Q_PROPERTY(int binExpiryDays READ binExpiryDays WRITE setBinExpiryDays NOTIFY
                  repositoryChanged FINAL)
   Q_PROPERTY(int maxBinExpiryDays READ maxBinExpiryDays CONSTANT FINAL)
+  Q_PROPERTY(QString startRepositoryId READ startRepositoryId WRITE
+                 setStartRepositoryId NOTIFY repositoriesChanged FINAL)
   Q_PROPERTY(
       QString folder READ folder WRITE setFolder NOTIFY folderChanged FINAL)
   Q_PROPERTY(
@@ -116,6 +158,9 @@ public:
   void setBinExpiryDays(int days);
   [[nodiscard]] static int maxBinExpiryDays();
   [[nodiscard]] const QList<Repository> &repositories() const;
+  // REPO-06: empty when the app opens the last opened note.
+  [[nodiscard]] QString startRepositoryId() const;
+  void setStartRepositoryId(const QString &id);
   // Relative to the root of the repository, and empty for the root.
   [[nodiscard]] QString folder() const;
   void setFolder(const QString &folder);
@@ -128,6 +173,8 @@ public:
 
   // The file at `path` of the open repository.
   [[nodiscard]] QUrl fileUrl(const QString &path) const;
+  // D2: the folder of a repository.
+  [[nodiscard]] QUrl repositoryUrl(QUuid id) const;
   // The file name of a new note with `title` in the open repository, before
   // the number that makes it free in its folder.
   [[nodiscard]] QString newNoteName(const QString &title) const;
@@ -150,8 +197,31 @@ public:
   void restore(QUuid item);
   void deleteForever(QUuid item);
 
+  // REPO-02
+  void createRepositoryAtOnce();
+  // REPO-05
+  void setRepositoryHidden(QUuid id, bool hidden);
+  // Moves the repository by `offset` places in the list.
+  void moveRepository(QUuid id, int offset);
+  // Makes the repository when its ID is null. Opens the open repository
+  // again, so that its index follows the new settings.
+  [[nodiscard]] QFuture<std::expected<void, QString>>
+  saveRepository(const RepositorySettings &settings);
+  // NAV-24: phase 6 answers it.
+  void requestSearch(const AttributeValue &value);
+
   [[nodiscard]] QFuture<std::expected<FolderContent, QString>>
   listFolder(const QString &folder, NoteOrder order);
+  [[nodiscard]] QFuture<std::expected<RepositorySettings, QString>>
+  repositorySettings(QUuid id);
+  // The tags, the authors and the values of `keys` in the open repository.
+  [[nodiscard]] QFuture<std::expected<AttributeContent, QString>>
+  attributes(const QStringList &keys);
+  // At most `count` notes, the note opened last first.
+  [[nodiscard]] QFuture<std::expected<QList<IndexedNote>, QString>>
+  recentNotes(int count);
+  [[nodiscard]] QFuture<std::expected<QList<IndexedNote>, QString>>
+  bookmarkedNotes();
   [[nodiscard]] QFuture<std::expected<QList<BinItem>, QString>> binItems();
   // Each folder of `repository`, with the root as an empty path.
   [[nodiscard]] QFuture<std::expected<QStringList, QString>>
@@ -166,6 +236,8 @@ Q_SIGNALS:
   void notesChanged();
   void binChanged();
   void failed(const QString &message);
+  // The value of an attribute that the user asked to search for.
+  void searchRequested(const QString &attribute, const QString &value);
 
 private:
   void start();
@@ -173,6 +245,7 @@ private:
   void reloadNote(const QString &path);
   void finish(const std::expected<NotesChange, QString> &change);
   void showRepository(const OpenedRepository &opened);
+  void showRegistry(const std::expected<RegistryChange, QString> &change);
 
   AppPaths m_paths;
   Clock m_clock;
@@ -180,6 +253,7 @@ private:
   std::unique_ptr<WorkerState> m_state;
   QThreadPool m_pool;
   QList<Repository> m_repositories;
+  std::optional<QUuid> m_startRepository;
   Repository m_repository;
   QString m_folder;
   NoteContent m_note;

@@ -5,6 +5,7 @@
 #include <QObject>
 #include <QSettings>
 #include <QString>
+#include <QStringList>
 #include <QtQmlIntegration/qqmlintegration.h>
 
 // The configuration items of the app, in an INI file. Each repository keeps
@@ -22,12 +23,15 @@ class AppConfiguration : public QObject {
                  previewChanged FINAL)
   Q_PROPERTY(int previewLines READ previewLines WRITE setPreviewLines NOTIFY
                  previewChanged FINAL)
+  Q_PROPERTY(int maxPreviewLines READ maxPreviewLines CONSTANT FINAL)
   Q_PROPERTY(
       SortKey sortKey READ sortKey WRITE setSortKey NOTIFY sortChanged FINAL)
   Q_PROPERTY(bool sortDescending READ sortDescending WRITE setSortDescending
                  NOTIFY sortChanged FINAL)
   Q_PROPERTY(bool showsOtherFiles READ showsOtherFiles WRITE setShowsOtherFiles
                  NOTIFY showsOtherFilesChanged FINAL)
+  Q_PROPERTY(QStringList attributeKeys READ attributeKeys WRITE setAttributeKeys
+                 NOTIFY attributeKeysChanged FINAL)
 
 public:
   enum class ListLayout { Compact, Normal };
@@ -39,8 +43,6 @@ public:
   enum class SortKey { Title, Modified, Created, Words, FileName, OpenCount };
   Q_ENUM(SortKey)
 
-  static constexpr int maxPreviewLines = 5;
-
   // `path` is the INI file, which the first change makes.
   explicit AppConfiguration(const QString &path, QObject *parent = nullptr);
 
@@ -51,9 +53,10 @@ public:
   // NAV-07
   [[nodiscard]] bool previewShown() const;
   void setPreviewShown(bool shown);
-  // From 1 to maxPreviewLines.
+  // From 1 to maxPreviewLines().
   [[nodiscard]] int previewLines() const;
   void setPreviewLines(int lines);
+  [[nodiscard]] static int maxPreviewLines();
   [[nodiscard]] SortKey sortKey() const;
   void setSortKey(SortKey key);
   [[nodiscard]] bool sortDescending() const;
@@ -61,6 +64,11 @@ public:
   // NAV-19: the list also shows the files that are not notes.
   [[nodiscard]] bool showsOtherFiles() const;
   void setShowsOtherFiles(bool shown);
+
+  // NAV-24: the keys of the frontmatter that the attributes section of the
+  // sidebar lists, each once.
+  [[nodiscard]] QStringList attributeKeys() const;
+  void setAttributeKeys(const QStringList &keys);
 
   [[nodiscard]] NoteOrder noteOrder() const;
 
@@ -70,6 +78,7 @@ Q_SIGNALS:
   void previewChanged();
   void sortChanged();
   void showsOtherFilesChanged();
+  void attributeKeysChanged();
 
 private:
   QSettings m_settings;
@@ -80,4 +89,5 @@ private:
   SortKey m_sortKey;
   bool m_sortDescending;
   bool m_showsOtherFiles;
+  QStringList m_attributeKeys;
 };

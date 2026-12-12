@@ -71,6 +71,21 @@ std::expected<QStringList, QString> LocalState::recentNotes(int count) const {
   return paths;
 }
 
+std::expected<std::optional<NoteOpen>, QString> LocalState::lastOpen() const {
+  auto query = m_connection.run(u"SELECT path, last_open FROM opens ORDER BY "
+                                "last_open DESC, path LIMIT 1"_s);
+  if (!query) {
+    return std::unexpected(
+        tr("Could not read the last open: %1").arg(query.error()));
+  }
+  if (!query->next()) {
+    return std::nullopt;
+  }
+  return NoteOpen{
+      .path = query->value(0).toString(),
+      .time = QDateTime::fromMSecsSinceEpoch(query->value(1).toLongLong())};
+}
+
 std::expected<void, QString> LocalState::move(const PathChange &change) {
   // The path itself, and each path below it when it is a folder. SQLite counts
   // the characters of length() and substr() in the same way.

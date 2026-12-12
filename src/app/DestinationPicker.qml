@@ -36,7 +36,7 @@ AdaptiveDialog {
 
         objectName: "destinationRepository"
         textRole: "title"
-        valueRole: "id"
+        valueRole: "repositoryId"
         model: RepositoryListModel {
             workspace: picker.workspace
         }

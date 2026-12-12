@@ -10,6 +10,8 @@ using namespace Qt::StringLiterals;
 
 namespace {
 
+constexpr int previewLineLimit = 5;
+
 constexpr QAnyStringView listLayoutKey = u"list/layout";
 constexpr QAnyStringView rowTextKey = u"list/rowText";
 constexpr QAnyStringView previewShownKey = u"list/previewShown";
@@ -17,6 +19,7 @@ constexpr QAnyStringView previewLinesKey = u"list/previewLines";
 constexpr QAnyStringView sortKeyKey = u"list/sortKey";
 constexpr QAnyStringView sortDescendingKey = u"list/sortDescending";
 constexpr QAnyStringView otherFilesKey = u"list/otherFiles";
+constexpr QAnyStringView attributeKeysKey = u"sidebar/attributeKeys";
 
 // An enum is stored by the name of its value.
 template <typename Enum>
@@ -34,9 +37,19 @@ void setEnumValue(QSettings &settings, QAnyStringView key, Enum value) {
                         static_cast<quint64>(value))));
 }
 
-int previewLinesIn(int lines) {
-  return std::clamp(lines, 1, AppConfiguration::maxPreviewLines);
+// Without empty keys and repeated keys.
+QStringList keysIn(const QStringList &keys) {
+  QStringList kept;
+  for (const QString &key : keys) {
+    if (const QString trimmed = key.trimmed();
+        !trimmed.isEmpty() && !kept.contains(trimmed)) {
+      kept.append(trimmed);
+    }
+  }
+  return kept;
 }
+
+int previewLinesIn(int lines) { return std::clamp(lines, 1, previewLineLimit); }
 
 SortKey coreKeyOf(AppConfiguration::SortKey key) {
   switch (key) {
@@ -67,7 +80,9 @@ AppConfiguration::AppConfiguration(const QString &path, QObject *parent)
           previewLinesIn(m_settings.value(previewLinesKey, 1).toInt())),
       m_sortKey(enumValue(m_settings, sortKeyKey, SortKey::Modified)),
       m_sortDescending(m_settings.value(sortDescendingKey, true).toBool()),
-      m_showsOtherFiles(m_settings.value(otherFilesKey, false).toBool()) {}
+      m_showsOtherFiles(m_settings.value(otherFilesKey, false).toBool()),
+      m_attributeKeys(
+          keysIn(m_settings.value(attributeKeysKey).toStringList())) {}
 
 AppConfiguration::ListLayout AppConfiguration::listLayout() const {
   return m_listLayout;
@@ -107,6 +122,8 @@ void AppConfiguration::setPreviewShown(bool shown) {
 }
 
 int AppConfiguration::previewLines() const { return m_previewLines; }
+
+int AppConfiguration::maxPreviewLines() { return previewLineLimit; }
 
 void AppConfiguration::setPreviewLines(int lines) {
   lines = previewLinesIn(lines);
@@ -151,6 +168,18 @@ void AppConfiguration::setShowsOtherFiles(bool shown) {
   m_showsOtherFiles = shown;
   m_settings.setValue(otherFilesKey, shown);
   Q_EMIT showsOtherFilesChanged();
+}
+
+QStringList AppConfiguration::attributeKeys() const { return m_attributeKeys; }
+
+void AppConfiguration::setAttributeKeys(const QStringList &keys) {
+  const QStringList kept = keysIn(keys);
+  if (kept == m_attributeKeys) {
+    return;
+  }
+  m_attributeKeys = kept;
+  m_settings.setValue(attributeKeysKey, kept);
+  Q_EMIT attributeKeysChanged();
 }
 
 NoteOrder AppConfiguration::noteOrder() const {

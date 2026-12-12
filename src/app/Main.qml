@@ -130,6 +130,38 @@ ApplicationWindow {
         }
     }
 
+    Component {
+        id: repositoriesPage
+
+        RepositoriesPage {
+            workspace: window.workspace
+            onCloseRequested: pages.pop()
+            onFormRequested: id => pages.push(repositoryForm, {
+                    repositoryId: id
+                })
+            onFailed: message => window.report(message)
+        }
+    }
+
+    Component {
+        id: repositoryForm
+
+        RepositoryForm {
+            workspace: window.workspace
+            onCloseRequested: pages.pop()
+        }
+    }
+
+    Component {
+        id: configurationPage
+
+        ConfigurationPage {
+            workspace: window.workspace
+            configuration: window.configuration
+            onCloseRequested: pages.pop()
+        }
+    }
+
     Drawer {
         id: sidebarDrawer
         objectName: "sidebarDrawer"
@@ -154,7 +186,12 @@ ApplicationWindow {
     Sidebar {
         parent: window.expanded ? sidebarColumn : sidebarDrawer.contentItem
         anchors.fill: parent
+        workspace: window.workspace
+        configuration: window.configuration
+        onRepositoriesRequested: window.showPage(repositoriesPage)
+        onSettingsRequested: window.showPage(configurationPage)
         onBinRequested: window.showPage(binPage)
+        onFailed: message => window.report(message)
     }
 
     RightPanel {
