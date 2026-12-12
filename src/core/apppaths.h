@@ -19,6 +19,8 @@ public:
   static QString trash(QUuid repository);
   static QString keys();
   static QString snippets();
+  // D20: where libgit2 reads the known hosts with the data folder as its
+  // home.
   static QString knownHosts();
   static QString log(QUuid repository);
   // The log before the last one.

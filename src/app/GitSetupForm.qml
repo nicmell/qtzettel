@@ -15,9 +15,7 @@ ColumnLayout {
     // The forms of RemoteUrl: ssh://user@host/path, or user@host:path as scp
     // writes it.
     readonly property bool ssh: /^ssh:\/\//i.test(form.url) || (!form.url.includes("://") && /^[^@\/:\s]+@[^@\/:\s]+:/.test(form.url))
-    // GIT-06: the user pastes a key in place of a key of the key manager.
-    readonly property bool pasting: pasteSwitch.checked || keyBox.count === 0
-    readonly property bool complete: form.url !== "" && (!form.ssh || (form.pasting ? privateKeyField.text.trim() !== "" : keyBox.currentIndex >= 0))
+    readonly property bool complete: form.url !== "" && (!form.ssh || keyFields.complete)
     readonly property MapTokens maps: Theme.maps as MapTokens
     // The user typed in the committer fields.
     property bool committerNameTyped
@@ -31,9 +29,9 @@ ColumnLayout {
             userName: form.ssh ? "" : userField.text,
             password: form.ssh ? "" : passwordField.text,
             credential: form.ssh ? "ssh" : "",
-            sshKey: form.ssh && !form.pasting ? keyBox.currentValue : "",
-            privateKey: form.ssh && form.pasting ? privateKeyField.text : "",
-            passphrase: form.ssh && form.pasting ? passphraseField.text : "",
+            sshKey: form.ssh ? keyFields.keyId : "",
+            privateKey: form.ssh ? keyFields.privateKey : "",
+            passphrase: form.ssh ? keyFields.passphrase : "",
             committerName: committerNameField.text,
             committerEmail: committerEmailField.text,
             commitMessage: messageField.text
@@ -53,8 +51,7 @@ ColumnLayout {
     // it again.
     function clearSecret() {
         passwordField.clear();
-        privateKeyField.clear();
-        passphraseField.clear();
+        keyFields.clear();
     }
 
     spacing: form.maps.spacing.margin.marginXS
@@ -119,58 +116,11 @@ ColumnLayout {
         Layout.fillWidth: true
     }
 
-    FieldLabel {
-        visible: form.ssh && !form.pasting
-        text: qsTr("SSH key")
-    }
+    SshKeyFields {
+        id: keyFields
 
-    ComboBox {
-        id: keyBox
-
-        objectName: "sshKeyBox"
-        visible: form.ssh && !form.pasting
-        model: form.keys
-        textRole: "name"
-        valueRole: "keyId"
-        Layout.fillWidth: true
-    }
-
-    Switch {
-        id: pasteSwitch
-
-        objectName: "pasteKeySwitch"
-        visible: form.ssh && keyBox.count > 0
-        text: qsTr("Paste a private key")
-        Layout.fillWidth: true
-    }
-
-    FieldLabel {
-        visible: form.ssh && form.pasting
-        text: qsTr("Private key, in PEM or in the OpenSSH format")
-    }
-
-    TextArea {
-        id: privateKeyField
-
-        objectName: "privateKeyField"
-        visible: form.ssh && form.pasting
-        wrapMode: TextEdit.WrapAnywhere
-        inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
-        Layout.fillWidth: true
-        Layout.preferredHeight: 120
-    }
-
-    FieldLabel {
-        visible: form.ssh && form.pasting
-        text: qsTr("Passphrase, empty for a key with none. A key in the OpenSSH format meets its passphrase only at the first connection")
-    }
-
-    TextField {
-        id: passphraseField
-
-        objectName: "passphraseField"
-        visible: form.ssh && form.pasting
-        echoMode: TextInput.Password
+        keys: form.keys
+        visible: form.ssh
         Layout.fillWidth: true
     }
 

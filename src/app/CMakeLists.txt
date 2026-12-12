@@ -22,7 +22,7 @@ qt_add_qml_module(qtzettel_ui
         IconButton.qml KeyManagerPage.qml ImageBlock.qml Main.qml MarkdownView.qml NewNoteDialog.qml NoteEditor.qml
         NoteInfoDialog.qml NotePane.qml NoteRow.qml NotesListPane.qml PublishDialog.qml RecycleBinPage.qml
         RenameDialog.qml RepositoriesPage.qml RepositoryForm.qml ResetDialog.qml RightPanel.qml
-        SearchResultRow.qml ShellState.qml Sidebar.qml SnippetsPage.qml SortMenu.qml
+        SearchResultRow.qml ShellState.qml SshKeyFields.qml Sidebar.qml SnippetsPage.qml SortMenu.qml
         SyncLogPage.qml SyncPage.qml SyncStoppedDialog.qml TableBlock.qml TextBlock.qml
     SOURCES
         appconfiguration.cpp appconfiguration.h

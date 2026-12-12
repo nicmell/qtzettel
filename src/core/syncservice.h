@@ -116,7 +116,8 @@ public:
                                               const GitResetPlan &plan);
 
   // D20: asks the user about the key of an unknown host, after the questions
-  // before it. True trusts the key.
+  // before it. A question about the same key joins it, so one answer settles
+  // both. True trusts the key.
   QFuture<bool> askHostKey(const HostKey &key);
   // The key of the oldest question, or none.
   [[nodiscard]] std::optional<HostKey> hostKeyQuestion() const;
@@ -125,7 +126,7 @@ public:
 
 Q_SIGNALS:
   void stateChanged(QUuid repository);
-  // hostKeyQuestion() has a new question.
+  // hostKeyQuestion() changed: a new question, or none.
   void hostKeyAsked();
 
 private:
@@ -143,6 +144,10 @@ private:
   std::function<std::expected<void, QString>(const HostKey &)>
   hostKeyCheck(std::shared_ptr<std::atomic_bool> cancel);
   bool waitForTrust(const HostKey &key, const std::atomic_bool &cancel);
+  // Asks about `key` for the waiter `waiter`.
+  QFuture<bool> ask(const HostKey &key, quint64 waiter);
+  // The waiter `waiter` no longer waits. A question with no waiter goes.
+  void withdraw(quint64 waiter);
   void finish(QUuid repository,
               const std::expected<GitSyncResult, GitSyncError> &result);
   void setState(Slot &slot, SyncState state);
@@ -161,7 +166,13 @@ private:
   bool m_started = false;
   // The cancel flags of the clones that run.
   QHash<QUuid, std::shared_ptr<std::atomic_bool>> m_clones;
-  // D20: the questions about host keys, oldest first.
-  QList<std::pair<HostKey, std::shared_ptr<QPromise<bool>>>> m_questions;
+  // D20: a question about a host key, and the answers that its waiters get.
+  struct Question {
+    HostKey key;
+    QList<std::pair<quint64, std::shared_ptr<QPromise<bool>>>> answers;
+  };
+  // Oldest first.
+  QList<Question> m_questions;
+  quint64 m_lastWaiter = 0;
   QThreadPool m_pool;
 };

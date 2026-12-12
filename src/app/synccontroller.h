@@ -63,6 +63,7 @@ class SyncController : public QObject {
   Q_PROPERTY(QStringList resetFiles READ resetFiles NOTIFY resetPlanned FINAL)
   Q_PROPERTY(bool cloning READ isCloning NOTIFY cloningChanged FINAL)
   Q_PROPERTY(bool usesGitHub READ usesGitHub NOTIFY changed FINAL)
+  Q_PROPERTY(bool usesSsh READ usesSsh NOTIFY changed FINAL)
   Q_PROPERTY(KeyListModel *keys READ keys CONSTANT FINAL)
   // D20: the host and the fingerprint of the oldest question about the key
   // of an unknown host.
@@ -111,6 +112,8 @@ public:
   [[nodiscard]] bool isCloning() const;
   // GH-06: the remote takes the token of the GitHub account.
   [[nodiscard]] bool usesGitHub() const;
+  // GIT-06: the remote takes an SSH key.
+  [[nodiscard]] bool usesSsh() const;
   [[nodiscard]] KeyListModel *keys();
   [[nodiscard]] QString hostKeyHost() const;
   [[nodiscard]] QString hostKeyFingerprint() const;
@@ -131,6 +134,9 @@ public:
   void planReset();
   // Q-26: resets to the plan of the last planReset().
   void reset();
+  // GIT-06: the SSH remote of the open repository takes the key of `setup`,
+  // with the keys sshKey, privateKey and passphrase of a setup.
+  void changeKey(const QVariantMap &setup);
   // D20: answers the oldest question about the key of an unknown host.
   void answerHostKey(bool trust);
 
@@ -139,14 +145,15 @@ Q_SIGNALS:
   void cloningChanged();
   void failed(const QString &message);
   void connected();
+  void keyChanged();
   void cloned();
   void cloneFailed(const QString &message);
   void resetPlanned();
   void resetDone();
   // GIT-09: the guard stopped a sync of the open repository.
   void stopped();
-  // D20: a sync or a clone waits for the answer about the key of an unknown
-  // host.
+  // D20: the oldest question about the key of an unknown host changed: a new
+  // one, or none.
   void hostKeyAsked();
 
 private:
@@ -207,6 +214,7 @@ public:
   Q_INVOKABLE void cancelClone();
   Q_INVOKABLE void planReset();
   Q_INVOKABLE void reset();
+  Q_INVOKABLE void changeKey(const QVariantMap &setup);
   Q_INVOKABLE void trustHost();
   Q_INVOKABLE void refuseHost();
 

@@ -407,7 +407,7 @@ QFuture<std::expected<GitLogin, QString>> sshLogin(SecretStore &store,
         if (privateKey->isEmpty()) {
           return QtFuture::makeReadyValueFuture(Login(std::unexpected(
               KeyManager::tr("The app has no private key for this remote. "
-                             "Choose a key in the setup of the sync again"))));
+                             "Choose another key on the sync page"))));
         }
         return store.read(passphraseKey(key))
             .then([text = *privateKey](

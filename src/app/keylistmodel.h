@@ -76,9 +76,9 @@ public:
                  const QString &passphrase);
   // KEY-02: the user picks a key file, and keyFileRead() gives its text.
   void pickFile();
-  // The titles of the repositories that sync with the key of `row`.
-  [[nodiscard]] QStringList usersOf(int row) const;
-  void remove(int row);
+  // The titles of the repositories that sync with the key `key`.
+  [[nodiscard]] QStringList usersOf(QUuid key) const;
+  void remove(QUuid key);
   void removeHost(int index);
   [[nodiscard]] KnownHostListModel *knownHosts();
 
@@ -123,8 +123,9 @@ public:
   Q_INVOKABLE void importKey(const QString &name, const QString &privateKey,
                              const QString &passphrase);
   Q_INVOKABLE void pickFile();
-  [[nodiscard]] Q_INVOKABLE QStringList usersOf(int row) const;
-  Q_INVOKABLE void remove(int row);
+  // `keyId` is the role keyId of a row.
+  [[nodiscard]] Q_INVOKABLE QStringList usersOf(const QString &keyId) const;
+  Q_INVOKABLE void remove(const QString &keyId);
   Q_INVOKABLE void removeHost(int index);
 
 Q_SIGNALS:

@@ -7,6 +7,8 @@
 #include "gitlibrary.h"
 #include "gitrepository.h"
 #include "gittesting.h"
+#include "keylistmodel.h"
+#include "keymanager.h"
 #include "knownhosts.h"
 #include "notedocumentmodel.h"
 #include "notelistmodel.h"
@@ -549,6 +551,10 @@ private Q_SLOTS:
   void cloneDialogTakesTheCommitterOfTheAccount();
   void setupFormFollowsTheUrlKind();
   void hostKeyDialogShowsTheFingerprint();
+  void sshKeyChangesOnTheSyncPage();
+  void secondHostKeyQuestionWaitsForItsAnswer();
+  void importDialogForgetsTheKey();
+  void removeTakesTheKeyThatTheDialogNamed();
   void saveShots_data();
   void saveShots();
 
@@ -2491,6 +2497,32 @@ QQuickItem *openResetDialog(const QQuickWindow *window) {
   return open == dialogs.end() ? nullptr : *open;
 }
 
+// The key manager page, opened from the settings page.
+QQuickItem *openKeyManager(QQuickWindow *window) {
+  auto *sidebar = window->findChild<QQuickItem *>(u"sidebar"_s);
+  if (sidebar == nullptr ||
+      !QMetaObject::invokeMethod(sidebar, "settingsRequested") ||
+      !QTest::qWaitFor([window] {
+        return window->findChild<QQuickItem *>(u"configurationPage"_s) !=
+               nullptr;
+      })) {
+    return nullptr;
+  }
+  auto *settings = window->findChild<QQuickItem *>(u"configurationPage"_s);
+  if (!QMetaObject::invokeMethod(settings, "keysRequested") ||
+      !QTest::qWaitFor([window] {
+        return window->findChild<QQuickItem *>(u"keyManagerPage"_s) != nullptr;
+      })) {
+    return nullptr;
+  }
+  auto *pages = window->findChild<QQuickItem *>(u"pages"_s);
+  if (pages == nullptr ||
+      !QTest::qWaitFor([pages] { return !pages->property("busy").toBool(); })) {
+    return nullptr;
+  }
+  return window->findChild<QQuickItem *>(u"keyManagerPage"_s);
+}
+
 // A repository of `data` with the note a.md, synced with a bare remote at
 // `remote` with `sync` as its settings.
 std::expected<Repository, QString> syncedRepository(const AppData &data,
@@ -3100,6 +3132,173 @@ void tst_App::hostKeyDialogShowsTheFingerprint() {
   QVERIFY(QMetaObject::invokeMethod(dialog, "accept"));
   QTRY_VERIFY(answer.isFinished());
   QVERIFY(answer.result());
+}
+
+void tst_App::sshKeyChangesOnTheSyncPage() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const AppPaths paths(data.path());
+  const auto first = KeyManager::generate(u"A"_s, thursdayMorning());
+  const auto second = KeyManager::generate(u"B"_s, thursdayMorning());
+  QVERIFY2(first, errorOf(first).constData());
+  QVERIFY2(second, errorOf(second).constData());
+  QVERIFY(KeyManager::add(paths, first->key));
+  QVERIFY(KeyManager::add(paths, second->key));
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  SyncSettings sync;
+  sync.remoteUrl = u"git@example.com:notes.git"_s;
+  sync.credential = CredentialKind::Ssh;
+  sync.sshKey = first->key.id;
+  auto registry = RepositoryRegistry::load(paths);
+  QVERIFY2(registry, errorOf(registry).constData());
+  QVERIFY(registry->setSync(repository->id, sync));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+  KeyListModel *keys = app.sync().keys();
+  QTRY_COMPARE(keys->rowCount(), 2);
+  keys->remove(first->key.id);
+  QTRY_COMPARE(keys->rowCount(), 1);
+  auto *pages = window->findChild<QQuickItem *>(u"pages"_s);
+  auto *entry = window->findChild<QQuickItem *>(u"syncEntry"_s);
+  QVERIFY(pages);
+  QVERIFY(entry);
+  click(window, entry);
+  QTRY_COMPARE(pages->property("depth").toInt(), 2);
+  QTRY_VERIFY(!pages->property("busy").toBool());
+  auto *page = window->findChild<QQuickItem *>(u"syncPage"_s);
+  QVERIFY(page);
+  const QList<QQuickItem *> boxes = itemsNamed(page, u"sshKeyBox"_s);
+  QCOMPARE(boxes.size(), 1);
+  QTRY_COMPARE(boxes.constFirst()->property("currentIndex").toInt(), 0);
+  auto *change = window->findChild<QQuickItem *>(u"changeKeyButton"_s);
+  QVERIFY(change);
+  auto *fields = window->findChild<QQuickItem *>(u"syncFields"_s);
+  QVERIFY(fields);
+  scrollTo(fields, change);
+  QTRY_VERIFY(QRectF(QPointF(), window->size()).contains(sceneRect(change)));
+
+  click(window, change);
+
+  QTRY_COMPARE(app.workspace().repositories().constFirst().sync.sshKey,
+               second->key.id);
+}
+
+void tst_App::secondHostKeyQuestionWaitsForItsAnswer() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  const QList<QByteArray> first =
+      QByteArray(testkeys::ed25519OpenSsh.publicLine.latin1()).split(' ');
+  const QList<QByteArray> second =
+      QByteArray(testkeys::ecdsaPem.publicLine.latin1()).split(' ');
+  QFuture<bool> firstAnswer = app.service().askHostKey(
+      hostKeyOf(u"one.example.com"_s, QByteArray::fromBase64(first.at(1))));
+  QFuture<bool> secondAnswer = app.service().askHostKey(
+      hostKeyOf(u"two.example.com"_s, QByteArray::fromBase64(second.at(1))));
+  auto *dialog = window->findChild<QQuickItem *>(u"hostKeyDialog"_s);
+  QVERIFY(dialog);
+  auto *host = dialog->findChild<QQuickItem *>(u"hostKeyHost"_s);
+  QVERIFY(host);
+  QTRY_VERIFY(dialog->property("opened").toBool());
+  QCOMPARE(host->property("text").toString(), u"one.example.com"_s);
+
+  QVERIFY(QMetaObject::invokeMethod(dialog, "accept"));
+
+  QTRY_VERIFY(firstAnswer.isFinished());
+  QVERIFY(firstAnswer.result());
+  QTRY_VERIFY(dialog->property("opened").toBool());
+  QCOMPARE(host->property("text").toString(), u"two.example.com"_s);
+  // The deferred calls of the dialog run.
+  QTest::qWait(200);
+  QVERIFY(!secondAnswer.isFinished());
+  QVERIFY(dialog->property("opened").toBool());
+}
+
+void tst_App::importDialogForgetsTheKey() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QQuickItem *page = openKeyManager(window);
+  QVERIFY(page);
+  auto *dialog = page->findChild<QQuickItem *>(u"importKeyDialog"_s);
+  auto *name = page->findChild<QQuickItem *>(u"importKeyName"_s);
+  auto *text = page->findChild<QQuickItem *>(u"importKeyText"_s);
+  auto *passphrase = page->findChild<QQuickItem *>(u"importKeyPassphrase"_s);
+  QVERIFY(dialog);
+  QVERIFY(name);
+  QVERIFY(text);
+  QVERIFY(passphrase);
+  const TestSshKey &key = testkeys::ecdsaPemWithPassphrase;
+  QVERIFY(QMetaObject::invokeMethod(dialog, "open"));
+  QTRY_VERIFY(dialog->property("opened").toBool());
+  QVERIFY(name->setProperty("text", u"Laptop"_s));
+  QVERIFY(text->setProperty("text", QString(key.privateKey)));
+  QVERIFY(passphrase->setProperty("text", QString(key.passphrase)));
+
+  QVERIFY(QMetaObject::invokeMethod(dialog, "accept"));
+
+  QTRY_COMPARE(app.sync().keys()->rowCount(), 1);
+  QTRY_COMPARE(text->property("text").toString(), QString());
+  QCOMPARE(passphrase->property("text").toString(), QString());
+
+  QVERIFY(QMetaObject::invokeMethod(dialog, "open"));
+  QTRY_VERIFY(dialog->property("opened").toBool());
+  QVERIFY(text->setProperty("text", QString(key.privateKey)));
+  QVERIFY(passphrase->setProperty("text", QString(key.passphrase)));
+
+  QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
+
+  QTRY_COMPARE(text->property("text").toString(), QString());
+  QCOMPARE(passphrase->property("text").toString(), QString());
+}
+
+void tst_App::removeTakesTheKeyThatTheDialogNamed() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const AppPaths paths(data.path());
+  QList<SshKey> made;
+  for (const QString &name : {u"A"_s, u"B"_s, u"C"_s}) {
+    const auto pair = KeyManager::generate(name, thursdayMorning());
+    QVERIFY2(pair, errorOf(pair).constData());
+    QVERIFY(KeyManager::add(paths, pair->key));
+    made.append(pair->key);
+  }
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QQuickItem *page = openKeyManager(window);
+  QVERIFY(page);
+  KeyListModel *keys = app.sync().keys();
+  QTRY_COMPARE(keys->rowCount(), 3);
+  QTRY_COMPARE(itemsNamed(page, u"keyRow"_s).size(), 3);
+  const QList<QQuickItem *> rows = itemsNamed(page, u"keyRow"_s);
+  auto *removeB = rows.at(1)->findChild<QQuickItem *>(u"removeKeyButton"_s);
+  auto *dialog = page->findChild<QQuickItem *>(u"removeKeyDialog"_s);
+  QVERIFY(removeB);
+  QVERIFY(dialog);
+  click(window, removeB);
+  QTRY_VERIFY(dialog->property("opened").toBool());
+  // The list changes while the dialog is open.
+  QVERIFY(app.workspace().removeSshKey(made.at(0).id).result());
+  keys->load();
+  QTRY_COMPARE(keys->rowCount(), 2);
+
+  QVERIFY(QMetaObject::invokeMethod(dialog, "accept"));
+
+  QTRY_COMPARE(keys->rowCount(), 1);
+  QCOMPARE(keys->data(keys->index(0), KeyListModel::NameRole).toString(),
+           u"C"_s);
 }
 
 void tst_App::saveShots_data() {

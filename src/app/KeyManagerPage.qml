@@ -12,10 +12,13 @@ Page {
 
     required property KeyListModel keys
     readonly property MapTokens maps: Theme.maps as MapTokens
-    // The row of the key that the remove dialog asks about.
-    property int removedRow: -1
+    // The ID of the key that the remove dialog asks about.
+    property string removedKey
     // The index of the host that the remove dialog asks about.
     property int removedHost: -1
+
+    // An import of the import dialog runs.
+    property bool importing
 
     signal closeRequested
     signal failed(message: string)
@@ -26,11 +29,22 @@ Page {
         publicKeyDialog.open();
     }
 
-    function askRemove(row: int, name: string) {
-        const users = actions.usersOf(row);
-        page.removedRow = row;
+    function forgetImport() {
+        importName.clear();
+        privateKeyField.clear();
+        passphraseField.clear();
+    }
+
+    function forgetUnlessImporting() {
+        if (!page.importing)
+            page.forgetImport();
+    }
+
+    function askRemove(keyId: string, name: string) {
+        const users = actions.usersOf(keyId);
+        page.removedKey = keyId;
         removeDialog.title = qsTr("Remove %1").arg(name);
-        removeDialog.text = users.length === 0 ? qsTr("The private key goes away, and no copy of it stays in the app.") : qsTr("These repositories sync with this key: %1. Their sync fails until they get another key.").arg(users.join(", "));
+        removeDialog.text = users.length === 0 ? qsTr("The private key goes away, and no copy of it stays in the app.") : qsTr("These repositories sync with this key: %1. Their sync fails until each gets another key on its sync page.").arg(users.join(", "));
         removeDialog.open();
     }
 
@@ -53,7 +67,15 @@ Page {
         target: page.keys
 
         function onFailed(message: string) {
+            page.importing = false;
             page.failed(message);
+        }
+
+        function onAdded() {
+            if (!page.importing)
+                return;
+            page.importing = false;
+            page.forgetImport();
         }
 
         function onKeyFileRead(text: string) {
@@ -99,12 +121,7 @@ Page {
                 display: AbstractButton.IconOnly
                 text: qsTr("Import a key")
                 icon.source: "icons/file-plus.svg"
-                onClicked: {
-                    importName.clear();
-                    privateKeyField.clear();
-                    passphraseField.clear();
-                    importDialog.open();
-                }
+                onClicked: importDialog.open()
             }
         }
     }
@@ -144,7 +161,7 @@ Page {
                 ItemDelegate {
                     id: row
 
-                    required property int index
+                    required property string keyId
                     required property string name
                     required property string type
                     required property string publicKey
@@ -176,10 +193,11 @@ Page {
                         }
 
                         ToolButton {
+                            objectName: "removeKeyButton"
                             display: AbstractButton.IconOnly
                             text: qsTr("Remove %1").arg(row.name)
                             icon.source: "icons/trash.svg"
-                            onClicked: page.askRemove(row.index, row.name)
+                            onClicked: page.askRemove(row.keyId, row.name)
                         }
                     }
                 }
@@ -296,7 +314,15 @@ Page {
         title: qsTr("Import a key")
         acceptText: qsTr("Import")
         acceptEnabled: importName.text.trim() !== "" && privateKeyField.text.trim() !== ""
-        onAccepted: actions.importKey(importName.text, privateKeyField.text, passphraseField.text)
+        onAccepted: {
+            page.importing = true;
+            actions.importKey(importName.text, privateKeyField.text, passphraseField.text);
+        }
+        // A cancel forgets the key. A failed import keeps it, for another try.
+        onOpenedChanged: {
+            if (!importDialog.opened)
+                Qt.callLater(page.forgetUnlessImporting);
+        }
 
         TextField {
             id: importName
@@ -342,8 +368,9 @@ Page {
     ConfirmDialog {
         id: removeDialog
 
+        objectName: "removeKeyDialog"
         acceptText: qsTr("Remove")
-        onAccepted: actions.remove(page.removedRow)
+        onAccepted: actions.remove(page.removedKey)
     }
 
     ConfirmDialog {

@@ -111,18 +111,18 @@ void KeyListModel::pickFile() {
   });
 }
 
-QStringList KeyListModel::usersOf(int row) const {
-  if (!m_workspace || row < 0 || row >= m_keys.size()) {
+QStringList KeyListModel::usersOf(QUuid key) const {
+  if (!m_workspace) {
     return {};
   }
-  return KeyManager::usersOf(m_keys.at(row).id, m_workspace->repositories());
+  return KeyManager::usersOf(key, m_workspace->repositories());
 }
 
-void KeyListModel::remove(int row) {
-  if (!m_workspace || row < 0 || row >= m_keys.size()) {
+void KeyListModel::remove(QUuid key) {
+  if (!m_workspace || key.isNull()) {
     return;
   }
-  const QUuid id = m_keys.at(row).id;
+  const QUuid id = key;
   m_workspace->removeSshKey(id).then(
       this, [this, id](const std::expected<QList<SshKey>, QString> &keys) {
         show(keys);
@@ -266,13 +266,13 @@ void KeyActions::pickFile() {
   }
 }
 
-QStringList KeyActions::usersOf(int row) const {
-  return m_keys ? m_keys->usersOf(row) : QStringList();
+QStringList KeyActions::usersOf(const QString &keyId) const {
+  return m_keys ? m_keys->usersOf(QUuid::fromString(keyId)) : QStringList();
 }
 
-void KeyActions::remove(int row) {
+void KeyActions::remove(const QString &keyId) {
   if (m_keys) {
-    m_keys->remove(row);
+    m_keys->remove(QUuid::fromString(keyId));
   }
 }
 

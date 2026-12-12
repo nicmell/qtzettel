@@ -232,8 +232,9 @@ ApplicationWindow {
             window.showNotes();
         }
 
+        // After the handlers of the answer before it.
         function onHostKeyAsked() {
-            hostKeyDialog.open();
+            Qt.callLater(hostKeyDialog.showQuestion);
         }
     }
 
