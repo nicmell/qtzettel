@@ -53,6 +53,8 @@ Page {
 
                 TapHandler {
                     acceptedButtons: Qt.RightButton
+                    // Touch taps reach a handler of any button.
+                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                     onTapped: repositories.createAtOnce()
                 }
             }

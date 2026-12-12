@@ -18,6 +18,7 @@
 #include <QMetaObject>
 #include <QPainter>
 #include <QPdfWriter>
+#include <QPointingDevice>
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
 #include <QQuickItem>
@@ -351,6 +352,8 @@ private Q_SLOTS:
   void backlinkInTheDrawerClosesTheDrawer();
   void longPressOnALinkOnlyShowsItsMenu_data();
   void longPressOnALinkOnlyShowsItsMenu();
+  void touchTapOpensNoMenu_data();
+  void touchTapOpensNoMenu();
   void saveShots_data();
   void saveShots();
 };
@@ -1720,6 +1723,77 @@ void tst_App::longPressOnALinkOnlyShowsItsMenu() {
   app.workspace().refresh();
   QVERIFY(refreshed.wait());
   QCOMPARE(app.workspace().notePath(), u"a.md"_s);
+}
+
+void tst_App::touchTapOpensNoMenu_data() {
+  QTest::addColumn<QString>("target");
+  // The menu that a right-click on the target opens, or none.
+  QTest::addColumn<QString>("menu");
+  QTest::newRow("note row") << u"note row"_s << u"rowMenu"_s;
+  QTest::newRow("add button") << u"addButton"_s << u"addMenu"_s;
+  QTest::newRow("link") << u"link"_s << u"linkMenu"_s;
+  QTest::newRow("new repository button")
+      << u"newRepositoryButton"_s << QString();
+}
+
+void tst_App::touchTapOpensNoMenu() {
+  QFETCH(QString, target);
+  QFETCH(QString, menu);
+  static QPointingDevice *const touchScreen = QTest::createTouchDevice();
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "[[b]]\n"));
+  QVERIFY(data.put(*repository, u"b.md"_s, "# B\n"));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+  std::optional<QPoint> point;
+  if (target == u"link") {
+    QQuickItem *view = viewOfNote(app, window, u"a.md"_s);
+    QVERIFY(view);
+    QTRY_COMPARE(view->property("count").toInt(), 1);
+    QQuickItem *row = rowAt(view, 0);
+    QVERIFY(row);
+    point = linkPoint(row->findChild<QQuickItem *>(u"rowText"_s));
+  } else if (target == u"note row") {
+    auto *list = window->findChild<QQuickItem *>(u"noteList"_s);
+    QVERIFY(list);
+    QTRY_VERIFY(rowAt(list, 0) && rowAt(list, 0)->isVisible());
+    point = sceneRect(rowAt(list, 0)).center().toPoint();
+  } else {
+    if (target == u"newRepositoryButton") {
+      auto *sidebar = window->findChild<QQuickItem *>(u"sidebar"_s);
+      auto *pages = window->findChild<QQuickItem *>(u"pages"_s);
+      QVERIFY(sidebar);
+      QVERIFY(pages);
+      QVERIFY(QMetaObject::invokeMethod(sidebar, "repositoriesRequested"));
+      QTRY_COMPARE(pages->property("depth").toInt(), 2);
+      QTRY_VERIFY(!pages->property("busy").toBool());
+    }
+    auto *item = window->findChild<QQuickItem *>(target);
+    QVERIFY(item);
+    point = sceneRect(item).center().toPoint();
+  }
+  QVERIFY(point);
+  const qsizetype repositories = app.workspace().repositories().size();
+
+  QTest::touchEvent(window, touchScreen).press(0, *point, window);
+  QTest::touchEvent(window, touchScreen).release(0, *point, window);
+
+  // The worker answers a new repository before the refresh.
+  QSignalSpy refreshed(&app.workspace(), &Workspace::notesChanged);
+  app.workspace().refresh();
+  QVERIFY(refreshed.wait());
+  QCOMPARE(app.workspace().repositories().size(), repositories);
+  if (!menu.isEmpty()) {
+    auto *popup = window->findChild<QObject *>(menu);
+    QVERIFY(popup);
+    QVERIFY(!popup->property("visible").toBool());
+  }
 }
 
 void tst_App::saveShots_data() {
