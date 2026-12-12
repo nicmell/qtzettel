@@ -24,7 +24,8 @@ class SnippetStore {
 public:
   SnippetStore() = delete;
 
-  // SNIP-03: with no file, the snippet that the app ships.
+  // SNIP-03: with no file, the snippet that the app ships. A file that is
+  // not a JSON object with a list `snippets` is an error.
   static std::expected<QList<Snippet>, QString> load(const AppPaths &paths);
   static std::expected<void, QString> save(const AppPaths &paths,
                                            const QList<Snippet> &snippets);
