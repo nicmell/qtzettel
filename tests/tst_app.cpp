@@ -164,6 +164,7 @@ private Q_SLOTS:
   void pickerWithAFailedLoadOffersNoTarget();
   void rowMenuActsOnItsRowAfterAReload();
   void deleteAfterAClickActsOnTheClickedRow();
+  void pinButtonFollowsThePinOfTheSelection();
   void saveShots_data();
   void saveShots();
 };
@@ -737,6 +738,32 @@ void tst_App::deleteAfterAClickActsOnTheClickedRow() {
   QTRY_COMPARE(list->property("count").toInt(), 4);
   QVERIFY(!QFile::exists(data.filePath(*repository, u"n4.md"_s)));
   QVERIFY(QFile::exists(data.filePath(*repository, u"n0.md"_s)));
+}
+
+void tst_App::pinButtonFollowsThePinOfTheSelection() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "# A\n"));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *list = window->findChild<QQuickItem *>(u"noteList"_s);
+  auto *pin = window->findChild<QQuickItem *>(u"pinSelection"_s);
+  QVERIFY(list);
+  QVERIFY(pin);
+  QTRY_COMPARE(list->property("count").toInt(), 1);
+  auto *notes = list->property("model").value<NoteListModel *>();
+  QVERIFY(notes);
+  notes->toggleSelected(0);
+  QTRY_VERIFY(pin->isVisible());
+  QCOMPARE(pin->property("text").toString(), u"Pin"_s);
+
+  click(window, pin);
+
+  QTRY_COMPARE(pin->property("text").toString(), u"Unpin"_s);
 }
 
 void tst_App::saveShots_data() {

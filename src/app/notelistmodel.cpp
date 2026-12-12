@@ -320,7 +320,7 @@ void NoteListModel::show(const FolderContent &content) {
                      .bookmarked = false});
     }
   }
-  const qsizetype selected = m_selected.size();
+  const bool selecting = !m_selected.isEmpty();
   QSet<QString> paths;
   for (const Row &row : std::as_const(m_rows)) {
     if (row.kind != Kind::File) {
@@ -330,7 +330,7 @@ void NoteListModel::show(const FolderContent &content) {
   }
   m_selected.intersect(paths);
   endResetModel();
-  if (m_selected.size() != selected) {
+  if (selecting) {
     Q_EMIT selectionChanged();
   }
 }
