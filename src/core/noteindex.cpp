@@ -902,10 +902,18 @@ NoteIndex::search(const SearchQuery &query, const QString &folder,
                   NoteOrder order, const OpenCounts &openCounts) const {
   const QString match = snippetMatchOf(query);
   QVariantList values;
+  QString snippets;
   QString snippet = u"''"_s;
+  QString join;
   if (!match.isEmpty()) {
-    snippet = u"(SELECT snippet(notes_fts, -1, ?, ?, '\u2026', ?) FROM "
-              "notes_fts WHERE notes_fts MATCH ? AND rowid = notes.id)"_s;
+    // One FTS5 pass for all the rows. As a subquery for each row, `word5*`
+    // took 1.8 s on 2,000 notes in a Debug build, and 0.13 s this way. A note
+    // that only words_fts finds has no row here.
+    snippets = u"WITH s AS MATERIALIZED (SELECT rowid AS note, "
+               "snippet(notes_fts, -1, ?, ?, '\u2026', ?) AS snippet FROM "
+               "notes_fts WHERE notes_fts MATCH ?) "_s;
+    snippet = u"coalesce(s.snippet, '')"_s;
+    join = u" LEFT JOIN s ON s.note = notes.id"_s;
     values.append(QString(snippetMatchStart));
     values.append(QString(snippetMatchEnd));
     values.append(maximumSnippetTokens);
@@ -921,11 +929,11 @@ NoteIndex::search(const SearchQuery &query, const QString &folder,
     conditions.append(std::move(condition.sql));
     values.append(std::move(condition.values));
   }
-  auto rows =
-      m_connection.run(u"SELECT "_s + noteColumns + u", "_s + snippet +
-                           u" AS snippet FROM notes WHERE "_s +
-                           conditions.join(u" AND "_s) + u" ORDER BY path"_s,
-                       values);
+  auto rows = m_connection.run(
+      snippets + u"SELECT "_s + noteColumns + u", "_s + snippet +
+          u" AS snippet FROM notes"_s + join + u" WHERE "_s +
+          conditions.join(u" AND "_s) + u" ORDER BY path"_s,
+      values);
   if (!rows) {
     return std::unexpected(failure(rows.error()));
   }
