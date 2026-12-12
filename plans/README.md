@@ -247,7 +247,7 @@ The specification leaves these points open. Use the default until the analyst an
 | Q-33 | TOC symbol `round` | Same as `circle` |
 | Q-34 | `${key}$` with a list value | The values, joined with a comma and a space |
 | Q-35 | Org markup in view mode | None. An `.org` note shows as plain text. The app reads `:ID:` only |
-| Q-36 | File encoding | UTF-8 only. A file that is not valid UTF-8 opens read-only |
+| Q-36 | File encoding | UTF-8, or UTF-16 and UTF-32 with a byte order mark. A save keeps the encoding. A file that a save cannot give back byte for byte opens read-only |
 | Q-39 | Open counts, recent notes, history | They stay on the device |
 | Q-40 | Reverse order of the list | Yes, with a command that reverses the order |
 | TB-04 | The 11 Markdown buttons, which the specification does not list | Bold, italic, strikethrough, highlight, inline code, code block, superscript, subscript, underline, spoiler, comment |

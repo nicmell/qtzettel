@@ -17,11 +17,11 @@ starts.
   - [x] Step 4: `NoteStore`, names and dates
   - [x] Step 5: `RepositoryConfig`
   - [x] Step 6: `RecycleBin`
-- [ ] Intermediate: the Qt form of each feature (no plan file, branch `intermediate-qt-first`)
+- [x] Intermediate: the Qt form of each feature (no plan file, branch `intermediate-qt-first`)
   - [x] Dates through `QDateTime::toString()`
   - [x] Excluded paths through `QRegularExpression::wildcardToRegularExpression()`
   - [x] `.qtzettel/config.json` through `QJsonDocument`
-  - [ ] Notes in UTF-16 and UTF-32
+  - [x] Notes in UTF-16 and UTF-32
 - [ ] Phase 2: Markdown and index (`plans/phase-2-markdown-and-index.md`)
   - [ ] Step 7: `MarkdownParser` and `Frontmatter`
   - [ ] Step 8: `NoteMetadata`

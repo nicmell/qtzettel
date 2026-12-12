@@ -48,11 +48,13 @@ private Q_SLOTS:
   void moveOf1200FilesToAnotherRepositoryLosesNone();
   void stoppedMoveKeepsEachFileOnOneSide();
   void listOfAMissingFolderIsAnError();
-  void fileThatIsNotUtf8OpensReadOnly();
+  void fileThatASaveCannotKeepOpensReadOnly_data();
+  void fileThatASaveCannotKeepOpensReadOnly();
   void moveOntoANameThatExistsKeepsBothNotes_data();
   void moveOntoANameThatExistsKeepsBothNotes();
   void secondConflictCopyInOneSecondKeepsTheFirst();
   void saveKeepsTheByteOrderMark();
+  void utf16NoteSavesInUtf16();
   void moveStopsAtAFolderThatCannotBeListed();
   void saveAfterItsFolderWentAwayWritesAConflictCopy();
   void longNameSaves();
@@ -296,17 +298,26 @@ void tst_NoteStore::listOfAMissingFolderIsAnError() {
   QVERIFY(!store.list(u"missing"_s));
 }
 
-void tst_NoteStore::fileThatIsNotUtf8OpensReadOnly() {
+void tst_NoteStore::fileThatASaveCannotKeepOpensReadOnly_data() {
+  QTest::addColumn<QByteArray>("bytes");
+  QTest::newRow("Latin-1 with no byte order mark") << "caf\xe9\n"_ba;
+  QTest::newRow("UTF-16 with an odd byte count") << "\xFF\xFE"
+                                                    "A\x00\n\x00"
+                                                    "B"_ba;
+}
+
+void tst_NoteStore::fileThatASaveCannotKeepOpensReadOnly() {
+  QFETCH(QByteArray, bytes);
   const QTemporaryDir root;
   QVERIFY(root.isValid());
-  QVERIFY(writeFile(root.filePath(u"Latin.md"_s), "caf\xe9\n"));
+  QVERIFY(writeFile(root.filePath(u"Broken.md"_s), bytes));
   NoteStore store = storeAt(root);
-  const auto note = store.read(u"Latin.md"_s);
+  const auto note = store.read(u"Broken.md"_s);
   QVERIFY2(note, errorOf(note).constData());
 
-  QVERIFY(!note->file.validUtf8);
-  QVERIFY(!store.save(u"Latin.md"_s, note->text, note->file));
-  QCOMPARE(contentOf(root.filePath(u"Latin.md"_s)), "caf\xe9\n"_ba);
+  QVERIFY(!note->file.lossless);
+  QVERIFY(!store.save(u"Broken.md"_s, note->text, note->file));
+  QCOMPARE(contentOf(root.filePath(u"Broken.md"_s)), bytes);
 }
 
 void tst_NoteStore::moveOntoANameThatExistsKeepsBothNotes_data() {
@@ -372,6 +383,23 @@ void tst_NoteStore::saveKeepsTheByteOrderMark() {
   QVERIFY2(saved, errorOf(saved).constData());
   QCOMPARE(contentOf(root.filePath(u"Ideas.md"_s)),
            "\xEF\xBB\xBF# Ideas\nmore\n"_ba);
+}
+
+void tst_NoteStore::utf16NoteSavesInUtf16() {
+  const QTemporaryDir root;
+  QVERIFY(root.isValid());
+  QVERIFY(writeFile(root.filePath(u"Wide.txt"_s),
+                    "\xFF\xFE\xE9\x00\r\x00\n\x00"_ba));
+  NoteStore store = storeAt(root);
+  const auto note = store.read(u"Wide.txt"_s);
+  QVERIFY2(note, errorOf(note).constData());
+
+  const auto saved =
+      store.save(u"Wide.txt"_s, note->text + u"b\n"_s, note->file);
+  QVERIFY2(saved, errorOf(saved).constData());
+  QCOMPARE(contentOf(root.filePath(u"Wide.txt"_s)),
+           "\xFF\xFE\xE9\x00\r\x00\n\x00"
+           "b\x00\r\x00\n\x00"_ba);
 }
 
 void tst_NoteStore::moveStopsAtAFolderThatCannotBeListed() {

@@ -148,7 +148,7 @@ All paths are relative to the root.
 | Function | Behavior |
 |---|---|
 | List a folder | Folders and files, with size and time. It hides each name that starts with a dot |
-| Read a note | The text, the line ending, a flag for valid UTF-8, and a stamp |
+| Read a note | The text, the line ending, the byte order mark, a flag for a lossless save, and a stamp |
 | Save a note | Takes the stamp from the read. Returns the new stamp, or the path of a conflict copy |
 | Create a note | Takes a folder and a title. Fills the note from the default text. Returns the path |
 | Rename | A note or a folder. It refuses a name that exists |
@@ -167,10 +167,15 @@ Save does these steps:
    path. Do not touch the note.
 4. In the other case, write the text with `safeWrite()`, with the line ending of the read.
 
-A file that is not valid UTF-8 opens read-only (Q-36). Save refuses it.
+A note is UTF-8, or UTF-16 or UTF-32 with a byte order mark (Q-36).
+`QStringConverter::encodingForData()` reads the mark. Read removes the mark from the text and
+reports its encoding. Save writes the mark and the text in that encoding.
 
-A UTF-8 byte order mark at the start of a file stays. Read removes it from the text and reports
-it, and save writes it back. A file with both line endings takes the ending of its first line.
+A file opens read-only when the encoding of its text does not give back its bytes, as for a file
+that is not valid UTF-8. Save refuses it. The decoders of Qt report no error for a UTF-16 or
+UTF-32 file that ends inside a character, so read compares the bytes.
+
+A file with both line endings takes the ending of its first line.
 
 A move to another repository copies each file, makes sure that each copy exists with the same
 size, and only then removes the source. A move inside one repository is one rename.
@@ -271,10 +276,11 @@ Tests in `tests/tst_notestore.cpp` and `tests/tst_filenames.cpp`.
 | `moveOf1200FilesToAnotherRepositoryLosesNone` | A bulk move stops after 999 files |
 | `stoppedMoveKeepsEachFileOnOneSide` | A move that fails half-way leaves files in no repository |
 | `listOfAMissingFolderIsAnError` | A missing folder looks like an empty folder |
-| `fileThatIsNotUtf8OpensReadOnly` | A save writes replacement characters over a file in another encoding |
+| `fileThatASaveCannotKeepOpensReadOnly` | A save writes replacement characters over a file in another encoding, or drops the last byte of a cut UTF-16 file |
 | `moveOntoANameThatExistsKeepsBothNotes` | A move into a folder with a note of the same name replaces that note |
 | `secondConflictCopyInOneSecondKeepsTheFirst` | Two saves with a conflict in one second leave one conflict copy, and the text of the first save is lost |
 | `saveKeepsTheByteOrderMark` | A note that starts with a byte order mark loses it at the first save |
+| `utf16NoteSavesInUtf16` | A UTF-16 note from Windows opens read-only, or its save writes UTF-8 |
 | `newNoteNameIsTheSameInEveryLocale` | With an Italian locale, `MMM` gives `mar`, and two devices name one note in two ways |
 
 ### Step 5: `RepositoryConfig`
