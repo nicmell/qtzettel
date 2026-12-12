@@ -166,7 +166,7 @@ void tst_SearchQuery::stemFindsCloseVariants() {
 void tst_SearchQuery::queryWithoutAccentsFindsTheAccentedWord() {
   const IndexFixture fixture;
   QVERIFY(fixture.isValid());
-  QVERIFY(fixture.put(u"a.md"_s, u"Un café\n"_s.toUtf8()));
+  QVERIFY(fixture.put(u"a.md"_s, u"Un caf\u00e9\n"_s.toUtf8()));
   const auto index = fixture.scannedIndex();
   QVERIFY2(index, errorOf(index).constData());
 
