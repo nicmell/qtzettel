@@ -111,6 +111,9 @@ private Q_SLOTS:
   void init();
   void tapOnTheSecondEqualTaskChangesItsLine();
   void taskTapAfterAnOutsideChangeMakesAConflictCopy();
+  void twoQuickTapsMakeNoConflictCopy();
+  void taskTapAfterALateReadOfTheNoteBeforeSaves();
+  void taskTapDuringAReadWithMoreLinesTogglesNoOtherTask();
   void folderLinkShowsTheFolder();
   void outsideLinkLeavesTheApp();
   void listValueShowsInAVariable();
@@ -160,6 +163,70 @@ void tst_Viewer::taskTapAfterAnOutsideChangeMakesAConflictCopy() {
   QCOMPARE(copies.size(), 1);
   QCOMPARE(contentOf(data.filePath(*repository, copies.constFirst())),
            "- [x] task\n"_ba);
+}
+
+void tst_Viewer::twoQuickTapsMakeNoConflictCopy() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "- [ ] a\n- [ ] b\n"));
+  Viewer viewer(data);
+  QVERIFY(viewer.open(u"note.md"_s));
+  QSignalSpy failures(&viewer.workspace(), &Workspace::failed);
+
+  viewer.rows().toggleTask(0);
+  viewer.rows().toggleTask(1);
+
+  QTRY_COMPARE(contentOf(data.filePath(*repository, u"note.md"_s)),
+               "- [x] a\n- [x] b\n"_ba);
+  QCOMPARE(failures.count(), 0);
+}
+
+void tst_Viewer::taskTapAfterALateReadOfTheNoteBeforeSaves() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "- [ ] a\n"));
+  QVERIFY(data.put(*repository, u"b.md"_s, "- [ ] b\n"));
+  Viewer viewer(data);
+  QVERIFY(viewer.open(u"a.md"_s));
+  // The worker reads a.md again after the open of b.md.
+  viewer.workspace().changeFrontmatter({u"a.md"_s},
+                                       {.key = u"pin"_s, .value = u"true"_s});
+  QVERIFY(viewer.open(u"b.md"_s));
+  QSignalSpy failures(&viewer.workspace(), &Workspace::failed);
+
+  viewer.rows().toggleTask(0);
+
+  QTRY_COMPARE(contentOf(data.filePath(*repository, u"b.md"_s)),
+               "- [x] b\n"_ba);
+  QCOMPARE(failures.count(), 0);
+}
+
+void tst_Viewer::taskTapDuringAReadWithMoreLinesTogglesNoOtherTask() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s,
+                   "- [ ] a\n- [ ] b\n- [ ] c\n- [ ] d\n- [ ] e\n- [ ] f\n"
+                   "- [ ] g\n- [ ] h\n"));
+  Viewer viewer(data);
+  QVERIFY(viewer.open(u"note.md"_s));
+  QSignalSpy failures(&viewer.workspace(), &Workspace::failed);
+  // The pin adds frontmatter lines before the tasks, and the pane shows the
+  // note before the pin.
+  viewer.workspace().changeFrontmatter({u"note.md"_s},
+                                       {.key = u"pin"_s, .value = u"true"_s});
+
+  viewer.rows().toggleTask(7);
+
+  QTRY_COMPARE(failures.count(), 1);
+  const QByteArray text = contentOf(data.filePath(*repository, u"note.md"_s));
+  QVERIFY(text.contains("pin: true"));
+  QVERIFY(!text.contains("[x]"));
 }
 
 void tst_Viewer::folderLinkShowsTheFolder() {

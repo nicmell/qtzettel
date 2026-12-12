@@ -213,9 +213,11 @@ public:
   void rename(const Renaming &renaming);
   // NAV-15
   void moveToBin(const QStringList &paths);
-  // VIEW-02: turns the task mark on `line` of the open note, and saves the
-  // note with the stamp of its read. A note that changed after its read keeps
-  // the change, and the turn goes to a conflict copy.
+  // VIEW-02: turns the task mark on `line` of the open note as it shows, and
+  // saves the note with the stamp of that read. A note that changed outside
+  // the app after its read keeps the change, and the turn goes to a conflict
+  // copy. A note that the app read again after it keeps the change too, and
+  // the tap fails and shows that read.
   void toggleTask(int line);
   // NAV-16: changes the line of one key of each note.
   void changeFrontmatter(const QStringList &paths,
