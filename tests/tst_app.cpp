@@ -168,6 +168,7 @@ private Q_SLOTS:
   void dialogKeepsItsFieldsWhenTheWindowGetsNarrow();
   void layoutMenuKeepsTheRowTextWhenTheLayoutChanges();
   void returnDuringASelectionTogglesTheRow();
+  void bookmarkInTheDrawerShowsItsNote();
   void saveShots_data();
   void saveShots();
 };
@@ -839,6 +840,38 @@ void tst_App::returnDuringASelectionTogglesTheRow() {
 
   QTRY_COMPARE(notes->selectionCount(), 2);
   QCOMPARE(app.workspace().notePath(), QString());
+}
+
+void tst_App::bookmarkInTheDrawerShowsItsNote() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"Folder/marked.md"_s,
+                   "---\nbookmark: true\n---\n# Marked\n"));
+  App app(data);
+  QQuickWindow *window = app.load({390, 844});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *shell = window->findChild<QObject *>(u"shell"_s);
+  auto *drawer = window->findChild<QObject *>(u"sidebarDrawer"_s);
+  auto *sidebar = window->findChild<QQuickItem *>(u"sidebar"_s);
+  auto *pages = window->findChild<QQuickItem *>(u"pages"_s);
+  QVERIFY(shell);
+  QVERIFY(drawer);
+  QVERIFY(sidebar);
+  QVERIFY(pages);
+  QVERIFY(QMetaObject::invokeMethod(sidebar, "binRequested"));
+  QTRY_COMPARE(pages->property("depth").toInt(), 2);
+  QVERIFY(shell->setProperty("sidebarOpen", true));
+  QTRY_VERIFY(drawer->property("opened").toBool());
+  QTRY_COMPARE(itemsNamed(sidebar, u"bookmarkRow"_s).size(), 1);
+
+  click(window, itemsNamed(sidebar, u"bookmarkRow"_s).constFirst());
+
+  QTRY_COMPARE(app.workspace().notePath(), u"Folder/marked.md"_s);
+  QTRY_VERIFY(!drawer->property("visible").toBool());
+  QTRY_COMPARE(pages->property("depth").toInt(), 1);
 }
 
 void tst_App::saveShots_data() {

@@ -20,10 +20,14 @@ ApplicationWindow {
         toast.open();
     }
 
-    function showPage(page: Component) {
+    function showNotes() {
         shell.sidebarOpen = false;
         if (pages.depth > 1)
             pages.pop(null, StackView.Immediate);
+    }
+
+    function showPage(page: Component) {
+        window.showNotes();
         pages.push(page);
     }
 
@@ -191,6 +195,7 @@ ApplicationWindow {
         onRepositoriesRequested: window.showPage(repositoriesPage)
         onSettingsRequested: window.showPage(configurationPage)
         onBinRequested: window.showPage(binPage)
+        onNavigated: window.showNotes()
         onFailed: message => window.report(message)
     }
 
