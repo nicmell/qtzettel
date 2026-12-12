@@ -23,6 +23,7 @@
 #include <QQuickWindow>
 #include <QRect>
 #include <QRectF>
+#include <QRegularExpression>
 #include <QSize>
 #include <QString>
 #include <QTest>
@@ -167,4 +168,16 @@ inline bool typeSearch(QQuickWindow *window, QLatin1StringView text) {
     QTest::keyClick(window, character);
   }
   return true;
+}
+
+// Makes each warning fail the test but two. Under load, Qt warns the first
+// when an animation of a control stops (3 of 360 runs of
+// tst_app::openedNoteStartsAtItsTop with 12 runs at a time). On macOS the
+// offscreen platform has no font family "Sans Serif", and Qt warns the second
+// once.
+inline void failOnUnexpectedWarnings() {
+  QTest::failOnWarning(QRegularExpression(QStringLiteral(
+      "^(?!QUnifiedTimer::stopAnimationDriver: driver is not running$|"
+      "Populating font family aliases took \\d+ ms\\. "
+      "Replace uses of missing font family \"Sans Serif\")")));
 }

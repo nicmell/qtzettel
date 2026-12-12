@@ -430,16 +430,7 @@ void tst_App::initTestCase() {
   QVERIFY(isolateGitConfiguration(m_emptyGitConfiguration.path()));
 }
 
-void tst_App::init() {
-  // Each warning fails the test but two: under load, Qt warns the first when
-  // an animation of a control stops (3 of 360 runs of openedNoteStartsAtItsTop
-  // with 12 runs at a time). On macOS the offscreen platform has no font
-  // family "Sans Serif", and Qt warns the second once.
-  QTest::failOnWarning(QRegularExpression(
-      uR"(^(?!QUnifiedTimer::stopAnimationDriver: driver is not running$|)"
-      uR"(Populating font family aliases took \d+ ms\. )"
-      uR"(Replace uses of missing font family "Sans Serif"))"_s));
-}
+void tst_App::init() { failOnUnexpectedWarnings(); }
 
 void tst_App::mainWindowLoadsWithoutWarnings() {
   const AppData data;
