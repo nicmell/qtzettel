@@ -264,7 +264,7 @@ Tests in `tests/tst_markdownhighlighter.cpp` and
 | `twoTrailingSpacesAreMarked` | A line break of two spaces is not visible |
 | `oneTrailingSpaceIsNotMarked` | Each line with one space at its end gets the mark |
 | `headingLineInCodeHasNoHeadingFormat` | `# x` inside a code block shows as a large heading |
-| `commentHasTheCommentFormat` | `%%text%%` looks like normal text |
+| `commentHasTheCommentFormat` | `<!-- text -->` looks like normal text |
 | `coloringOffRemovesAllFormats` | With coloring off, headings stay bold |
 | `wrappedLineHasOneNumber` | After a long line that wraps, the numbers are off by one |
 

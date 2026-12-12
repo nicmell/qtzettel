@@ -48,8 +48,6 @@ These are steps 15 to 17 of the version 1 plan.
 | FM-07 | The built-in body variables in the table below must work in view mode. | |
 | FM-08 | The user can turn variable replacement off. | |
 | TOC-01 | In view mode, `[TOC]` anywhere in a note must show a table of contents of its headings at that place. | |
-| TOC-02 | `[TOC:min=1,max=2,symbol=dot]` must limit the heading levels and set the bullet symbol. | |
-| TOC-03 | The symbol names must include `arrow`, `check`, `circle`, `dash`, `diamond`, `dot`, `dot_large`, `square`, `star` and `triangle`. | `round` is `circle` (Q-33) |
 | TOC-04 | The user can add a table of contents to every note and set its first heading level. Entries must indent by level. | |
 | TOC-05 | Heading-like lines inside code blocks must not appear in a table of contents. | |
 | LINK-05 | A target that ends with `/` must open that folder in the notes list. | |
@@ -210,7 +208,6 @@ Tests in `tests/tst_viewer.cpp` and `tests/tst_app.cpp`.
 | `listValueShowsInAVariable` | `${tags}$` with a list shows nothing |
 | `variablesStayRawWithTheItemOff` | With replacement off, `${title}$` still shows the title |
 | `contentsLeavesOutHeadingsInCode` | A `# line` inside a code block shows in `[TOC]` |
-| `contentsRespectsMinAndMax` | `[TOC:min=2,max=2]` lists all levels |
 | `findStepsThroughAllMatches` | "Next" stops at the last match of the first row |
 | `singleLineBreakFollowsItsItem` | A single line break is always a space |
 | `openCountGoesUpOnceForEachOpen` | Each new render of the open note adds to the count |

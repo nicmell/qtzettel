@@ -74,7 +74,7 @@ themes, fonts, shortcut remapping, languages and plugins.
 | D5 | Index and search | SQLite FTS5 through Qt Sql. One database for each repository, which the app can rebuild from the files |
 | D6 | Formulas | Not rendered. The viewer shows the source of a formula in a box |
 | D7 | Code coloring | Not in version 1. Code blocks use a monospace font with no colors |
-| D8 | Maps | Not in version 1. A map link shows as plain text |
+| D8 | Maps | Not in version 1. A map image does not load, so the viewer shows its alt text |
 | D9 | Emoji aliases and read aloud | Not in version 1 |
 | D10 | SSH | In version 1, with libssh2 and OpenSSL. A key manager for SSH keys |
 | D11 | GitHub access | A personal access token only. No OAuth flow |
@@ -167,8 +167,8 @@ Never add a library version that is less than 7 days old.
 ### Text
 
 - A `QChar` is one UTF-16 unit. A character above U+FFFF, such as an emoji, takes two of them.
-  Walk text by code point with `QStringIterator`, or by grapheme with `QTextBoundaryFinder`. A
-  walk by `QChar` is right only when it looks for characters up to U+FFFF.
+  Walk text by code point with `QStringIterator`, or by grapheme with `QTextBoundaryFinder`. If a
+  walk looks only for characters up to U+FFFF, it can go by `QChar`.
 - Compare names, titles and tags with `comparisonKey()` of `src/core/textkey.h`: Unicode form C,
   with letter case folded. Put form C into the search index too. Never change the form of the
   text of a file.
@@ -246,10 +246,9 @@ The specification leaves these points open. Use the default until the analyst an
 | Q-26 | Reset of a Git repository | After the user agrees, the local branch goes back to the state of the remote branch. The app lists the files that change first |
 | Q-28 | Default pause of auto-save | 2 seconds |
 | Q-32 | Default trigger aliases | Only the ones in the table of EDIT-15 |
-| Q-33 | TOC symbol `round` | Same as `circle` |
 | Q-34 | `${key}$` with a list value | The values, joined with a comma and a space |
-| Q-35 | Org markup in view mode | None. An `.org` note shows as plain text. The app reads `:ID:` only |
-| Q-36 | File encoding | UTF-8, or UTF-16 and UTF-32 with a byte order mark. A save keeps the encoding. A file opens read-only when its encoding does not give back its bytes, as for a file that is not valid UTF-8 |
+| Q-35 | Org files | Not in version 1. A `.org` file is not a note |
+| Q-36 | File encoding | UTF-8, or UTF-16 and UTF-32 with a byte order mark. A save keeps the encoding. If its encoding does not give back the bytes of a file, such as a file that is not valid UTF-8, the file opens read-only |
 | Q-39 | Open counts, recent notes, history | They stay on the device |
 | Q-40 | Reverse order of the list | Yes, with a command that reverses the order |
 | TB-04 | The 11 Markdown buttons, which the specification does not list | Bold, italic, strikethrough, highlight, inline code, code block, superscript, subscript, underline, spoiler, comment |

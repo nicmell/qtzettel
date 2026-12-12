@@ -28,7 +28,7 @@ interface. These are steps 3 to 6 of the version 1 plan.
 | REPO-03 | The app must read every supported file in the repository folder and its subfolders. It must write edits back to the same files. |
 | REPO-05 | The user can switch repository from the left drawer, hide repositories and sort the repository list. |
 | REPO-06 | At start, the app must open a repository that the user chose, or the last opened note, as the user sets. |
-| REPO-07 | The app must accept these note extensions: `md`, `org`, `txt`, `text`, `mkd`, `mdwn`, `mdown`, `mdtxt`, `mdtext` and `markdown`. |
+| REPO-07 | The app must accept these note extensions: `md`, `txt`, `text`, `mkd`, `mdwn`, `mdown`, `mdtxt`, `mdtext` and `markdown`. |
 | REPO-13 | Each repository must have four more properties: `uid_regex`, `mount`, `excluded_paths` and `excluded_tags`. The app must store them in its configuration folder, under the path of the repository. |
 | REPO-14 | `uid_regex` is a regular expression. Its match in the file name must become the note ID. |
 | REPO-17 | `excluded_paths` is a list of path patterns. Files and folders that match must not appear in the notes list. |
@@ -174,9 +174,9 @@ A note is UTF-8, or UTF-16 or UTF-32 with a byte order mark (Q-36).
 `QStringConverter::encodingForData()` reads the mark. Read removes the mark from the text and
 reports its encoding. Save writes the mark and the text in that encoding.
 
-A file opens read-only when the encoding of its text does not give back its bytes, as for a file
-that is not valid UTF-8. Save refuses it. The decoders of Qt report no error for a UTF-16 or
-UTF-32 file that ends inside a character, so read compares the bytes.
+If the encoding of its text does not give back the bytes of a file, the file opens read-only. A
+file that is not valid UTF-8 is an example. Save refuses such a file. The decoders of Qt report no
+error for a UTF-16 or UTF-32 file that ends inside a character, so read compares the bytes.
 
 A file with both line endings takes the ending of its first line.
 
