@@ -502,6 +502,7 @@ private Q_SLOTS:
   void failedCloneLeavesNoRepository();
   void syncButtonIsDisabledWithNoRemote();
   void resetShowsItsFilesFirst();
+  void resetButtonOpensOneDialog();
   void pullOnTheListStartsASyncWithItsTriggerOn();
   void saveShots_data();
   void saveShots();
@@ -2435,6 +2436,16 @@ void tst_App::clearIndicatorClearsTheSearchedText() {
 
 namespace {
 
+// The reset dialog of `window` that is open, or null.
+QQuickItem *openResetDialog(const QQuickWindow *window) {
+  const QList<QQuickItem *> dialogs =
+      window->findChildren<QQuickItem *>(u"resetDialog"_s);
+  const auto open = std::ranges::find_if(dialogs, [](const QQuickItem *item) {
+    return item->property("opened").toBool();
+  });
+  return open == dialogs.end() ? nullptr : *open;
+}
+
 // A repository of `data` with the note a.md, synced with a bare remote at
 // `remote` with `sync` as its settings.
 std::expected<Repository, QString> syncedRepository(const AppData &data,
@@ -2566,13 +2577,50 @@ void tst_App::resetShowsItsFilesFirst() {
 
   click(window, resetButton);
 
-  auto *dialog = window->findChild<QQuickItem *>(u"resetDialog"_s);
-  QVERIFY(dialog);
-  QTRY_VERIFY(dialog->property("opened").toBool());
+  QTRY_VERIFY(openResetDialog(window) != nullptr);
+  QQuickItem *dialog = openResetDialog(window);
   QTRY_COMPARE(app.sync().resetFiles(), QStringList{u"a.md"_s});
   QCOMPARE(contentOf(note), "local\n"_ba);
   QVERIFY(QMetaObject::invokeMethod(dialog, "accept"));
   QTRY_COMPARE(contentOf(note), "# A\n"_ba);
+}
+
+void tst_App::resetButtonOpensOneDialog() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository =
+      syncedRepository(data, QDir(data.path()).filePath(u"remote"_s), {});
+  QVERIFY2(repository, errorOf(repository).constData());
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *pages = window->findChild<QQuickItem *>(u"pages"_s);
+  auto *entry = window->findChild<QQuickItem *>(u"syncEntry"_s);
+  QVERIFY(pages);
+  QVERIFY(entry);
+  QTRY_VERIFY(app.sync().isConfigured());
+  click(window, entry);
+  QTRY_COMPARE(pages->property("depth").toInt(), 2);
+  QTRY_VERIFY(!pages->property("busy").toBool());
+  auto *resetButton = window->findChild<QQuickItem *>(u"resetButton"_s);
+  QVERIFY(resetButton);
+  QSignalSpy planned(&app.sync(), &SyncController::resetPlanned);
+
+  click(window, resetButton);
+
+  QVERIFY(planned.wait());
+  const QList<QQuickItem *> dialogs =
+      window->findChildren<QQuickItem *>(u"resetDialog"_s);
+  QCOMPARE(dialogs.size(), 2);
+  QTRY_VERIFY(std::ranges::any_of(dialogs, [](const QQuickItem *dialog) {
+    return dialog->property("opened").toBool();
+  }));
+  QCOMPARE(std::ranges::count_if(dialogs,
+                                 [](const QQuickItem *dialog) {
+                                   return dialog->property("opened").toBool();
+                                 }),
+           1);
 }
 
 void tst_App::pullOnTheListStartsASyncWithItsTriggerOn() {
