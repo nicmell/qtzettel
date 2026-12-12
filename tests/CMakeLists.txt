@@ -14,6 +14,11 @@ target_link_libraries(tst_libraries PRIVATE qtzettel_core git2 md4c Qt6::Test)
 qtzettel_checks(tst_libraries)
 qtzettel_add_test(tst_libraries)
 
+qt_add_executable(tst_gitrepository tst_gitrepository.cpp)
+target_link_libraries(tst_gitrepository PRIVATE qtzettel_core git2 Qt6::Test)
+qtzettel_checks(tst_gitrepository)
+qtzettel_add_test(tst_gitrepository)
+
 if(QTZETTEL_LINT)
     qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/appdata.h)
     qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/indexfixture.h)
