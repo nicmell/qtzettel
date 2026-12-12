@@ -1,15 +1,10 @@
-#include "apppaths.h"
+#include "indexfixture.h"
 #include "linkresolver.h"
 #include "noteindex.h"
 #include "notemetadata.h"
-#include "repository.h"
 #include "testhelpers.h"
 
-#include <QDir>
-#include <QFileInfo>
-#include <QTemporaryDir>
 #include <QTest>
-#include <QUuid>
 
 using namespace Qt::StringLiterals;
 
@@ -23,38 +18,6 @@ LinkResolver resolverOf(const QStringList &paths) {
   }
   return LinkResolver(notes);
 }
-
-// A repository in a data folder, with its index.
-class IndexedRepository {
-public:
-  [[nodiscard]] bool isValid() const { return m_data.isValid(); }
-
-  [[nodiscard]] bool put(const QString &path, QByteArrayView text) const {
-    const QString file =
-        m_data.filePath(AppPaths::repository(m_repository.id) + u'/' + path);
-    return QDir().mkpath(QFileInfo(file).absolutePath()) &&
-           writeFile(file, text);
-  }
-
-  [[nodiscard]] std::expected<NoteIndex, QString> scannedIndex() const {
-    auto opened = NoteIndex::open(AppPaths(m_data.path()), m_repository);
-    if (!opened) {
-      return std::unexpected(opened.error());
-    }
-    NoteIndex index = std::move(*opened);
-    if (const auto scanned = index.scan(); !scanned) {
-      return std::unexpected(scanned.error());
-    }
-    return index;
-  }
-
-private:
-  QTemporaryDir m_data;
-  Repository m_repository{.id = QUuid::createUuid(),
-                          .title = u"Notes"_s,
-                          .hidden = false,
-                          .properties = {}};
-};
 
 } // namespace
 
@@ -149,7 +112,7 @@ void tst_LinkResolver::schemeLinkIsNotANoteLink() {
 }
 
 void tst_LinkResolver::linkToAnExcludedFileIsInvalid() {
-  const IndexedRepository repository;
+  const IndexFixture repository;
   QVERIFY(repository.isValid());
   QVERIFY(repository.put(u"archive/Old.md"_s, "# Old\n"));
   QVERIFY(repository.put(u"Next.md"_s, "# Next\n"));
@@ -209,12 +172,14 @@ void tst_LinkResolver::headingMatchesByTextAndBySlug() {
   const std::optional<NoteHeading> heading =
       findHeading(headings, link.heading);
 
+  QCOMPARE(link.kind, LinkKind::Note);
+  QCOMPARE(link.path, u"Budget.md"_s);
   QVERIFY(heading);
   QCOMPARE(heading->line, 4);
 }
 
 void tst_LinkResolver::backlinksHoldOnlyResolvedLinks() {
-  const IndexedRepository repository;
+  const IndexFixture repository;
   QVERIFY(repository.isValid());
   QVERIFY(repository.put(u"Budget.md"_s, "# Budget\n"));
   QVERIFY(repository.put(u"a.md"_s, "See [[Budget]]\n"));

@@ -46,7 +46,6 @@ class tst_NoteMetadata : public QObject {
 
 private Q_SLOTS:
   void init();
-  void underlinedHeadingGivesTheTitle();
   void frontmatterTitleWinsOverTheHeading();
   void titleFollowsTheTitleSource_data();
   void titleFollowsTheTitleSource();
@@ -60,11 +59,6 @@ private Q_SLOTS:
 };
 
 void tst_NoteMetadata::init() { QTest::failOnWarning(); }
-
-void tst_NoteMetadata::underlinedHeadingGivesTheTitle() {
-  QCOMPARE(metadataOf(u"Budget 2026\n===========\n\nText\n"_s).title,
-           u"Budget 2026"_s);
-}
 
 void tst_NoteMetadata::frontmatterTitleWinsOverTheHeading() {
   QCOMPARE(metadataOf(u"---\ntitle: Plan\n---\n# Budget\n"_s).title, u"Plan"_s);

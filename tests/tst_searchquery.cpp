@@ -1,60 +1,26 @@
-#include "apppaths.h"
+#include "indexfixture.h"
 #include "noteindex.h"
 #include "notestore.h"
-#include "repository.h"
 #include "searchquery.h"
 #include "testhelpers.h"
 
-#include <QDir>
-#include <QFileInfo>
-#include <QTemporaryDir>
 #include <QTest>
-#include <QUuid>
 
-#include <utility>
 #include <variant>
 
 using namespace Qt::StringLiterals;
 
 namespace {
 
-// A repository in a data folder, with its index.
-class SearchedRepository {
-public:
-  [[nodiscard]] bool isValid() const { return m_data.isValid(); }
-
-  [[nodiscard]] bool put(const QString &path, QByteArrayView text) const {
-    const QString file =
-        m_data.filePath(AppPaths::repository(m_repository.id) + u'/' + path);
-    return QDir().mkpath(QFileInfo(file).absolutePath()) &&
-           writeFile(file, text);
+// Three notes: a.md with alpha, ab.md with alpha and beta, b.md with beta.
+std::expected<NoteIndex, QString> alphaAndBeta(const IndexFixture &fixture) {
+  if (!fixture.isValid() || !fixture.put(u"a.md"_s, "The alpha test\n") ||
+      !fixture.put(u"ab.md"_s, "An alpha and a beta\n") ||
+      !fixture.put(u"b.md"_s, "The beta test\n")) {
+    return std::unexpected(u"Could not write the notes"_s);
   }
-
-  [[nodiscard]] std::expected<NoteIndex, QString> scannedIndex() const {
-    auto opened = NoteIndex::open(AppPaths(m_data.path()), m_repository);
-    if (!opened) {
-      return std::unexpected(opened.error());
-    }
-    NoteIndex index = std::move(*opened);
-    if (const auto scanned = index.scan(); !scanned) {
-      return std::unexpected(scanned.error());
-    }
-    return index;
-  }
-
-  [[nodiscard]] NoteStore store() const {
-    return {QUrl::fromLocalFile(
-                m_data.filePath(AppPaths::repository(m_repository.id))),
-            m_repository.properties, [] { return thursdayMorning(); }};
-  }
-
-private:
-  QTemporaryDir m_data;
-  Repository m_repository{.id = QUuid::createUuid(),
-                          .title = u"Notes"_s,
-                          .hidden = false,
-                          .properties = {}};
-};
+  return fixture.scannedIndex();
+}
 
 // The paths of the notes that `text` finds in `folder`, by file name.
 std::expected<QStringList, QString>
@@ -97,36 +63,14 @@ private Q_SLOTS:
   void quoteInATermDoesNotBreakTheQuery();
   void indexFindsTheTextRightAfterASave();
   void snippetMarksTheMatchedWord();
-
-private:
-  // Three notes: a.md with alpha, ab.md with alpha and beta, b.md with beta.
-  std::optional<NoteIndex> alphaAndBeta();
-
-  std::optional<SearchedRepository> m_repository;
 };
 
-void tst_SearchQuery::init() {
-  QTest::failOnWarning();
-  m_repository.emplace();
-}
-
-std::optional<NoteIndex> tst_SearchQuery::alphaAndBeta() {
-  if (!m_repository->isValid() ||
-      !m_repository->put(u"a.md"_s, "The alpha test\n") ||
-      !m_repository->put(u"ab.md"_s, "An alpha and a beta\n") ||
-      !m_repository->put(u"b.md"_s, "The beta test\n")) {
-    return std::nullopt;
-  }
-  auto index = m_repository->scannedIndex();
-  if (!index) {
-    return std::nullopt;
-  }
-  return std::move(*index);
-}
+void tst_SearchQuery::init() { QTest::failOnWarning(); }
 
 void tst_SearchQuery::twoWordsMustBothMatch() {
-  const std::optional<NoteIndex> index = alphaAndBeta();
-  QVERIFY(index);
+  const IndexFixture fixture;
+  const auto index = alphaAndBeta(fixture);
+  QVERIFY2(index, errorOf(index).constData());
 
   const auto paths = found(*index, u"alpha beta");
 
@@ -135,8 +79,9 @@ void tst_SearchQuery::twoWordsMustBothMatch() {
 }
 
 void tst_SearchQuery::orFindsEitherWord() {
-  const std::optional<NoteIndex> index = alphaAndBeta();
-  QVERIFY(index);
+  const IndexFixture fixture;
+  const auto index = alphaAndBeta(fixture);
+  QVERIFY2(index, errorOf(index).constData());
 
   const auto paths = found(*index, u"alpha OR beta");
 
@@ -145,8 +90,9 @@ void tst_SearchQuery::orFindsEitherWord() {
 }
 
 void tst_SearchQuery::excludedTermIsLeftOut() {
-  const std::optional<NoteIndex> index = alphaAndBeta();
-  QVERIFY(index);
+  const IndexFixture fixture;
+  const auto index = alphaAndBeta(fixture);
+  QVERIFY2(index, errorOf(index).constData());
 
   const auto paths = found(*index, u"alpha -beta");
 
@@ -161,8 +107,9 @@ void tst_SearchQuery::excludedTermAloneIsAnError() {
 }
 
 void tst_SearchQuery::prefixFindsTheWordStart() {
-  const std::optional<NoteIndex> index = alphaAndBeta();
-  QVERIFY(index);
+  const IndexFixture fixture;
+  const auto index = alphaAndBeta(fixture);
+  QVERIFY2(index, errorOf(index).constData());
 
   const auto paths = found(*index, u"alph*");
 
@@ -171,10 +118,11 @@ void tst_SearchQuery::prefixFindsTheWordStart() {
 }
 
 void tst_SearchQuery::tagQueryIsNotSplit() {
-  QVERIFY(m_repository->isValid());
-  QVERIFY(m_repository->put(u"tag.md"_s, "Trip #travel/italy\n"));
-  QVERIFY(m_repository->put(u"words.md"_s, "Travel Italy at last\n"));
-  const auto index = m_repository->scannedIndex();
+  const IndexFixture fixture;
+  QVERIFY(fixture.isValid());
+  QVERIFY(fixture.put(u"tag.md"_s, "Trip #travel/italy\n"));
+  QVERIFY(fixture.put(u"words.md"_s, "Travel Italy at last\n"));
+  const auto index = fixture.scannedIndex();
   QVERIFY2(index, errorOf(index).constData());
 
   const auto paths = found(*index, u"#travel/italy");
@@ -184,11 +132,12 @@ void tst_SearchQuery::tagQueryIsNotSplit() {
 }
 
 void tst_SearchQuery::tagQueryFindsTheTagsBelow() {
-  QVERIFY(m_repository->isValid());
-  QVERIFY(m_repository->put(u"italy.md"_s, "#travel/italy\n"));
-  QVERIFY(m_repository->put(u"travel.md"_s, "#Travel\n"));
-  QVERIFY(m_repository->put(u"travels.md"_s, "#travels\n"));
-  const auto index = m_repository->scannedIndex();
+  const IndexFixture fixture;
+  QVERIFY(fixture.isValid());
+  QVERIFY(fixture.put(u"italy.md"_s, "#travel/italy\n"));
+  QVERIFY(fixture.put(u"travel.md"_s, "#Travel\n"));
+  QVERIFY(fixture.put(u"travels.md"_s, "#travels\n"));
+  const auto index = fixture.scannedIndex();
   QVERIFY2(index, errorOf(index).constData());
 
   const auto paths = found(*index, u"#travel");
@@ -198,9 +147,10 @@ void tst_SearchQuery::tagQueryFindsTheTagsBelow() {
 }
 
 void tst_SearchQuery::stemFindsCloseVariants() {
-  QVERIFY(m_repository->isValid());
-  QVERIFY(m_repository->put(u"a.md"_s, "One note\n"));
-  const auto index = m_repository->scannedIndex();
+  const IndexFixture fixture;
+  QVERIFY(fixture.isValid());
+  QVERIFY(fixture.put(u"a.md"_s, "One note\n"));
+  const auto index = fixture.scannedIndex();
   QVERIFY2(index, errorOf(index).constData());
 
   const auto paths = found(*index, u"notes");
@@ -210,9 +160,10 @@ void tst_SearchQuery::stemFindsCloseVariants() {
 }
 
 void tst_SearchQuery::queryWithoutAccentsFindsTheAccentedWord() {
-  QVERIFY(m_repository->isValid());
-  QVERIFY(m_repository->put(u"a.md"_s, u"Un café\n"_s.toUtf8()));
-  const auto index = m_repository->scannedIndex();
+  const IndexFixture fixture;
+  QVERIFY(fixture.isValid());
+  QVERIFY(fixture.put(u"a.md"_s, u"Un café\n"_s.toUtf8()));
+  const auto index = fixture.scannedIndex();
   QVERIFY2(index, errorOf(index).constData());
 
   const auto paths = found(*index, u"cafe");
@@ -222,12 +173,13 @@ void tst_SearchQuery::queryWithoutAccentsFindsTheAccentedWord() {
 }
 
 void tst_SearchQuery::folderLimitLeavesOutOtherFolders() {
-  QVERIFY(m_repository->isValid());
+  const IndexFixture fixture;
+  QVERIFY(fixture.isValid());
   for (const QString &path :
        {u"Plans/a.md"_s, u"Plans/2026/b.md"_s, u"Plansx/c.md"_s, u"d.md"_s}) {
-    QVERIFY(m_repository->put(path, "alpha\n"));
+    QVERIFY(fixture.put(path, "alpha\n"));
   }
-  const auto index = m_repository->scannedIndex();
+  const auto index = fixture.scannedIndex();
   QVERIFY2(index, errorOf(index).constData());
 
   const auto paths = found(*index, u"alpha", u"Plans"_s);
@@ -237,9 +189,10 @@ void tst_SearchQuery::folderLimitLeavesOutOtherFolders() {
 }
 
 void tst_SearchQuery::quoteInATermDoesNotBreakTheQuery() {
-  QVERIFY(m_repository->isValid());
-  QVERIFY(m_repository->put(u"a.md"_s, "They say \"hello\" twice\n"));
-  const auto index = m_repository->scannedIndex();
+  const IndexFixture fixture;
+  QVERIFY(fixture.isValid());
+  QVERIFY(fixture.put(u"a.md"_s, "They say \"hello\" twice\n"));
+  const auto index = fixture.scannedIndex();
   QVERIFY2(index, errorOf(index).constData());
 
   const auto paths = found(*index, u"say\"hello");
@@ -249,11 +202,12 @@ void tst_SearchQuery::quoteInATermDoesNotBreakTheQuery() {
 }
 
 void tst_SearchQuery::indexFindsTheTextRightAfterASave() {
-  QVERIFY(m_repository->isValid());
-  QVERIFY(m_repository->put(u"a.md"_s, "First text\n"));
-  auto index = m_repository->scannedIndex();
+  const IndexFixture fixture;
+  QVERIFY(fixture.isValid());
+  QVERIFY(fixture.put(u"a.md"_s, "First text\n"));
+  auto index = fixture.scannedIndex();
   QVERIFY2(index, errorOf(index).constData());
-  NoteStore store = m_repository->store();
+  NoteStore store = fixture.store();
   const auto note = store.read(u"a.md"_s);
   QVERIFY2(note, errorOf(note).constData());
   const auto saved = store.save(u"a.md"_s, u"A zebra\n"_s, note->file);
@@ -269,9 +223,10 @@ void tst_SearchQuery::indexFindsTheTextRightAfterASave() {
 }
 
 void tst_SearchQuery::snippetMarksTheMatchedWord() {
-  QVERIFY(m_repository->isValid());
-  QVERIFY(m_repository->put(u"a.md"_s, "The alpha test\n"));
-  const auto index = m_repository->scannedIndex();
+  const IndexFixture fixture;
+  QVERIFY(fixture.isValid());
+  QVERIFY(fixture.put(u"a.md"_s, "The alpha test\n"));
+  const auto index = fixture.scannedIndex();
   QVERIFY2(index, errorOf(index).constData());
   const auto query = SearchQuery::parse(u"alpha");
   QVERIFY2(query, errorOf(query).constData());

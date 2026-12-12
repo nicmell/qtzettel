@@ -1,83 +1,17 @@
-#include "apppaths.h"
-#include "clock.h"
+#include "indexfixture.h"
 #include "localstate.h"
 #include "noteindex.h"
-#include "repository.h"
 #include "testhelpers.h"
 
 #include <QDate>
 #include <QDateTime>
-#include <QDir>
 #include <QFile>
-#include <QFileInfo>
-#include <QTemporaryDir>
 #include <QTest>
 #include <QTime>
-#include <QUuid>
-
-#include <array>
 
 using namespace Qt::StringLiterals;
 
 namespace {
-
-// A data folder with one repository.
-class DataFolder {
-public:
-  [[nodiscard]] bool isValid() const { return m_data.isValid(); }
-
-  // Writes a note. A valid `modified` becomes the time of the file.
-  [[nodiscard]] bool put(const QString &path, QByteArrayView text,
-                         const QDateTime &modified = {}) const {
-    const QString file = notePath(path);
-    if (!QDir().mkpath(QFileInfo(file).absolutePath()) ||
-        !writeFile(file, text)) {
-      return false;
-    }
-    QFile written(file);
-    return !modified.isValid() ||
-           (written.open(QIODevice::ReadWrite) &&
-            written.setFileTime(modified, QFileDevice::FileModificationTime));
-  }
-
-  [[nodiscard]] bool remove(const QString &path) const {
-    return QFile::remove(notePath(path));
-  }
-
-  [[nodiscard]] QString notePath(const QString &path) const {
-    return m_data.filePath(AppPaths::repository(m_repository.id) + u'/' + path);
-  }
-
-  [[nodiscard]] QString indexPath() const {
-    return m_data.filePath(AppPaths::index(m_repository.id));
-  }
-
-  [[nodiscard]] std::expected<NoteIndex, QString> openIndex() const {
-    return NoteIndex::open(AppPaths(m_data.path()), m_repository);
-  }
-
-  [[nodiscard]] std::expected<LocalState, QString>
-  openState(Clock clock) const {
-    return LocalState::open(AppPaths(m_data.path()), m_repository.id,
-                            std::move(clock));
-  }
-
-private:
-  QTemporaryDir m_data;
-  Repository m_repository{.id = QUuid::createUuid(),
-                          .title = u"Notes"_s,
-                          .hidden = false,
-                          .properties = {}};
-};
-
-QStringList pathsOf(const QList<IndexedNote> &notes) {
-  QStringList paths;
-  paths.reserve(notes.size());
-  for (const IndexedNote &note : notes) {
-    paths.append(note.path);
-  }
-  return paths;
-}
 
 QDateTime dayOf2026(int day) { return {QDate(2026, 1, day), QTime(12, 0)}; }
 
@@ -106,7 +40,7 @@ private Q_SLOTS:
 void tst_NoteIndex::init() { QTest::failOnWarning(); }
 
 void tst_NoteIndex::deletedDatabaseIsBuiltAgain() {
-  const DataFolder data;
+  const IndexFixture data;
   QVERIFY(data.isValid());
   QVERIFY(data.put(u"Budget.md"_s, "# Budget\n"));
   {
@@ -128,7 +62,7 @@ void tst_NoteIndex::deletedDatabaseIsBuiltAgain() {
 }
 
 void tst_NoteIndex::tagsThatDifferInCaseOrFormAreOneTag() {
-  const DataFolder data;
+  const IndexFixture data;
   QVERIFY(data.isValid());
   QVERIFY(data.put(u"a.md"_s, u"#Travel #café\n"_s.toUtf8()));
   QVERIFY(data.put(u"b.md"_s, u"#travel #café\n"_s.toUtf8()));
@@ -146,7 +80,7 @@ void tst_NoteIndex::tagsThatDifferInCaseOrFormAreOneTag() {
 }
 
 void tst_NoteIndex::tagShowsInItsFirstForm() {
-  const DataFolder data;
+  const IndexFixture data;
   QVERIFY(data.isValid());
   QVERIFY(data.put(u"a.md"_s, "#Travel\n"));
   auto index = data.openIndex();
@@ -164,7 +98,7 @@ void tst_NoteIndex::tagShowsInItsFirstForm() {
 }
 
 void tst_NoteIndex::excludedFileHasNoRows() {
-  const DataFolder data;
+  const IndexFixture data;
   QVERIFY(data.isValid());
   QVERIFY(data.put(u"archive/Old.md"_s, "#secret\n"));
   QVERIFY(data.put(u"Plan.md"_s, "#plan\n"));
@@ -188,7 +122,7 @@ void tst_NoteIndex::excludedFileHasNoRows() {
 }
 
 void tst_NoteIndex::failedConfigurationLoadKeepsTheIndex() {
-  const DataFolder data;
+  const IndexFixture data;
   QVERIFY(data.isValid());
   QVERIFY(data.put(u"Plan.md"_s, "# Plan\n"));
   auto index = data.openIndex();
@@ -205,7 +139,7 @@ void tst_NoteIndex::failedConfigurationLoadKeepsTheIndex() {
 }
 
 void tst_NoteIndex::outsideChangeUpdatesTheTitle() {
-  const DataFolder data;
+  const IndexFixture data;
   QVERIFY(data.isValid());
   QVERIFY(data.put(u"Plan.md"_s, "# Old\n", dayOf2026(1)));
   auto index = data.openIndex();
@@ -224,7 +158,7 @@ void tst_NoteIndex::outsideChangeUpdatesTheTitle() {
 }
 
 void tst_NoteIndex::deletedFileLeavesTheIndex() {
-  const DataFolder data;
+  const IndexFixture data;
   QVERIFY(data.isValid());
   QVERIFY(data.put(u"a.md"_s, "A\n"));
   QVERIFY(data.put(u"b.md"_s, "B\n"));
@@ -243,7 +177,7 @@ void tst_NoteIndex::deletedFileLeavesTheIndex() {
 }
 
 void tst_NoteIndex::openCountsSurviveARebuild() {
-  const DataFolder data;
+  const IndexFixture data;
   QVERIFY(data.isValid());
   QVERIFY(data.put(u"a.md"_s, "A\n"));
   QVERIFY(data.put(u"b.md"_s, "B\n"));
@@ -257,13 +191,15 @@ void tst_NoteIndex::openCountsSurviveARebuild() {
   {
     auto index = data.openIndex();
     QVERIFY2(index, errorOf(index).constData());
-    QVERIFY(index->scan());
+    const auto scanned = index->scan();
+    QVERIFY2(scanned, errorOf(scanned).constData());
   }
   QVERIFY(QFile::remove(data.indexPath()));
 
   auto index = data.openIndex();
   QVERIFY2(index, errorOf(index).constData());
-  QVERIFY(index->scan());
+  const auto scanned = index->scan();
+  QVERIFY2(scanned, errorOf(scanned).constData());
   auto state = data.openState([] { return thursdayMorning(); });
   QVERIFY2(state, errorOf(state).constData());
   const auto counts = state->openCounts();
@@ -277,7 +213,7 @@ void tst_NoteIndex::openCountsSurviveARebuild() {
 }
 
 void tst_NoteIndex::noteOpenedLastComesFirstInTheRecentNotes() {
-  const DataFolder data;
+  const IndexFixture data;
   QVERIFY(data.isValid());
   QDateTime now = thursdayMorning();
   auto state = data.openState([&now] { return now; });
@@ -294,7 +230,7 @@ void tst_NoteIndex::noteOpenedLastComesFirstInTheRecentNotes() {
 }
 
 void tst_NoteIndex::pinnedNotesComeFirstInEachSort() {
-  const DataFolder data;
+  const IndexFixture data;
   QVERIFY(data.isValid());
   // By each key, the pinned note stands between the two other notes.
   QVERIFY(
@@ -329,7 +265,7 @@ void tst_NoteIndex::pinnedNotesComeFirstInEachSort() {
 }
 
 void tst_NoteIndex::accentedTitleSortsWithItsLetter() {
-  const DataFolder data;
+  const IndexFixture data;
   QVERIFY(data.isValid());
   QVERIFY(data.put(u"1.md"_s, "# Zoe\n"));
   QVERIFY(data.put(u"2.md"_s, u"# Émile\n"_s.toUtf8()));
@@ -362,7 +298,7 @@ void tst_NoteIndex::renameMovesTheOpenCount() {
   QFETCH(QString, from);
   QFETCH(QString, target);
   QFETCH(QString, moved);
-  const DataFolder data;
+  const IndexFixture data;
   QVERIFY(data.isValid());
   auto state = data.openState([] { return thursdayMorning(); });
   QVERIFY2(state, errorOf(state).constData());

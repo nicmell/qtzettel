@@ -20,6 +20,7 @@ qtzettel_checks(tst_libraries)
 qtzettel_add_test(tst_libraries)
 
 if(QTZETTEL_LINT)
+    qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/indexfixture.h)
     qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/testhelpers.h)
 endif()
 

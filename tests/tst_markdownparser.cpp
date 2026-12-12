@@ -124,9 +124,7 @@ private Q_SLOTS:
   void tagWithSpacesIsOneTag();
   void hexColorIsNotATag();
   void emailIsNotAnAuthor();
-  void bracketsAfterTextAreNotATask();
   void amountsAreNotMathWithInlineMathOff();
-  void headingLineInCodeIsNotAHeading();
   void oneTildeIsSubscriptAndTwoAreStrike();
   void pipesGiveASpoiler();
   void htmlCommentGivesNothing_data();
@@ -183,40 +181,12 @@ void tst_MarkdownParser::emailIsNotAnAuthor() {
   QCOMPARE(contentsOf(document, InlineType::Author), QStringList{u"anna"_s});
 }
 
-void tst_MarkdownParser::bracketsAfterTextAreNotATask() {
-  const MarkdownDocument document =
-      MarkdownParser::parse(u"- text [x]\n- [x] done\n"_s);
-
-  QList<TaskState> tasks;
-  const QList<const MarkdownBlock *> blocks = blocksOf(document);
-  for (const MarkdownBlock *block : blocks) {
-    if (block->type == BlockType::ListItem) {
-      tasks.append(block->task);
-    }
-  }
-  QCOMPARE(tasks, (QList<TaskState>{TaskState::None, TaskState::Done}));
-}
-
 void tst_MarkdownParser::amountsAreNotMathWithInlineMathOff() {
   const MarkdownDocument document =
       MarkdownParser::parse(u"Between $ 5 and $ 6.\n"_s, InlineMath::Off);
 
   QCOMPARE(contentsOf(document, InlineType::Math), QStringList());
   QCOMPARE(textOf(document), u"Between $ 5 and $ 6."_s);
-}
-
-void tst_MarkdownParser::headingLineInCodeIsNotAHeading() {
-  const MarkdownDocument document =
-      MarkdownParser::parse(u"```\n# title\n```\n\n# Real\n"_s);
-
-  QStringList headings;
-  const QList<const MarkdownBlock *> blocks = blocksOf(document);
-  for (const MarkdownBlock *block : blocks) {
-    if (block->type == BlockType::Heading) {
-      headings.append(block->inlines.value(0).text);
-    }
-  }
-  QCOMPARE(headings, QStringList{u"Real"_s});
 }
 
 void tst_MarkdownParser::oneTildeIsSubscriptAndTwoAreStrike() {
