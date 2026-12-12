@@ -89,8 +89,7 @@ Page {
 
                 required property string itemId
                 required property string name
-                required property string folder
-                required property string date
+                required property string detail
 
                 width: ListView.view.width
 
@@ -111,7 +110,8 @@ Page {
 
                         Label {
                             variant: Label.BodySmall
-                            text: item.folder === "" ? qsTr("Deleted on %1").arg(item.date) : qsTr("In %1, deleted on %2").arg(item.folder).arg(item.date)
+                            objectName: "binItemDetail"
+                            text: item.detail
                             textFormat: Text.PlainText
                             elide: Text.ElideMiddle
                             color: page.maps.colors.text.colorTextSecondary
@@ -119,23 +119,17 @@ Page {
                         }
                     }
 
-                    ToolButton {
+                    IconButton {
                         objectName: "restoreButton"
-                        display: AbstractButton.IconOnly
                         text: qsTr("Restore")
                         icon.source: "icons/arrow-counter-clockwise.svg"
-                        ToolTip.text: text
-                        ToolTip.visible: hovered
                         onClicked: bin.restore(item.itemId)
                     }
 
-                    ToolButton {
+                    IconButton {
                         objectName: "deleteForeverButton"
-                        display: AbstractButton.IconOnly
                         text: qsTr("Delete forever")
                         icon.source: "icons/trash.svg"
-                        ToolTip.text: text
-                        ToolTip.visible: hovered
                         onClicked: {
                             confirmDelete.itemId = item.itemId;
                             confirmDelete.text = qsTr("Delete %1 forever? This cannot be undone.").arg(item.name);

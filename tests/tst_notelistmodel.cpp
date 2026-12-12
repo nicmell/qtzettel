@@ -6,9 +6,11 @@
 
 #include <QAbstractItemModelTester>
 #include <QDateTime>
+#include <QDir>
 #include <QObject>
 #include <QStringList>
 #include <QTest>
+#include <QUuid>
 
 using namespace Qt::StringLiterals;
 
@@ -28,6 +30,7 @@ private Q_SLOTS:
   void pinnedNoteStaysFirstAfterASortChange();
   void otherExtensionsShowOnlyWithTheItemOn();
   void refreshFindsAFileFromOutside();
+  void listIsEmptyWithoutARepository();
 };
 
 void tst_NoteListModel::folderChangeDuringALoadShowsTheNewFolder() {
@@ -123,6 +126,29 @@ void tst_NoteListModel::refreshFindsAFileFromOutside() {
   workspace.refresh();
 
   QTRY_COMPARE(pathsOf(model), (QStringList{u"second.md"_s, u"first.md"_s}));
+}
+
+void tst_NoteListModel::listIsEmptyWithoutARepository() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto notes = data.addRepository(u"Notes"_s);
+  QVERIFY2(notes, errorOf(notes).constData());
+  const auto archive = data.addRepository(u"Archive"_s);
+  QVERIFY2(archive, errorOf(archive).constData());
+  QVERIFY(data.put(*notes, u"a.md"_s, "# A\n"));
+  Workspace workspace(data.path(), thursdayMorning);
+  AppConfiguration configuration(data.configurationPath());
+  NoteListModel model;
+  const QAbstractItemModelTester tester(&model);
+  model.setConfiguration(&configuration);
+  model.setWorkspace(&workspace);
+  QTRY_COMPARE(pathsOf(model), QStringList{u"a.md"_s});
+  QVERIFY(QDir(data.filePath(*archive, QString())).removeRecursively());
+
+  workspace.setRepositoryId(archive->id.toString(QUuid::WithoutBraces));
+
+  QTRY_VERIFY(workspace.repositoryId().isEmpty());
+  QCOMPARE(model.rowCount(), 0);
 }
 
 QTEST_GUILESS_MAIN(tst_NoteListModel)

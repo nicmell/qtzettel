@@ -25,9 +25,8 @@ public:
     IdRole = Qt::UserRole + 1,
     PathRole,
     NameRole,
-    // Empty for an item at the root.
-    FolderRole,
-    DateRole,
+    // Its folder and the date of its delete, as one line.
+    DetailRole,
   };
 
   explicit BinModel(QObject *parent = nullptr);

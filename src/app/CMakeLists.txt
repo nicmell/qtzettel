@@ -12,10 +12,10 @@ qt_add_qml_module(qtzettel_ui
     URI QtZettel
     QML_FILES
         AdaptiveDialog.qml Breadcrumb.qml CodeBlock.qml ConfigurationPage.qml ConfirmDialog.qml
-        DestinationPicker.qml FolderRow.qml ImageBlock.qml Main.qml MarkdownView.qml
-        NewNoteDialog.qml NoteInfoDialog.qml NotePane.qml NoteRow.qml NotesListPane.qml
-        RecycleBinPage.qml RenameDialog.qml RepositoriesPage.qml RepositoryForm.qml RightPanel.qml
-        ShellState.qml Sidebar.qml TableBlock.qml TextBlock.qml
+        DestinationPicker.qml FolderRow.qml IconButton.qml ImageBlock.qml Main.qml
+        MarkdownView.qml NewNoteDialog.qml NoteInfoDialog.qml NotePane.qml NoteRow.qml
+        NotesListPane.qml RecycleBinPage.qml RenameDialog.qml RepositoriesPage.qml
+        RepositoryForm.qml RightPanel.qml ShellState.qml Sidebar.qml TableBlock.qml TextBlock.qml
     SOURCES
         appconfiguration.cpp appconfiguration.h
         attributemodel.cpp attributemodel.h

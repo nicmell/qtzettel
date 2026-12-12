@@ -45,8 +45,10 @@ public:
   [[nodiscard]] QStringList paths() const;
   void setPaths(const QStringList &paths);
 
-  Q_INVOKABLE void copyTo(int row);
-  Q_INVOKABLE void moveTo(int row);
+  Q_INVOKABLE [[nodiscard]] QString folderAt(int row) const;
+  // Refuses a folder inside the paths that go.
+  Q_INVOKABLE void copyTo(const QString &folder);
+  Q_INVOKABLE void moveTo(const QString &folder);
 
   [[nodiscard]] int rowCount(const QModelIndex &parent = {}) const override;
   [[nodiscard]] QVariant data(const QModelIndex &index,
@@ -62,7 +64,8 @@ Q_SIGNALS:
 private:
   [[nodiscard]] QUuid target() const;
   void load();
-  void send(int row, Transfer::Mode mode);
+  void clearRows();
+  void send(const QString &folder, Transfer::Mode mode);
 
   QPointer<Workspace> m_workspace;
   QString m_repositoryId;

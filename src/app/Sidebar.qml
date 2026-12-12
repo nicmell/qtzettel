@@ -17,6 +17,8 @@ Item {
     signal repositoriesRequested
     signal settingsRequested
     signal binRequested
+    // The sidebar opened a note or another repository.
+    signal navigated
     signal failed(message: string)
 
     objectName: "sidebar"
@@ -87,6 +89,7 @@ Item {
                         highlighted: choice.current
                         onClicked: {
                             switcherModel.open(choice.index);
+                            sidebar.navigated();
                             switcherPopup.close();
                         }
 
@@ -131,7 +134,10 @@ Item {
                         id: recentRow
 
                         objectName: "recentRow"
-                        onClicked: recent.open(recentRow.index)
+                        onClicked: {
+                            recent.open(recentRow.index);
+                            sidebar.navigated();
+                        }
                     }
                 }
 
@@ -154,7 +160,10 @@ Item {
                         id: bookmarkRow
 
                         objectName: "bookmarkRow"
-                        onClicked: bookmarks.open(bookmarkRow.index)
+                        onClicked: {
+                            bookmarks.open(bookmarkRow.index);
+                            sidebar.navigated();
+                        }
                     }
                 }
 
@@ -179,6 +188,7 @@ Item {
                         width: sections.width
 
                         SectionLabel {
+                            objectName: "attributeGroup"
                             visible: attribute.firstInGroup
                             text: attribute.group
                         }
@@ -274,6 +284,7 @@ Item {
         variant: Label.BodySmall
         font.weight: sidebar.maps.typography.fontWeightStrong
         font.capitalization: Font.AllUppercase
+        textFormat: Text.PlainText
         color: sidebar.maps.colors.text.colorTextTertiary
         elide: Text.ElideRight
     }

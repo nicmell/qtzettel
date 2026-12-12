@@ -59,10 +59,13 @@ QVariant BinModel::data(const QModelIndex &index, int role) const {
   case Qt::DisplayRole:
   case NameRole:
     return nameOf(item.path);
-  case FolderRole:
-    return parentOf(item.path);
-  case DateRole:
-    return QLocale().toString(item.deleted.toLocalTime(), u"d MMM yyyy");
+  case DetailRole: {
+    const QString date =
+        QLocale().toString(item.deleted.toLocalTime(), u"d MMM yyyy");
+    const QString folder = parentOf(item.path);
+    return folder.isEmpty() ? tr("Deleted on %1").arg(date)
+                            : tr("In %1, deleted on %2").arg(folder, date);
+  }
   default:
     return {};
   }
@@ -72,15 +75,17 @@ QHash<int, QByteArray> BinModel::roleNames() const {
   return {{IdRole, "itemId"},
           {PathRole, "path"},
           {NameRole, "name"},
-          {FolderRole, "folder"},
-          {DateRole, "date"}};
+          {DetailRole, "detail"}};
 }
 
 void BinModel::load() {
+  const int load = ++m_load;
   if (!m_workspace || m_workspace->repositoryId().isEmpty()) {
+    beginResetModel();
+    m_items.clear();
+    endResetModel();
     return;
   }
-  const int load = ++m_load;
   m_workspace->binItems().then(
       this, [this, load](const std::expected<QList<BinItem>, QString> &items) {
         if (load != m_load) {

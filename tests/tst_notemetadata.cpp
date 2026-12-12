@@ -53,6 +53,7 @@ private Q_SLOTS:
   void sixDigitsAreYearAndMonth();
   void previewOf51WordsEndsWithAnEllipsis();
   void previewOf50WordsHasNoEllipsis();
+  void previewLeavesOutTheHeadingOfTheTitle();
   void slugHasOneHyphenForEachSymbol();
   void commaStringGivesSeveralTags();
   void excludedTagIsDropped_data();
@@ -109,6 +110,11 @@ void tst_NoteMetadata::previewOf50WordsHasNoEllipsis() {
   const QStringList words = someWords(50);
 
   QCOMPARE(metadataOf(words.join(u' ') + u"\n"_s).preview, words.join(u' '));
+}
+
+void tst_NoteMetadata::previewLeavesOutTheHeadingOfTheTitle() {
+  QCOMPARE(metadataOf(u"# Budget\n\nRent and food.\n"_s).preview,
+           u"Rent and food."_s);
 }
 
 void tst_NoteMetadata::slugHasOneHyphenForEachSymbol() {

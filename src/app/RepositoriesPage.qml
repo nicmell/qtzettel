@@ -103,28 +103,28 @@ Page {
                     text: qsTr("Hidden")
                 }
 
-                RowButton {
+                IconButton {
                     enabled: row.index > 0
                     text: qsTr("Move up")
                     icon.source: "icons/arrow-up.svg"
                     onClicked: repositories.moveUp(row.index)
                 }
 
-                RowButton {
+                IconButton {
                     enabled: row.index < list.count - 1
                     text: qsTr("Move down")
                     icon.source: "icons/arrow-down.svg"
                     onClicked: repositories.moveDown(row.index)
                 }
 
-                RowButton {
+                IconButton {
                     text: row.hidden ? qsTr("Show in the switcher") : qsTr("Hide from the switcher")
                     icon.source: row.hidden ? "icons/eye-slash.svg" : "icons/eye.svg"
                     onClicked: repositories.setHidden(row.index, !row.hidden)
                 }
 
                 // D2
-                RowButton {
+                IconButton {
                     visible: Qt.platform.os !== "android" // qmllint disable compiler
                     text: qsTr("Show in Finder")
                     icon.source: "icons/folder-open.svg"
@@ -134,11 +134,5 @@ Page {
         }
 
         ScrollBar.vertical: ScrollBar {}
-    }
-
-    component RowButton: ToolButton {
-        display: AbstractButton.IconOnly
-        ToolTip.text: text
-        ToolTip.visible: hovered
     }
 }

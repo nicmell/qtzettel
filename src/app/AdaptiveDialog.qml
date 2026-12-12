@@ -18,18 +18,20 @@ Item {
     property bool showsCancel: true
     default property alias content: body.data
     readonly property bool narrow: frame.Window.width < 600
+    // The container that open() chose, kept until the next open.
+    property bool inSheet
     readonly property bool opened: dialog.opened || sheet.opened
     readonly property MapTokens maps: Theme.maps as MapTokens
 
     signal accepted
-    signal rejected
 
     onAcceptTextChanged: frame.showAcceptState()
     onAcceptRoleChanged: frame.showAcceptState()
     onAcceptEnabledChanged: frame.showAcceptState()
 
     function open() {
-        if (frame.narrow)
+        frame.inSheet = frame.narrow;
+        if (frame.inSheet)
             sheet.open();
         else
             dialog.open();
@@ -62,7 +64,7 @@ Item {
     ColumnLayout {
         id: body
 
-        parent: frame.narrow ? sheetBody : dialog.contentItem
+        parent: frame.inSheet ? sheetBody : dialog.contentItem
         width: parent?.width ?? 0
         spacing: frame.maps.spacing.margin.marginSM
     }
@@ -78,7 +80,6 @@ Item {
         standardButtons: frame.showsCancel ? Dialog.Cancel | Dialog.Ok : Dialog.Ok
         onAboutToShow: frame.showAcceptState()
         onAccepted: frame.accepted()
-        onRejected: frame.rejected()
 
         contentItem: Item {
             implicitWidth: body.implicitWidth
@@ -98,6 +99,7 @@ Item {
                 wrapMode: Text.Wrap
                 variant: Label.Heading5
                 text: frame.title
+                textFormat: Text.PlainText
             }
 
             Item {
@@ -116,10 +118,7 @@ Item {
                     text: qsTr("Cancel")
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
-                    onClicked: {
-                        sheet.close();
-                        frame.rejected();
-                    }
+                    onClicked: sheet.close()
                 }
 
                 Button {

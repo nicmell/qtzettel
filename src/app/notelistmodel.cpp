@@ -78,12 +78,21 @@ QStringList NoteListModel::selectedPaths() const {
   return paths;
 }
 
+bool NoteListModel::selectionHasNote() const {
+  return !selectedNotes().isEmpty();
+}
+
 bool NoteListModel::selectionPinned() const {
-  return selectionHas(&Row::pinned);
+  const QList<const Row *> notes = selectedNotes();
+  return !notes.isEmpty() &&
+         std::ranges::all_of(notes, [](const Row *row) { return row->pinned; });
 }
 
 bool NoteListModel::selectionBookmarked() const {
-  return selectionHas(&Row::bookmarked);
+  const QList<const Row *> notes = selectedNotes();
+  return !notes.isEmpty() && std::ranges::all_of(notes, [](const Row *row) {
+    return row->bookmarked;
+  });
 }
 
 void NoteListModel::toggleSelected(int row) {
@@ -129,6 +138,12 @@ void NoteListModel::open(int row) {
 
 QString NoteListModel::pathAt(int row) const {
   return row >= 0 && row < m_rows.size() ? m_rows.at(row).path : QString();
+}
+
+int NoteListModel::rowOf(const QString &path) const {
+  const auto found = std::ranges::find(m_rows, path, &Row::path);
+  return found == m_rows.cend() ? -1
+                                : static_cast<int>(found - m_rows.cbegin());
 }
 
 QString NoteListModel::editableNameAt(int row) const {
@@ -185,14 +200,16 @@ void NoteListModel::moveToBin(const QStringList &paths) {
 }
 
 void NoteListModel::setPinned(const QStringList &paths, bool pinned) {
-  if (m_workspace && !paths.isEmpty()) {
-    m_workspace->changeFrontmatter(paths, flagChange(u"pin"_s, pinned));
+  const QStringList notes = notePathsIn(paths);
+  if (m_workspace && !notes.isEmpty()) {
+    m_workspace->changeFrontmatter(notes, flagChange(u"pin"_s, pinned));
   }
 }
 
 void NoteListModel::setBookmarked(const QStringList &paths, bool bookmarked) {
-  if (m_workspace && !paths.isEmpty()) {
-    m_workspace->changeFrontmatter(paths,
+  const QStringList notes = notePathsIn(paths);
+  if (m_workspace && !notes.isEmpty()) {
+    m_workspace->changeFrontmatter(notes,
                                    flagChange(u"bookmark"_s, bookmarked));
   }
 }
@@ -244,11 +261,12 @@ QHash<int, QByteArray> NoteListModel::roleNames() const {
 }
 
 void NoteListModel::load() {
+  const int load = ++m_load;
   if (!m_workspace || !m_configuration ||
       m_workspace->repositoryId().isEmpty()) {
+    show({});
     return;
   }
-  const int load = ++m_load;
   m_workspace->listFolder(m_workspace->folder(), m_configuration->noteOrder())
       .then(this,
             [this, load](const std::expected<FolderContent, QString> &content) {
@@ -302,7 +320,7 @@ void NoteListModel::show(const FolderContent &content) {
                      .bookmarked = false});
     }
   }
-  const qsizetype selected = m_selected.size();
+  const bool selecting = !m_selected.isEmpty();
   QSet<QString> paths;
   for (const Row &row : std::as_const(m_rows)) {
     if (row.kind != Kind::File) {
@@ -312,14 +330,27 @@ void NoteListModel::show(const FolderContent &content) {
   }
   m_selected.intersect(paths);
   endResetModel();
-  if (m_selected.size() != selected) {
+  if (selecting) {
     Q_EMIT selectionChanged();
   }
 }
 
-bool NoteListModel::selectionHas(bool Row::*flag) const {
-  return !m_selected.isEmpty() &&
-         std::ranges::all_of(m_rows, [this, flag](const Row &row) {
-           return !m_selected.contains(row.path) || row.*flag;
-         });
+QList<const NoteListModel::Row *> NoteListModel::selectedNotes() const {
+  QList<const Row *> notes;
+  for (const Row &row : m_rows) {
+    if (row.kind == Kind::Note && m_selected.contains(row.path)) {
+      notes.append(&row);
+    }
+  }
+  return notes;
+}
+
+QStringList NoteListModel::notePathsIn(const QStringList &paths) const {
+  QStringList notes;
+  for (const Row &row : m_rows) {
+    if (row.kind == Kind::Note && paths.contains(row.path)) {
+      notes.append(row.path);
+    }
+  }
+  return notes;
 }

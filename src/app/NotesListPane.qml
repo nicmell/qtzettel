@@ -21,8 +21,11 @@ Page {
     signal menuRequested
     signal failed(message: string)
 
-    // A click opens a row, and toggles it during a selection.
+    // A click opens a row, and toggles it during a selection. The keys of the
+    // list then act on that row.
     function activate(row: int) {
+        list.currentIndex = row;
+        list.forceActiveFocus();
         if (pane.selecting)
             notes.toggleSelected(row);
         else
@@ -30,16 +33,17 @@ Page {
     }
 
     function openRowMenu(row: int, kind: int, pinned: bool, bookmarked: bool) {
-        rowMenu.row = row;
+        rowMenu.path = notes.pathAt(row);
+        rowMenu.editableName = notes.editableNameAt(row);
         rowMenu.isNote = kind === NoteListModel.Kind.Note;
         rowMenu.pinned = pinned;
         rowMenu.bookmarked = bookmarked;
         rowMenu.popup();
     }
 
-    function askRename(row: int) {
-        renameDialog.path = notes.pathAt(row);
-        renameDialog.name = notes.editableNameAt(row);
+    function askRename(path: string, name: string) {
+        renameDialog.path = path;
+        renameDialog.name = name;
         renameDialog.open();
     }
 
@@ -72,7 +76,7 @@ Page {
             visible: !pane.selecting
             spacing: pane.maps.spacing.margin.marginXXS
 
-            BarButton {
+            IconButton {
                 id: menuButton
 
                 objectName: "menuButton"
@@ -87,7 +91,7 @@ Page {
                 Layout.fillWidth: true
             }
 
-            BarButton {
+            IconButton {
                 objectName: "searchButton"
                 // Phase 6 builds the search.
                 enabled: false
@@ -95,7 +99,7 @@ Page {
                 icon.source: "icons/magnifying-glass.svg"
             }
 
-            BarButton {
+            IconButton {
                 objectName: "sortButton"
                 text: qsTr("Sort")
                 icon.source: pane.configuration.sortDescending ? "icons/sort-descending.svg" : "icons/sort-ascending.svg"
@@ -148,7 +152,7 @@ Page {
                 }
             }
 
-            BarButton {
+            IconButton {
                 objectName: "layoutButton"
                 text: qsTr("Layout")
                 icon.source: "icons/rows.svg"
@@ -165,6 +169,7 @@ Page {
                     }
 
                     LayoutItem {
+                        objectName: "compactLayoutItem"
                         text: qsTr("Compact")
                         layout: AppConfiguration.ListLayout.Compact
                     }
@@ -172,6 +177,7 @@ Page {
                     MenuSeparator {}
 
                     RowTextItem {
+                        objectName: "titleRowTextItem"
                         text: qsTr("Title")
                         rowText: AppConfiguration.RowText.Title
                     }
@@ -188,7 +194,7 @@ Page {
                 }
             }
 
-            BarButton {
+            IconButton {
                 objectName: "refreshButton"
                 text: qsTr("Refresh")
                 icon.source: "icons/arrow-clockwise.svg"
@@ -203,7 +209,7 @@ Page {
             visible: pane.selecting
             spacing: pane.maps.spacing.margin.marginXXS
 
-            BarButton {
+            IconButton {
                 text: qsTr("End the selection")
                 icon.source: "icons/x.svg"
                 onClicked: notes.clearSelection()
@@ -215,8 +221,9 @@ Page {
                 Layout.fillWidth: true
             }
 
-            BarButton {
+            IconButton {
                 objectName: "pinSelection"
+                enabled: notes.selectionHasNote
                 checkable: true
                 checked: notes.selectionPinned
                 text: notes.selectionPinned ? qsTr("Unpin") : qsTr("Pin")
@@ -224,8 +231,9 @@ Page {
                 onClicked: notes.setPinned(notes.selectedPaths, !notes.selectionPinned)
             }
 
-            BarButton {
+            IconButton {
                 objectName: "bookmarkSelection"
+                enabled: notes.selectionHasNote
                 checkable: true
                 checked: notes.selectionBookmarked
                 text: notes.selectionBookmarked ? qsTr("Remove the bookmark") : qsTr("Bookmark")
@@ -233,21 +241,21 @@ Page {
                 onClicked: notes.setBookmarked(notes.selectedPaths, !notes.selectionBookmarked)
             }
 
-            BarButton {
+            IconButton {
                 objectName: "copySelection"
                 text: qsTr("Copy to")
                 icon.source: "icons/copy.svg"
                 onClicked: pane.pick(notes.selectedPaths, false)
             }
 
-            BarButton {
+            IconButton {
                 objectName: "moveSelection"
                 text: qsTr("Move to")
                 icon.source: "icons/arrow-bend-up-right.svg"
                 onClicked: pane.pick(notes.selectedPaths, true)
             }
 
-            BarButton {
+            IconButton {
                 objectName: "deleteSelection"
                 text: qsTr("Delete")
                 icon.source: "icons/trash.svg"
@@ -257,11 +265,15 @@ Page {
     }
 
     Shortcut {
+        objectName: "refreshShortcut"
+        enabled: pane.visible
         sequences: [StandardKey.Refresh]
         onActivated: notes.refresh()
     }
 
     Shortcut {
+        objectName: "newNoteShortcut"
+        enabled: pane.visible
         sequences: [StandardKey.New]
         onActivated: newNoteDialog.open()
     }
@@ -286,15 +298,15 @@ Page {
             if (list.verticalOvershoot < -pane.pullDistance)
                 notes.refresh();
         }
-        Keys.onReturnPressed: notes.open(list.currentIndex)
-        Keys.onEnterPressed: notes.open(list.currentIndex)
+        Keys.onReturnPressed: pane.activate(list.currentIndex)
+        Keys.onEnterPressed: pane.activate(list.currentIndex)
         Keys.onDeletePressed: pane.deleteTargets()
         Keys.onPressed: event => {
             if (event.key === Qt.Key_Backspace) {
                 pane.deleteTargets();
                 event.accepted = true;
             } else if (event.key === Qt.Key_F2 && list.currentIndex >= 0) {
-                pane.askRename(list.currentIndex);
+                pane.askRename(notes.pathAt(list.currentIndex), notes.editableNameAt(list.currentIndex));
                 event.accepted = true;
             }
         }
@@ -428,7 +440,8 @@ Page {
     Menu {
         id: rowMenu
 
-        property int row: -1
+        property string path
+        property string editableName
         property bool isNote
         property bool pinned
         property bool bookmarked
@@ -437,48 +450,49 @@ Page {
 
         MenuItem {
             text: qsTr("Open")
-            onTriggered: notes.open(rowMenu.row)
+            onTriggered: notes.open(notes.rowOf(rowMenu.path))
         }
 
         MenuItem {
             text: qsTr("Select")
-            onTriggered: notes.toggleSelected(rowMenu.row)
+            onTriggered: notes.toggleSelected(notes.rowOf(rowMenu.path))
         }
 
         MenuSeparator {}
 
         MenuItem {
             text: qsTr("Rename")
-            onTriggered: pane.askRename(rowMenu.row)
+            onTriggered: pane.askRename(rowMenu.path, rowMenu.editableName)
         }
 
         MenuItem {
             enabled: rowMenu.isNote
             text: rowMenu.pinned ? qsTr("Unpin") : qsTr("Pin")
-            onTriggered: notes.setPinned([notes.pathAt(rowMenu.row)], !rowMenu.pinned)
+            onTriggered: notes.setPinned([rowMenu.path], !rowMenu.pinned)
         }
 
         MenuItem {
             enabled: rowMenu.isNote
             text: rowMenu.bookmarked ? qsTr("Remove the bookmark") : qsTr("Bookmark")
-            onTriggered: notes.setBookmarked([notes.pathAt(rowMenu.row)], !rowMenu.bookmarked)
+            onTriggered: notes.setBookmarked([rowMenu.path], !rowMenu.bookmarked)
         }
 
         MenuItem {
             text: qsTr("Copy to")
-            onTriggered: pane.pick([notes.pathAt(rowMenu.row)], false)
+            onTriggered: pane.pick([rowMenu.path], false)
         }
 
         MenuItem {
             text: qsTr("Move to")
-            onTriggered: pane.pick([notes.pathAt(rowMenu.row)], true)
+            onTriggered: pane.pick([rowMenu.path], true)
         }
 
         MenuSeparator {}
 
         MenuItem {
+            objectName: "deleteRowItem"
             text: qsTr("Delete")
-            onTriggered: notes.moveToBin([notes.pathAt(rowMenu.row)])
+            onTriggered: notes.moveToBin([rowMenu.path])
         }
     }
 
@@ -510,12 +524,15 @@ Page {
 
         workspace: pane.workspace
         onAccepted: notes.clearSelection()
+        onFailed: message => pane.failed(message)
     }
 
-    component BarButton: ToolButton {
-        display: AbstractButton.IconOnly
-        ToolTip.text: text
-        ToolTip.visible: hovered
+    ButtonGroup {
+        id: layoutGroup
+    }
+
+    ButtonGroup {
+        id: rowTextGroup
     }
 
     component SortItem: MenuItem {
@@ -531,7 +548,7 @@ Page {
         required property int layout
 
         checkable: true
-        autoExclusive: true
+        ButtonGroup.group: layoutGroup
         checked: pane.configuration.listLayout === layout
         onTriggered: pane.configuration.listLayout = layout
     }
@@ -540,7 +557,7 @@ Page {
         required property int rowText
 
         checkable: true
-        autoExclusive: true
+        ButtonGroup.group: rowTextGroup
         checked: pane.configuration.rowText === rowText
         onTriggered: pane.configuration.rowText = rowText
     }

@@ -286,6 +286,24 @@ std::expected<QStringList, QString> moveInside(StorageKit::Dir &root,
   return moved;
 }
 
+bool shareRoot(const StorageKit::Dir &left, const StorageKit::Dir &right) {
+  return left.rootUrl().matches(right.rootUrl(), QUrl::StripTrailingSlash);
+}
+
+// A copy of a folder into itself goes down until the paths get too long, and
+// it fills the disk first.
+std::expected<void, QString> checkTarget(const QStringList &paths,
+                                         const QString &folder) {
+  for (const QString &path : paths) {
+    if (isWithin(folder, path)) {
+      return std::unexpected(
+          NoteStore::tr("%1 cannot go into itself or into a folder inside it")
+              .arg(path));
+    }
+  }
+  return {};
+}
+
 } // namespace
 
 NoteStore::NoteStore(const QUrl &root, RepositoryProperties properties,
@@ -424,6 +442,11 @@ std::expected<QString, QString> NoteStore::makeFolder(const NewFolder &folder) {
 std::expected<QStringList, QString>
 NoteStore::copy(const QStringList &paths, NoteStore &target,
                 const QString &folder) const {
+  if (shareRoot(m_root, target.m_root)) {
+    if (const auto checked = checkTarget(paths, folder); !checked) {
+      return std::unexpected(checked.error());
+    }
+  }
   const auto transfers = transfersInto(target.m_root, folder, m_root, paths);
   if (!transfers) {
     return std::unexpected(transfers.error());
@@ -438,8 +461,10 @@ NoteStore::copy(const QStringList &paths, NoteStore &target,
 std::expected<QStringList, QString> NoteStore::move(const QStringList &paths,
                                                     NoteStore &target,
                                                     const QString &folder) {
-  if (m_root.rootUrl().matches(target.m_root.rootUrl(),
-                               QUrl::StripTrailingSlash)) {
+  if (shareRoot(m_root, target.m_root)) {
+    if (const auto checked = checkTarget(paths, folder); !checked) {
+      return std::unexpected(checked.error());
+    }
     return moveInside(m_root, paths, folder);
   }
   const auto transfers = transfersInto(target.m_root, folder, m_root, paths);

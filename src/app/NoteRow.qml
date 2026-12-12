@@ -58,6 +58,7 @@ ItemDelegate {
                 objectName: "rowDate"
                 variant: Label.BodySmall
                 text: row.date
+                textFormat: Text.PlainText
                 color: row.maps.colors.text.colorTextSecondary
             }
         }

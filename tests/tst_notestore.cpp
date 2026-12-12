@@ -10,6 +10,8 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <array>
+#include <sys/time.h>
 #include <variant>
 
 using namespace Qt::StringLiterals;
@@ -20,6 +22,12 @@ NoteStore storeAt(const QTemporaryDir &root,
                   const RepositoryProperties &properties = {}) {
   return {QUrl::fromLocalFile(root.path()), properties,
           [] { return thursdayMorning(); }};
+}
+
+bool setModified(const QString &path, const QDateTime &time) {
+  const timeval seconds{.tv_sec = time.toSecsSinceEpoch(), .tv_usec = 0};
+  const std::array<timeval, 2> times{seconds, seconds};
+  return ::utimes(QFile::encodeName(path).constData(), times.data()) == 0;
 }
 
 QStringList filesIn(const QTemporaryDir &root) {
@@ -62,6 +70,7 @@ private Q_SLOTS:
   void conflictCopyOfALongNameKeepsTheText();
   void longTitleGivesANameThatFits();
   void renameOntoAnotherNoteByCaseIsRefused();
+  void copyIntoItselfIsRefused();
 };
 
 void tst_NoteStore::init() { QTest::failOnWarning(); }
@@ -513,6 +522,24 @@ void tst_NoteStore::renameOntoAnotherNoteByCaseIsRefused() {
   QVERIFY(!store.rename({.path = u"note.md"_s, .newName = u"Note"_s}));
   QCOMPARE(contentOf(root.filePath(u"note.md"_s)), "lower\n"_ba);
   QCOMPARE(contentOf(root.filePath(u"Note.md"_s)), "upper\n"_ba);
+}
+
+void tst_NoteStore::copyIntoItselfIsRefused() {
+  const QTemporaryDir root;
+  QVERIFY(root.isValid());
+  const QString inner = root.filePath(u"Folder/Inner"_s);
+  QVERIFY(QDir().mkpath(inner));
+  QVERIFY(writeFile(inner + u"/a.md"_s, "# A\n"));
+  // A copy that starts writes into the folder, which changes its time.
+  QVERIFY(setModified(inner, thursdayMorning()));
+  NoteStore store = storeAt(root);
+
+  const auto copied = store.copy({u"Folder"_s}, store, u"Folder/Inner"_s);
+  const auto moved = store.move({u"Folder"_s}, store, u"Folder/Inner"_s);
+
+  QVERIFY(!copied);
+  QVERIFY(!moved);
+  QCOMPARE(QFileInfo(inner).lastModified(), thursdayMorning());
 }
 
 QTEST_GUILESS_MAIN(tst_NoteStore)

@@ -93,6 +93,11 @@ QString pathIn(const QString &folder, const QString &name) {
   return folder.isEmpty() ? name : folder + u'/' + name;
 }
 
+bool isWithin(QStringView path, QStringView folder) {
+  return path == folder || (path.startsWith(folder) &&
+                            path.sliced(folder.size()).startsWith(u'/'));
+}
+
 QString fittedName(QStringView stem, QStringView suffix) {
   const qsizetype room = maxNameBytes - suffix.toUtf8().size();
   if (stem.toUtf8().size() <= room) {

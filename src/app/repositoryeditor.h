@@ -78,12 +78,16 @@ public:
   [[nodiscard]] QString excludedTags() const;
   void setExcludedTags(const QString &tags);
 
+  // Edits the repository of repositoryId(), or makes a new one when it is
+  // empty. Refuses a save before the settings have loaded.
   Q_INVOKABLE void save();
 
 Q_SIGNALS:
   void workspaceChanged();
   void repositoryIdChanged();
   void settingsChanged();
+  // The settings of the repository, or the defaults of a new one, are ready.
+  void loaded();
   void saved();
   void failed(const QString &message);
 
@@ -94,6 +98,8 @@ private:
   QPointer<Workspace> m_workspace;
   QString m_repositoryId;
   RepositorySettings m_settings;
+  // True when the settings of repositoryId() have loaded.
+  bool m_loaded = false;
   // The number of the last load. An answer to an older load is dropped.
   int m_load = 0;
 };
