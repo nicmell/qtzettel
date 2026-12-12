@@ -20,6 +20,13 @@ ApplicationWindow {
         toast.open();
     }
 
+    function showPage(page: Component) {
+        shell.sidebarOpen = false;
+        if (pages.depth > 1)
+            pages.pop(null, StackView.Immediate);
+        pages.push(page);
+    }
+
     width: 1100
     height: 720
     minimumWidth: 320
@@ -69,6 +76,20 @@ ApplicationWindow {
             Layout.fillHeight: true
         }
 
+        // The pages of the sidebar go over the panes of the notes.
+        StackView {
+            id: pages
+            objectName: "pages"
+            initialItem: notesPanes
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+        }
+    }
+
+    RowLayout {
+        id: notesPanes
+        spacing: window.maps.metrics.borderWidth
+
         NotesListPane {
             visible: !window.compact || window.workspace.notePath === ""
             workspace: window.workspace
@@ -99,6 +120,16 @@ ApplicationWindow {
         }
     }
 
+    Component {
+        id: binPage
+
+        RecycleBinPage {
+            workspace: window.workspace
+            onCloseRequested: pages.pop()
+            onFailed: message => window.report(message)
+        }
+    }
+
     Drawer {
         id: sidebarDrawer
         objectName: "sidebarDrawer"
@@ -123,6 +154,7 @@ ApplicationWindow {
     Sidebar {
         parent: window.expanded ? sidebarColumn : sidebarDrawer.contentItem
         anchors.fill: parent
+        onBinRequested: window.showPage(binPage)
     }
 
     RightPanel {

@@ -12,12 +12,55 @@ Page {
     required property Workspace workspace
     required property AppConfiguration configuration
     required property bool showsMenuButton
+    readonly property bool narrow: pane.Window.width < 600
+    readonly property bool selecting: notes.selectionCount > 0
     readonly property MapTokens maps: Theme.maps as MapTokens
     // The drag past the top of the list that refreshes it.
     readonly property real pullDistance: pane.maps.size.control.controlHeightXL
 
     signal menuRequested
     signal failed(message: string)
+
+    // A click opens a row, and toggles it during a selection.
+    function activate(row: int) {
+        if (pane.selecting)
+            notes.toggleSelected(row);
+        else
+            notes.open(row);
+    }
+
+    function openRowMenu(row: int, kind: int, pinned: bool, bookmarked: bool) {
+        rowMenu.row = row;
+        rowMenu.isNote = kind === NoteListModel.Kind.Note;
+        rowMenu.pinned = pinned;
+        rowMenu.bookmarked = bookmarked;
+        rowMenu.popup();
+    }
+
+    function askRename(row: int) {
+        renameDialog.path = notes.pathAt(row);
+        renameDialog.name = notes.editableNameAt(row);
+        renameDialog.open();
+    }
+
+    function pick(paths: list<string>, moving: bool) {
+        picker.paths = paths;
+        picker.moving = moving;
+        picker.open();
+    }
+
+    // The selection, or else the current row.
+    function targetPaths(): list<string> {
+        if (pane.selecting)
+            return notes.selectedPaths;
+        const path = notes.pathAt(list.currentIndex);
+        return path === "" ? [] : [path];
+    }
+
+    function deleteTargets() {
+        notes.moveToBin(pane.targetPaths());
+        notes.clearSelection();
+    }
 
     objectName: "notesList"
 
@@ -26,10 +69,12 @@ Page {
 
         RowLayout {
             anchors.fill: parent
+            visible: !pane.selecting
             spacing: pane.maps.spacing.margin.marginXXS
 
             BarButton {
                 id: menuButton
+
                 objectName: "menuButton"
                 visible: pane.showsMenuButton
                 text: qsTr("Menu")
@@ -58,33 +103,41 @@ Page {
 
                 Menu {
                     id: sortMenu
+
                     y: parent.height
 
                     SortItem {
                         text: qsTr("Title")
                         key: AppConfiguration.SortKey.Title
                     }
+
                     SortItem {
                         text: qsTr("Last edit")
                         key: AppConfiguration.SortKey.Modified
                     }
+
                     SortItem {
                         text: qsTr("Creation")
                         key: AppConfiguration.SortKey.Created
                     }
+
                     SortItem {
                         text: qsTr("Word count")
                         key: AppConfiguration.SortKey.Words
                     }
+
                     SortItem {
                         text: qsTr("File name")
                         key: AppConfiguration.SortKey.FileName
                     }
+
                     SortItem {
                         text: qsTr("Open count")
                         key: AppConfiguration.SortKey.OpenCount
                     }
+
                     MenuSeparator {}
+
                     // Q-40
                     MenuItem {
                         checkable: true
@@ -103,25 +156,31 @@ Page {
 
                 Menu {
                     id: layoutMenu
+
                     y: parent.height
 
                     LayoutItem {
                         text: qsTr("Normal")
                         layout: AppConfiguration.ListLayout.Normal
                     }
+
                     LayoutItem {
                         text: qsTr("Compact")
                         layout: AppConfiguration.ListLayout.Compact
                     }
+
                     MenuSeparator {}
+
                     RowTextItem {
                         text: qsTr("Title")
                         rowText: AppConfiguration.RowText.Title
                     }
+
                     RowTextItem {
                         text: qsTr("File name")
                         rowText: AppConfiguration.RowText.FileName
                     }
+
                     RowTextItem {
                         text: qsTr("Title and file name")
                         rowText: AppConfiguration.RowText.TitleAndFileName
@@ -136,6 +195,65 @@ Page {
                 onClicked: notes.refresh()
             }
         }
+
+        // NAV-13 and NAV-14
+        RowLayout {
+            objectName: "selectionBar"
+            anchors.fill: parent
+            visible: pane.selecting
+            spacing: pane.maps.spacing.margin.marginXXS
+
+            BarButton {
+                text: qsTr("End the selection")
+                icon.source: "icons/x.svg"
+                onClicked: notes.clearSelection()
+            }
+
+            Label {
+                text: qsTr("%n selected", "", notes.selectionCount)
+                elide: Text.ElideRight
+                Layout.fillWidth: true
+            }
+
+            BarButton {
+                objectName: "pinSelection"
+                checkable: true
+                checked: notes.selectionPinned
+                text: notes.selectionPinned ? qsTr("Unpin") : qsTr("Pin")
+                icon.source: "icons/push-pin.svg"
+                onClicked: notes.setPinned(notes.selectedPaths, !notes.selectionPinned)
+            }
+
+            BarButton {
+                objectName: "bookmarkSelection"
+                checkable: true
+                checked: notes.selectionBookmarked
+                text: notes.selectionBookmarked ? qsTr("Remove the bookmark") : qsTr("Bookmark")
+                icon.source: "icons/bookmark-simple.svg"
+                onClicked: notes.setBookmarked(notes.selectedPaths, !notes.selectionBookmarked)
+            }
+
+            BarButton {
+                objectName: "copySelection"
+                text: qsTr("Copy to")
+                icon.source: "icons/copy.svg"
+                onClicked: pane.pick(notes.selectedPaths, false)
+            }
+
+            BarButton {
+                objectName: "moveSelection"
+                text: qsTr("Move to")
+                icon.source: "icons/arrow-bend-up-right.svg"
+                onClicked: pane.pick(notes.selectedPaths, true)
+            }
+
+            BarButton {
+                objectName: "deleteSelection"
+                text: qsTr("Delete")
+                icon.source: "icons/trash.svg"
+                onClicked: pane.deleteTargets()
+            }
+        }
     }
 
     Shortcut {
@@ -143,16 +261,23 @@ Page {
         onActivated: notes.refresh()
     }
 
+    Shortcut {
+        sequences: [StandardKey.New]
+        onActivated: newNoteDialog.open()
+    }
+
     ListView {
         id: list
 
         objectName: "noteList"
         anchors.fill: parent
+        bottomMargin: addButton.height + 2 * pane.maps.spacing.margin.marginSM
         clip: true
         focus: true
         boundsBehavior: Flickable.DragOverBounds
         model: NoteListModel {
             id: notes
+
             workspace: pane.workspace
             configuration: pane.configuration
             onFailed: message => pane.failed(message)
@@ -163,6 +288,16 @@ Page {
         }
         Keys.onReturnPressed: notes.open(list.currentIndex)
         Keys.onEnterPressed: notes.open(list.currentIndex)
+        Keys.onDeletePressed: pane.deleteTargets()
+        Keys.onPressed: event => {
+            if (event.key === Qt.Key_Backspace) {
+                pane.deleteTargets();
+                event.accepted = true;
+            } else if (event.key === Qt.Key_F2 && list.currentIndex >= 0) {
+                pane.askRename(list.currentIndex);
+                event.accepted = true;
+            }
+        }
 
         delegate: DelegateChooser {
             role: "kind"
@@ -174,10 +309,24 @@ Page {
                     id: folderRow
 
                     required property int index
+                    required property int kind
+                    required property bool selected
 
                     width: ListView.view.width
-                    highlighted: folderRow.ListView.isCurrentItem && list.activeFocus
-                    onClicked: notes.open(folderRow.index)
+                    highlighted: folderRow.selected || (folderRow.ListView.isCurrentItem && list.activeFocus)
+                    onClicked: pane.activate(folderRow.index)
+                    onPressAndHold: notes.toggleSelected(folderRow.index)
+
+                    TapHandler {
+                        acceptedButtons: Qt.RightButton
+                        onTapped: pane.openRowMenu(folderRow.index, folderRow.kind, false, false)
+                    }
+
+                    TapHandler {
+                        acceptedModifiers: Qt.ControlModifier
+                        gesturePolicy: TapHandler.WithinBounds
+                        onTapped: notes.toggleSelected(folderRow.index)
+                    }
                 }
             }
 
@@ -186,14 +335,28 @@ Page {
                     id: noteRow
 
                     required property int index
+                    required property bool bookmarked
+                    required property bool selected
 
                     width: ListView.view.width
-                    highlighted: noteRow.ListView.isCurrentItem && list.activeFocus
+                    highlighted: noteRow.selected || (noteRow.ListView.isCurrentItem && list.activeFocus)
                     rowText: pane.configuration.rowText
                     compact: pane.configuration.listLayout === AppConfiguration.ListLayout.Compact
                     previewShown: pane.configuration.previewShown
                     previewLines: pane.configuration.previewLines
-                    onClicked: notes.open(noteRow.index)
+                    onClicked: pane.activate(noteRow.index)
+                    onPressAndHold: notes.toggleSelected(noteRow.index)
+
+                    TapHandler {
+                        acceptedButtons: Qt.RightButton
+                        onTapped: pane.openRowMenu(noteRow.index, noteRow.kind, noteRow.pinned, noteRow.bookmarked)
+                    }
+
+                    TapHandler {
+                        acceptedModifiers: Qt.ControlModifier
+                        gesturePolicy: TapHandler.WithinBounds
+                        onTapped: notes.toggleSelected(noteRow.index)
+                    }
                 }
             }
         }
@@ -206,6 +369,147 @@ Page {
         visible: list.count === 0
         text: qsTr("No notes")
         color: pane.maps.colors.text.colorTextSecondary
+    }
+
+    // NOTE-04 and NAV-17: a click asks for a title, and the menu makes a
+    // fleeting note or a folder.
+    Button {
+        id: addButton
+
+        objectName: "addButton"
+        x: pane.narrow ? parent.width - width - pane.maps.spacing.margin.marginBase : pane.maps.spacing.margin.marginSM
+        y: parent.height - height - (pane.narrow ? pane.maps.spacing.margin.marginBase : pane.maps.spacing.margin.marginSM)
+        width: pane.narrow ? implicitWidth : parent.width - 2 * pane.maps.spacing.margin.marginSM
+        size: pane.narrow ? ControlSize.Large : ControlSize.Default
+        role: Button.Accent
+        display: pane.narrow ? AbstractButton.IconOnly : AbstractButton.TextBesideIcon
+        text: qsTr("New note")
+        icon.source: "icons/plus.svg"
+        // A round button: the radius of the large size reaches the half height.
+        Theme.overrides: pane.narrow ? ({
+                components: {
+                    button: {
+                        borderRadiusLG: 999
+                    }
+                }
+            }) : ({})
+        onClicked: newNoteDialog.open()
+        onPressAndHold: addMenu.popup()
+
+        TapHandler {
+            acceptedButtons: Qt.RightButton
+            onTapped: addMenu.popup()
+        }
+
+        Menu {
+            id: addMenu
+
+            objectName: "addMenu"
+
+            MenuItem {
+                objectName: "fleetingNoteItem"
+                text: qsTr("Fleeting note")
+                icon.source: "icons/lightning.svg"
+                onTriggered: notes.createFleetingNote()
+            }
+
+            MenuItem {
+                objectName: "newFolderItem"
+                text: qsTr("New folder")
+                icon.source: "icons/folder-plus.svg"
+                onTriggered: {
+                    folderDialog.name = "";
+                    folderDialog.open();
+                }
+            }
+        }
+    }
+
+    Menu {
+        id: rowMenu
+
+        property int row: -1
+        property bool isNote
+        property bool pinned
+        property bool bookmarked
+
+        objectName: "rowMenu"
+
+        MenuItem {
+            text: qsTr("Open")
+            onTriggered: notes.open(rowMenu.row)
+        }
+
+        MenuItem {
+            text: qsTr("Select")
+            onTriggered: notes.toggleSelected(rowMenu.row)
+        }
+
+        MenuSeparator {}
+
+        MenuItem {
+            text: qsTr("Rename")
+            onTriggered: pane.askRename(rowMenu.row)
+        }
+
+        MenuItem {
+            enabled: rowMenu.isNote
+            text: rowMenu.pinned ? qsTr("Unpin") : qsTr("Pin")
+            onTriggered: notes.setPinned([notes.pathAt(rowMenu.row)], !rowMenu.pinned)
+        }
+
+        MenuItem {
+            enabled: rowMenu.isNote
+            text: rowMenu.bookmarked ? qsTr("Remove the bookmark") : qsTr("Bookmark")
+            onTriggered: notes.setBookmarked([notes.pathAt(rowMenu.row)], !rowMenu.bookmarked)
+        }
+
+        MenuItem {
+            text: qsTr("Copy to")
+            onTriggered: pane.pick([notes.pathAt(rowMenu.row)], false)
+        }
+
+        MenuItem {
+            text: qsTr("Move to")
+            onTriggered: pane.pick([notes.pathAt(rowMenu.row)], true)
+        }
+
+        MenuSeparator {}
+
+        MenuItem {
+            text: qsTr("Delete")
+            onTriggered: notes.moveToBin([notes.pathAt(rowMenu.row)])
+        }
+    }
+
+    NewNoteDialog {
+        id: newNoteDialog
+
+        fileName: notes.newNoteFileName(newNoteDialog.noteTitle)
+        onAccepted: notes.createNote(newNoteDialog.noteTitle)
+    }
+
+    RenameDialog {
+        id: renameDialog
+
+        objectName: "renameDialog"
+        onAccepted: notes.rename(renameDialog.path, renameDialog.name)
+    }
+
+    RenameDialog {
+        id: folderDialog
+
+        objectName: "folderDialog"
+        title: qsTr("New folder")
+        acceptText: qsTr("Create")
+        onAccepted: notes.makeFolder(folderDialog.name)
+    }
+
+    DestinationPicker {
+        id: picker
+
+        workspace: pane.workspace
+        onAccepted: notes.clearSelection()
     }
 
     component BarButton: ToolButton {

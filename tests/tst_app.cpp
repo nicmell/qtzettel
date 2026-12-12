@@ -1,5 +1,6 @@
 #include "appconfiguration.h"
 #include "appdata.h"
+#include "notelistmodel.h"
 #include "testhelpers.h"
 #include "workspace.h"
 
@@ -7,6 +8,7 @@
 #include <QDir>
 #include <QFont>
 #include <QFontMetricsF>
+#include <QGuiApplication>
 #include <QImage>
 #include <QList>
 #include <QQmlApplicationEngine>
@@ -14,6 +16,8 @@
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QScopeGuard>
+#include <QStyleHints>
 #include <QTest>
 #include <QVariant>
 
@@ -122,6 +126,7 @@ private Q_SLOTS:
   void rowTextFollowsItsItem();
   void breadcrumbFollowsTheFolder();
   void listAt390HasNoHorizontalOverflow();
+  void secondTapOnASelectedNoteDeselectsIt();
   void saveShots_data();
   void saveShots();
 };
@@ -384,21 +389,61 @@ void tst_App::listAt390HasNoHorizontalOverflow() {
   }
 }
 
+void tst_App::secondTapOnASelectedNoteDeselectsIt() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "# A\n"));
+  QStyleHints *hints = QGuiApplication::styleHints();
+  const int holdInterval = hints->mousePressAndHoldInterval();
+  const auto restoreInterval = qScopeGuard([hints, holdInterval] {
+    hints->setMousePressAndHoldInterval(holdInterval);
+  });
+  hints->setMousePressAndHoldInterval(100);
+  App app(data);
+  QQuickWindow *window = app.load({390, 844});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *list = window->findChild<QQuickItem *>(u"noteList"_s);
+  QVERIFY(list);
+  QTRY_COMPARE(list->property("count").toInt(), 1);
+  auto *notes = list->property("model").value<NoteListModel *>();
+  QQuickItem *row = rowAt(list, 0);
+  QVERIFY(notes);
+  QVERIFY(row);
+  const QPoint center = row->mapToScene(row->boundingRect().center()).toPoint();
+
+  QTest::mousePress(window, Qt::LeftButton, {}, center);
+  QTRY_COMPARE(notes->selectionCount(), 1);
+  QTest::mouseRelease(window, Qt::LeftButton, {}, center);
+  QCOMPARE(notes->selectionCount(), 1);
+  // Away from the press, so that the click is no double click.
+  QTest::mouseClick(window, Qt::LeftButton, {}, center + QPoint(40, 0));
+
+  QTRY_COMPARE(notes->selectionCount(), 0);
+  QCOMPARE(app.workspace().notePath(), QString());
+}
+
 void tst_App::saveShots_data() {
   QTest::addColumn<QSize>("size");
-  QTest::addColumn<bool>("noteOpen");
-  QTest::addColumn<bool>("sidebarOpen");
-  QTest::newRow("1280") << QSize(1280, 800) << true << false;
-  QTest::newRow("390") << QSize(390, 844) << false << false;
-  QTest::newRow("390-sidebar") << QSize(390, 844) << false << true;
+  QTest::addColumn<QString>("state");
+  const QSize wide(1280, 800);
+  const QSize phone(390, 844);
+  QTest::newRow("1280") << wide << u"note"_s;
+  QTest::newRow("1280-new-note") << wide << u"new note"_s;
+  QTest::newRow("1280-bin") << wide << u"bin"_s;
+  QTest::newRow("390") << phone << u"list"_s;
+  QTest::newRow("390-sidebar") << phone << u"sidebar"_s;
+  QTest::newRow("390-selection") << phone << u"selection"_s;
+  QTest::newRow("390-new-note") << phone << u"new note"_s;
 }
 
 // Not a test: with QTZETTEL_SHOTS set to a folder, saves the main window there
 // as PNG files, to compare it with the mockups.
 void tst_App::saveShots() {
   QFETCH(QSize, size);
-  QFETCH(bool, noteOpen);
-  QFETCH(bool, sidebarOpen);
+  QFETCH(QString, state);
   const QString folder = qEnvironmentVariable("QTZETTEL_SHOTS");
   if (folder.isEmpty()) {
     QSKIP("QTZETTEL_SHOTS names no folder");
@@ -429,18 +474,42 @@ void tst_App::saveShots() {
   auto *list = window->findChild<QQuickItem *>(u"noteList"_s);
   QVERIFY(list);
   QTRY_COMPARE(list->property("count").toInt(), 5);
-  if (noteOpen) {
+  auto *notes = list->property("model").value<NoteListModel *>();
+  QVERIFY(notes);
+
+  if (state == u"note"_s) {
     app.workspace().setNotePath(u"budget.md"_s);
     QTRY_COMPARE(app.workspace().notePath(), u"budget.md"_s);
-  }
-  if (sidebarOpen) {
+  } else if (state == u"sidebar"_s) {
     auto *shell = window->findChild<QObject *>(u"shell"_s);
     auto *drawer = window->findChild<QObject *>(u"sidebarDrawer"_s);
     QVERIFY(shell);
     QVERIFY(drawer);
     QVERIFY(shell->setProperty("sidebarOpen", true));
     QTRY_VERIFY(drawer->property("opened").toBool());
+  } else if (state == u"selection"_s) {
+    notes->toggleSelected(2);
+    notes->toggleSelected(3);
+  } else if (state == u"new note"_s) {
+    auto *dialog = window->findChild<QQuickItem *>(u"newNoteDialog"_s);
+    QVERIFY(dialog);
+    QVERIFY(QMetaObject::invokeMethod(dialog, "open"));
+    QTRY_VERIFY(dialog->property("opened").toBool());
+    for (const char key : {'T', 'r', 'i', 'p', '?'}) {
+      QTest::keyClick(window, key);
+    }
+  } else if (state == u"bin"_s) {
+    notes->moveToBin({u"ideas.md"_s, u"Journal"_s});
+    QTRY_COMPARE(list->property("count").toInt(), 3);
+    auto *sidebar = window->findChild<QQuickItem *>(u"sidebar"_s);
+    QVERIFY(sidebar);
+    QVERIFY(QMetaObject::invokeMethod(sidebar, "binRequested"));
+    QTRY_VERIFY(window->findChild<QQuickItem *>(u"binItems"_s));
+    auto *items = window->findChild<QQuickItem *>(u"binItems"_s);
+    QTRY_COMPARE(items->property("count").toInt(), 2);
   }
+  // Transitions of popups and pages end.
+  QTest::qWait(500);
 
   const QImage image = window->grabWindow();
   QVERIFY(!image.isNull());

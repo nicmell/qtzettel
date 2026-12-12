@@ -1,9 +1,23 @@
 #include "notelistmodel.h"
 
+#include "filenames.h"
+#include "frontmatter.h"
+#include "notestore.h"
+
 #include <QDesktopServices>
 #include <QLocale>
 
+#include <algorithm>
+
 using namespace Qt::StringLiterals;
+
+namespace {
+
+FrontmatterChange flagChange(const QString &key, bool value) {
+  return {.key = key, .value = value ? u"true"_s : u"false"_s};
+}
+
+} // namespace
 
 NoteListModel::NoteListModel(QObject *parent) : QAbstractListModel(parent) {}
 
@@ -49,6 +63,50 @@ void NoteListModel::setConfiguration(AppConfiguration *configuration) {
   load();
 }
 
+int NoteListModel::selectionCount() const {
+  return static_cast<int>(m_selected.size());
+}
+
+QStringList NoteListModel::selectedPaths() const {
+  QStringList paths;
+  paths.reserve(m_selected.size());
+  for (const Row &row : m_rows) {
+    if (m_selected.contains(row.path)) {
+      paths.append(row.path);
+    }
+  }
+  return paths;
+}
+
+bool NoteListModel::selectionPinned() const {
+  return selectionHas(&Row::pinned);
+}
+
+bool NoteListModel::selectionBookmarked() const {
+  return selectionHas(&Row::bookmarked);
+}
+
+void NoteListModel::toggleSelected(int row) {
+  if (row < 0 || row >= m_rows.size()) {
+    return;
+  }
+  const QString &path = m_rows.at(row).path;
+  if (!m_selected.remove(path)) {
+    m_selected.insert(path);
+  }
+  Q_EMIT dataChanged(index(row), index(row), {SelectedRole});
+  Q_EMIT selectionChanged();
+}
+
+void NoteListModel::clearSelection() {
+  if (m_selected.isEmpty()) {
+    return;
+  }
+  m_selected.clear();
+  Q_EMIT dataChanged(index(0), index(rowCount() - 1), {SelectedRole});
+  Q_EMIT selectionChanged();
+}
+
 void NoteListModel::open(int row) {
   if (!m_workspace || row < 0 || row >= m_rows.size()) {
     return;
@@ -69,9 +127,73 @@ void NoteListModel::open(int row) {
   }
 }
 
+QString NoteListModel::pathAt(int row) const {
+  return row >= 0 && row < m_rows.size() ? m_rows.at(row).path : QString();
+}
+
+QString NoteListModel::editableNameAt(int row) const {
+  if (row < 0 || row >= m_rows.size()) {
+    return {};
+  }
+  const Row &item = m_rows.at(row);
+  return item.kind == Kind::Note ? FileNames::stemOf(item.name).toString()
+                                 : item.name;
+}
+
 void NoteListModel::refresh() {
   if (m_workspace) {
     m_workspace->refresh();
+  }
+}
+
+QString NoteListModel::newNoteFileName(const QString &title) const {
+  if (!m_workspace) {
+    return {};
+  }
+  FileNames names(m_names);
+  return names.takeFileName(m_workspace->newNoteName(title));
+}
+
+void NoteListModel::createNote(const QString &title) {
+  if (m_workspace) {
+    m_workspace->createNote(title);
+  }
+}
+
+void NoteListModel::createFleetingNote() {
+  if (m_workspace) {
+    m_workspace->createFleetingNote();
+  }
+}
+
+void NoteListModel::makeFolder(const QString &name) {
+  if (m_workspace) {
+    m_workspace->makeFolder(name);
+  }
+}
+
+void NoteListModel::rename(const QString &path, const QString &newName) {
+  if (m_workspace) {
+    m_workspace->rename({.path = path, .newName = newName});
+  }
+}
+
+void NoteListModel::moveToBin(const QStringList &paths) {
+  if (m_workspace && !paths.isEmpty()) {
+    m_workspace->moveToBin(paths);
+  }
+}
+
+void NoteListModel::setPinned(const QStringList &paths, bool pinned) {
+  if (m_workspace && !paths.isEmpty()) {
+    m_workspace->changeFrontmatter(paths, flagChange(u"pin"_s, pinned));
+  }
+}
+
+void NoteListModel::setBookmarked(const QStringList &paths, bool bookmarked) {
+  if (m_workspace && !paths.isEmpty()) {
+    m_workspace->changeFrontmatter(paths,
+                                   flagChange(u"bookmark"_s, bookmarked));
   }
 }
 
@@ -106,16 +228,19 @@ QVariant NoteListModel::data(const QModelIndex &index, int role) const {
     return row.pinned;
   case BookmarkedRole:
     return row.bookmarked;
+  case SelectedRole:
+    return m_selected.contains(row.path);
   default:
     return {};
   }
 }
 
 QHash<int, QByteArray> NoteListModel::roleNames() const {
-  return {{KindRole, "kind"},       {PathRole, "path"},
-          {NameRole, "name"},       {TitleRole, "title"},
-          {PreviewRole, "preview"}, {DateRole, "date"},
-          {PinnedRole, "pinned"},   {BookmarkedRole, "bookmarked"}};
+  return {{KindRole, "kind"},        {PathRole, "path"},
+          {NameRole, "name"},        {TitleRole, "title"},
+          {PreviewRole, "preview"},  {DateRole, "date"},
+          {PinnedRole, "pinned"},    {BookmarkedRole, "bookmarked"},
+          {SelectedRole, "selected"}};
 }
 
 void NoteListModel::load() {
@@ -142,6 +267,7 @@ void NoteListModel::load() {
 void NoteListModel::show(const FolderContent &content) {
   beginResetModel();
   m_rows.clear();
+  m_names.clear();
   for (const FolderEntry &folder : content.folders) {
     m_rows.append({.kind = Kind::Folder,
                    .path = folder.path,
@@ -162,8 +288,10 @@ void NoteListModel::show(const FolderContent &content) {
                    .pinned = note.pinned,
                    .bookmarked = note.bookmarked});
   }
-  if (m_configuration && m_configuration->showsOtherFiles()) {
-    for (const FolderEntry &file : content.files) {
+  const bool showsFiles = m_configuration && m_configuration->showsOtherFiles();
+  for (const FolderEntry &file : content.files) {
+    m_names.append(file.name);
+    if (showsFiles) {
       m_rows.append({.kind = Kind::File,
                      .path = file.path,
                      .name = file.name,
@@ -174,5 +302,24 @@ void NoteListModel::show(const FolderContent &content) {
                      .bookmarked = false});
     }
   }
+  const qsizetype selected = m_selected.size();
+  QSet<QString> paths;
+  for (const Row &row : std::as_const(m_rows)) {
+    if (row.kind != Kind::File) {
+      m_names.append(row.name);
+    }
+    paths.insert(row.path);
+  }
+  m_selected.intersect(paths);
   endResetModel();
+  if (m_selected.size() != selected) {
+    Q_EMIT selectionChanged();
+  }
+}
+
+bool NoteListModel::selectionHas(bool Row::*flag) const {
+  return !m_selected.isEmpty() &&
+         std::ranges::all_of(m_rows, [this, flag](const Row &row) {
+           return !m_selected.contains(row.path) || row.*flag;
+         });
 }

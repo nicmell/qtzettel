@@ -43,6 +43,7 @@ function(qtzettel_ui_test name)
 endfunction()
 
 qtzettel_ui_test(tst_notelistmodel)
+qtzettel_ui_test(tst_workspace)
 
 qtzettel_core_test(tst_filenames)
 qtzettel_core_test(tst_frontmatter)
