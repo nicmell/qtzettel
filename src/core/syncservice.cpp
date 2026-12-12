@@ -144,6 +144,10 @@ SyncService::SyncService(SyncContext context, QObject *parent)
     : QObject(parent), m_context(std::move(context)) {}
 
 SyncService::~SyncService() {
+  for (const std::shared_ptr<std::atomic_bool> &stop :
+       std::as_const(m_clones)) {
+    stop->store(true);
+  }
   for (const std::shared_ptr<Slot> &slot : std::as_const(m_slots)) {
     slot->cancel->store(true);
     slot->saveTimer->stop();
@@ -393,24 +397,35 @@ SyncService::connectRemote(QUuid repository, const GitRemote &remote) {
 
 QFuture<std::expected<void, QString>>
 SyncService::clone(QUuid repository, const GitRemote &remote,
-                   const GitLogin &login,
-                   std::shared_ptr<std::atomic_bool> cancel) {
-  return QtConcurrent::run(&m_pool, [folder = folderOf(repository), remote,
-                                     login, stop = std::move(cancel),
-                                     progress = m_context.progress,
-                                     repository] {
-    const GitTransfer transfer{
-        .progress =
-            [&progress, repository](const GitProgress &step) {
-              if (progress) {
-                progress(repository, step);
-              }
-            },
-        .cancel = stop.get(),
-        .login = login};
-    return GitRepository::clone(remote, folder, transfer)
-        .transform([](const GitRepository &) {});
-  });
+                   const GitLogin &login) {
+  auto stop = std::make_shared<std::atomic_bool>(false);
+  m_clones.insert(repository, stop);
+  return QtConcurrent::run(
+             &m_pool,
+             [folder = folderOf(repository), remote, login, stop,
+              progress = m_context.progress, repository] {
+               const GitTransfer transfer{
+                   .progress =
+                       [&progress, repository](const GitProgress &step) {
+                         if (progress) {
+                           progress(repository, step);
+                         }
+                       },
+                   .cancel = stop.get(),
+                   .login = login};
+               return GitRepository::clone(remote, folder, transfer)
+                   .transform([](const GitRepository &) {});
+             })
+      .then(this, [this, repository](std::expected<void, QString> done) {
+        m_clones.remove(repository);
+        return done;
+      });
+}
+
+void SyncService::cancelClone(QUuid repository) {
+  if (const auto stop = m_clones.value(repository)) {
+    stop->store(true);
+  }
 }
 
 QFuture<std::expected<GitResetPlan, QString>>

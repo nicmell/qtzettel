@@ -159,7 +159,7 @@ QStringList SyncController::resetFiles() const {
   return m_resetPlan ? m_resetPlan->paths : QStringList();
 }
 
-bool SyncController::isCloning() const { return m_cloneCancel != nullptr; }
+bool SyncController::isCloning() const { return !m_clone.isNull(); }
 
 void SyncController::syncNow() {
   m_service->request(current(), SyncTrigger::Button);
@@ -202,55 +202,47 @@ void SyncController::clone(const QString &title, const QVariantMap &setup) {
     Q_EMIT cloneFailed(url.error());
     return;
   }
-  if (m_cloneCancel) {
+  if (!m_clone.isNull()) {
     return;
   }
-  m_cloneCancel = std::make_shared<std::atomic_bool>(false);
+  const QUuid id = QUuid::createUuid();
+  m_clone = id;
   Q_EMIT cloningChanged();
   const GitLogin login{.userName = sync.userName,
                        .password = textOf(setup, u"password"_s)};
-  m_workspace->addRepository(title).then(
-      this, [this, sync, login](const std::expected<QUuid, QString> &added) {
-        if (!added) {
-          m_cloneCancel.reset();
-          Q_EMIT cloningChanged();
-          Q_EMIT cloneFailed(added.error());
+  m_service->clone(id, {.url = sync.remoteUrl, .branch = sync.branch}, login)
+      .then(this, [this, id, title, sync,
+                   login](const std::expected<void, QString> &made) {
+        if (!made) {
+          endClone(made.error());
           return;
         }
-        const QUuid id = *added;
-        if (!login.password.isEmpty()) {
-          std::ignore = m_secrets->write(passwordKey(id), login.password);
-        }
-        m_service
-            ->clone(id, {.url = sync.remoteUrl, .branch = sync.branch}, login,
-                    m_cloneCancel)
-            .then(this, [this, id,
-                         sync](const std::expected<void, QString> &made) {
-              if (!made) {
-                dropClone(id, made.error());
+        m_workspace->addRepository(title, id).then(
+            this,
+            [this, id, sync, login](const std::expected<void, QString> &added) {
+              if (!added) {
+                endClone(added.error());
                 return;
+              }
+              if (!login.password.isEmpty()) {
+                // The first sync reads the secret after the write.
+                std::ignore = m_secrets->write(passwordKey(id), login.password);
               }
               m_workspace->saveSync(id, sync).then(
                   this, [this, id](const std::expected<void, QString> &saved) {
-                    m_cloneCancel.reset();
-                    Q_EMIT cloningChanged();
                     if (!saved) {
-                      Q_EMIT cloneFailed(saved.error());
+                      endClone(saved.error());
                       return;
                     }
                     m_workspace->setRepositoryId(
                         id.toString(QUuid::WithoutBraces));
-                    Q_EMIT cloned();
+                    endClone(QString());
                   });
             });
       });
 }
 
-void SyncController::cancelClone() {
-  if (m_cloneCancel) {
-    m_cloneCancel->store(true);
-  }
-}
+void SyncController::cancelClone() { m_service->cancelClone(m_clone); }
 
 void SyncController::planReset() {
   m_service->resetPlan(current()).then(
@@ -302,14 +294,14 @@ void SyncController::saveSettings(const SyncSettings &sync) {
       });
 }
 
-void SyncController::dropClone(QUuid repository, const QString &message) {
-  std::ignore = removeSecretsOf(*m_secrets, repository);
-  m_workspace->removeRepository(repository)
-      .then(this, [this, message](const std::expected<void, QString> &) {
-        m_cloneCancel.reset();
-        Q_EMIT cloningChanged();
-        Q_EMIT cloneFailed(message);
-      });
+void SyncController::endClone(const QString &message) {
+  m_clone = QUuid();
+  Q_EMIT cloningChanged();
+  if (message.isEmpty()) {
+    Q_EMIT cloned();
+  } else {
+    Q_EMIT cloneFailed(message);
+  }
 }
 
 SyncActions::SyncActions(QObject *parent) : QObject(parent) {}

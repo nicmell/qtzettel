@@ -95,7 +95,8 @@ public:
   // Sets the remote of the open repository, and starts its first sync.
   void connectRemote(const QVariantMap &setup);
   // REPO-01: makes the repository `title`, a clone of the remote of `setup`.
-  // A failure leaves no repository.
+  // The repository and its secret appear after the clone, so a failure, a
+  // cancel or a quit leaves neither.
   void clone(const QString &title, const QVariantMap &setup);
   void cancelClone();
   // Q-26: lists the files that a reset changes, in resetFiles.
@@ -119,14 +120,15 @@ private:
   [[nodiscard]] QUuid current() const;
   [[nodiscard]] SyncSettings settings() const;
   void saveSettings(const SyncSettings &sync);
-  // Removes the repository of a failed clone, and its secret.
-  void dropClone(QUuid repository, const QString &message);
+  // Ends the clone that runs, with `message` as its failure if it has one.
+  void endClone(const QString &message);
 
   QPointer<Workspace> m_workspace;
   QPointer<SyncService> m_service;
   SecretStore *m_secrets;
   std::optional<GitResetPlan> m_resetPlan;
-  std::shared_ptr<std::atomic_bool> m_cloneCancel;
+  // The repository of the clone that runs, or null.
+  QUuid m_clone;
 };
 
 // The actions of a SyncController, for a QML file that declares it.

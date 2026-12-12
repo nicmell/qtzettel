@@ -6,11 +6,13 @@
 #include "gitrepository.h"
 #include "gittesting.h"
 #include "secretstore.h"
+#include "synccontroller.h"
 #include "syncservice.h"
 #include "testhelpers.h"
 #include "timer.h"
 #include "workspace.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
@@ -360,6 +362,18 @@ private:
   EditorController m_controller;
 };
 
+// Waits until the worker did each task that came before this call, and the
+// main thread took their answers.
+bool workerIsIdle(Workspace &workspace) {
+  const auto done = std::make_shared<bool>(false);
+  workspace.runOnWorker([done] {
+    QMetaObject::invokeMethod(
+        QCoreApplication::instance(), [done] { *done = true; },
+        Qt::QueuedConnection);
+  });
+  return QTest::qWaitFor([&done] { return *done; });
+}
+
 // The titles of the notes at the root of the open repository.
 QStringList titlesAtTheRoot(Workspace &workspace) {
   auto listed = workspace.listFolder({}, {});
@@ -396,6 +410,7 @@ private Q_SLOTS:
   void logHasOneLineForEachChangedPath();
   void failedPushKeepsTheReceivedNotes();
   void quitDuringASyncStopsItCleanly();
+  void quitDuringACloneLeavesNoRepository();
 
 private:
   GitLibrary m_gitLibrary;
@@ -664,6 +679,46 @@ void tst_SyncService::quitDuringASyncStopsItCleanly() {
   const auto synced = git->sync(syncOptions(), {});
   QVERIFY2(synced, errorOf(synced).constData());
   QCOMPARE(remote.remoteFiles(), (QStringList{u"a.md"_s, u"b.md"_s}));
+}
+
+void tst_SyncService::quitDuringACloneLeavesNoRepository() {
+  Remote remote;
+  QVERIFY(remote.isValid());
+  const auto made = remote.make(numberedNotes(20));
+  QVERIFY2(made, errorOf(made).constData());
+  Workspace workspace(remote.data().path(), thursdayMorning);
+  QTRY_VERIFY(!workspace.repositoryId().isEmpty());
+  MemoryStore secrets;
+  QSemaphore cloning;
+  std::atomic_bool quitting = false;
+  auto service = std::make_unique<SyncService>(SyncContext{
+      .dataFolder = remote.data().path(),
+      .host = &workspace,
+      .secrets = &secrets,
+      .clock = thursdayMorning,
+      .timers = makeQtTimer,
+      .progress = [&cloning, &quitting](QUuid, const GitProgress &) {
+        cloning.release();
+        while (!quitting.load()) {
+          QThread::msleep(1);
+        }
+        // The quit cancels the clone while it waits here.
+        QThread::msleep(100);
+      }});
+  auto controller =
+      std::make_unique<SyncController>(&workspace, service.get(), &secrets);
+  controller->clone(u"Cloned"_s, {{u"url"_s, remote.url()}});
+  QVERIFY(QTest::qWaitFor([&cloning] { return cloning.tryAcquire(); }));
+
+  quitting = true;
+  controller = nullptr;
+  service.reset();
+
+  QVERIFY(workerIsIdle(workspace));
+  QCOMPARE(workspace.repositories().size(), 1);
+  QCOMPARE(QDir(remote.data().path() + u"/repositories"_s)
+               .entryList(QDir::Dirs | QDir::NoDotAndDotDot),
+           QStringList{remote.repository().id.toString(QUuid::WithoutBraces)});
 }
 
 QTEST_MAIN(tst_SyncService)

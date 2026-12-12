@@ -28,7 +28,10 @@ public:
   // note.
   [[nodiscard]] std::optional<QUuid> startRepository() const;
 
-  std::expected<Repository, QString> create(const QString &title);
+  // With an `id`, the repository takes the folder of that ID, which can
+  // exist already, as after a clone.
+  std::expected<Repository, QString> create(const QString &title,
+                                            QUuid id = {});
   // REPO-02: takes the first free title of Notes, Notes 2, Notes 3.
   std::expected<Repository, QString> createAtOnce();
   // GEN-10: for an empty list, the repository Notes with an introduction note.

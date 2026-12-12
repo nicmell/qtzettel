@@ -1084,37 +1084,22 @@ void Workspace::runOnWorker(std::function<void()> task) {
            [job = std::move(task)](const WorkerState &) { job(); });
 }
 
-QFuture<std::expected<QUuid, QString>>
-Workspace::addRepository(const QString &title) {
+QFuture<std::expected<void, QString>>
+Workspace::addRepository(const QString &title, QUuid id) {
   return onWorker(m_pool, *m_state,
-                  [title](WorkerState &state) {
-                    QUuid id;
+                  [title, id](WorkerState &state) {
                     const WorkerView view = changeRegistryOn(
-                        state, [&title, &id](RepositoryRegistry &registry) {
-                          return registry.create(title).transform(
-                              [&id](const Repository &made) { id = made.id; });
+                        state, [&title, id](RepositoryRegistry &registry) {
+                          return registry.create(title, id).transform(
+                              [](const Repository &) {});
                         });
-                    return std::pair{view, id};
-                  })
-      .then(this,
-            [this](std::pair<WorkerView, QUuid> made)
-                -> std::expected<QUuid, QString> {
-              const QString error = std::exchange(made.first.error, {});
-              show(made.first);
-              if (!error.isEmpty()) {
-                return std::unexpected(error);
-              }
-              return made.second;
-            });
-}
-
-QFuture<std::expected<void, QString>> Workspace::removeRepository(QUuid id) {
-  return onWorker(m_pool, *m_state,
-                  [id](WorkerState &state) {
-                    return changeRegistryOn(state,
-                                            [id](RepositoryRegistry &registry) {
-                                              return registry.remove(id);
-                                            });
+                    if (!view.error.isEmpty()) {
+                      StorageKit::Dir data(state.paths.baseUrl());
+                      // Best effort: no list names the folder.
+                      std::ignore =
+                          ::removeTree(data, AppPaths::repository(id));
+                    }
+                    return view;
                   })
       .then(this,
             [this](const WorkerView &view) { return showAndReport(view); });

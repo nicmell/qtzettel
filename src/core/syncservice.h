@@ -101,11 +101,11 @@ public:
   // in it, and `remote` as its origin.
   QFuture<std::expected<void, QString>> connectRemote(QUuid repository,
                                                       const GitRemote &remote);
-  // REPO-01: clones `remote` into the empty folder of `repository`. A
-  // failure or a cancel removes the folder.
+  // REPO-01: clones `remote` into the missing or empty folder of
+  // `repository`. A failure, a cancel or the destructor removes the folder.
   QFuture<std::expected<void, QString>>
-  clone(QUuid repository, const GitRemote &remote, const GitLogin &login,
-        std::shared_ptr<std::atomic_bool> cancel);
+  clone(QUuid repository, const GitRemote &remote, const GitLogin &login);
+  void cancelClone(QUuid repository);
   // Q-26: fetches, and lists what reset() changes. Fails while a sync runs.
   QFuture<std::expected<GitResetPlan, QString>> resetPlan(QUuid repository);
   // Q-26: gives the changed paths to the host. Fails while a sync runs.
@@ -140,5 +140,7 @@ private:
   QHash<QUuid, std::shared_ptr<Slot>> m_slots;
   // False until the first list of repositories.
   bool m_started = false;
+  // The cancel flags of the clones that run.
+  QHash<QUuid, std::shared_ptr<std::atomic_bool>> m_clones;
   QThreadPool m_pool;
 };
