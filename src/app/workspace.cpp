@@ -3,7 +3,9 @@
 #include "apppaths.h"
 #include "filenames.h"
 #include "fileoperations.h"
+#include "htmlentities.h"
 #include "localstate.h"
+#include "notemetadata.h"
 #include "notestore.h"
 #include "recyclebin.h"
 #include "repositoryconfig.h"
@@ -425,25 +427,110 @@ listOn(const WorkerState &state, const QString &folder, NoteOrder order) {
   return content;
 }
 
+// An image source, and the note that holds it.
+struct NoteImage {
+  QString source;
+  QString notePath;
+};
+
+// VIEW-14: the path of the file of `image` in the repository, from the root
+// for a leading /, else from the folder of the note. None for a path above the
+// root.
+std::optional<QString> imagePathOf(const NoteImage &image) {
+  const QString decoded =
+      decodeEntities(QUrl::fromPercentEncoding(image.source.toUtf8()));
+  QString cleaned = QDir::cleanPath(
+      decoded.startsWith(u'/') ? decoded.sliced(1)
+                               : pathIn(parentOf(image.notePath), decoded));
+  if (cleaned.isEmpty() || cleaned == u"." || cleaned == u".." ||
+      cleaned.startsWith(u"../") || cleaned.startsWith(u'/')) {
+    return std::nullopt;
+  }
+  return cleaned;
+}
+
+QStringList fileNamesIn(const NoteStore &store, const QString &folder) {
+  QStringList names;
+  if (const auto entries = store.list(folder)) {
+    for (const StorageKit::FileInfo &entry : *entries) {
+      if (!entry.isDir()) {
+        names.append(entry.fileName());
+      }
+    }
+  }
+  return names;
+}
+
+// `name` of `names`, else the name that differs from it only in letter case,
+// else an empty name.
+QString nameLike(const QStringList &names, const QString &name) {
+  if (names.contains(name)) {
+    return name;
+  }
+  const auto found = std::ranges::find_if(names, [&name](const QString &entry) {
+    return entry.compare(name, Qt::CaseInsensitive) == 0;
+  });
+  return found == names.cend() ? QString() : *found;
+}
+
+QHash<QString, QString> imageFilesOf(const NoteStore &store,
+                                     const QString &notePath,
+                                     const QStringList &sources) {
+  QHash<QString, QString> files;
+  QHash<QString, QStringList> listings;
+  for (const QString &source : sources) {
+    if (hasUriScheme(source)) {
+      continue;
+    }
+    const std::optional<QString> path =
+        imagePathOf({.source = source, .notePath = notePath});
+    if (!path) {
+      files.insert(source, {});
+      continue;
+    }
+    const QString folder = parentOf(*path);
+    if (!listings.contains(folder)) {
+      listings.insert(folder, fileNamesIn(store, folder));
+    }
+    const QString name = nameLike(listings.value(folder), nameOf(*path));
+    files.insert(source, name.isEmpty() ? QString() : pathIn(folder, name));
+  }
+  return files;
+}
+
 std::expected<NoteContent, QString> readOn(const WorkerState &state,
                                            const QString &path) {
   if (!state.open) {
     return std::unexpected(noRepository());
   }
-  const auto note = state.open->store.read(path);
+  const OpenRepository &open = *state.open;
+  auto note = open.store.read(path);
   if (!note) {
     return std::unexpected(note.error());
   }
-  const auto indexed = state.open->index.noteAt(path);
-  if (!indexed) {
-    return std::unexpected(indexed.error());
+  const auto config = RepositoryConfig::load(open.root);
+  if (!config) {
+    return std::unexpected(config.error());
   }
-  return NoteContent{
+  auto links = open.index.linkResolver();
+  if (!links) {
+    return std::unexpected(links.error());
+  }
+  NoteContent content{
       .path = path,
-      .title = *indexed ? (*indexed)->title
-                        : FileNames::stemOf(nameOf(path)).toString(),
-      .text = note->text,
+      .text = std::move(note->text),
+      .file = note->file,
+      .metadata = {},
+      .links = std::move(*links),
+      .images = {},
   };
+  content.metadata =
+      readMetadata({.fileName = nameOf(path),
+                    .modified = content.file.stamp.modified,
+                    .text = content.text},
+                   *config, open.repository.properties.titleSource);
+  content.images = imageFilesOf(open.store, path, content.metadata.images);
+  return content;
 }
 
 std::expected<NotesChange, QString> createOn(WorkerState &state,
@@ -876,9 +963,11 @@ void Workspace::setNotePath(const QString &path) {
       });
 }
 
-QString Workspace::noteTitle() const { return m_note.title; }
+QString Workspace::noteTitle() const { return m_note.metadata.title; }
 
 QString Workspace::noteText() const { return m_note.text; }
+
+const NoteContent &Workspace::note() const { return m_note; }
 
 QUrl Workspace::fileUrl(const QString &path) const {
   return QUrl::fromLocalFile(rootOf(m_paths, m_repository.id).toLocalFile() +

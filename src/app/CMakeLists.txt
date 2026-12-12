@@ -10,19 +10,23 @@ set_source_files_properties(${phosphor_license} PROPERTIES QT_RESOURCE_ALIAS ico
 qt_add_qml_module(qtzettel_ui
     URI QtZettel
     QML_FILES
-        AdaptiveDialog.qml Breadcrumb.qml ConfigurationPage.qml ConfirmDialog.qml
-        DestinationPicker.qml FolderRow.qml Main.qml NewNoteDialog.qml NotePane.qml NoteRow.qml
-        NotesListPane.qml RecycleBinPage.qml RenameDialog.qml RepositoriesPage.qml
-        RepositoryForm.qml RightPanel.qml ShellState.qml Sidebar.qml
+        AdaptiveDialog.qml Breadcrumb.qml CodeBlock.qml ConfigurationPage.qml ConfirmDialog.qml
+        DestinationPicker.qml FolderRow.qml ImageBlock.qml Main.qml MarkdownView.qml
+        NewNoteDialog.qml NotePane.qml NoteRow.qml NotesListPane.qml RecycleBinPage.qml
+        RenameDialog.qml RepositoriesPage.qml RepositoryForm.qml RightPanel.qml ShellState.qml
+        Sidebar.qml TableBlock.qml TextBlock.qml
     SOURCES
         appconfiguration.cpp appconfiguration.h
         attributemodel.cpp attributemodel.h
         binmodel.cpp binmodel.h
+        codefont.cpp codefont.h
         destinationmodel.cpp destinationmodel.h
+        notedocumentmodel.cpp notedocumentmodel.h
         notelinkmodels.cpp notelinkmodels.h
         notelistmodel.cpp notelistmodel.h
         repositoryeditor.cpp repositoryeditor.h
         repositorylistmodel.cpp repositorylistmodel.h
+        richtextwriter.cpp richtextwriter.h
         workspace.cpp workspace.h
     RESOURCES ${phosphor_icons} ${phosphor_license}
 )

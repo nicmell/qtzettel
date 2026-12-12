@@ -5,11 +5,12 @@ import QtQuick.Layouts
 import QtUiLib
 import QtUiLib.Theme
 
-// The open note, as plain text until the viewer of phase 4.
+// The open note, in view mode.
 Page {
     id: pane
 
     required property Workspace workspace
+    required property AppConfiguration configuration
     required property bool showsBackButton
     readonly property MapTokens maps: Theme.maps as MapTokens
 
@@ -44,24 +45,11 @@ Page {
         }
     }
 
-    Flickable {
+    MarkdownView {
         anchors.fill: parent
         visible: pane.workspace.notePath !== ""
-        clip: true
-        contentHeight: noteText.implicitHeight
-        boundsBehavior: Flickable.StopAtBounds
-
-        Label {
-            id: noteText
-            objectName: "noteText"
-            width: parent.width
-            padding: pane.maps.spacing.padding.paddingLG
-            text: pane.workspace.noteText
-            textFormat: Text.PlainText
-            wrapMode: Text.Wrap
-        }
-
-        ScrollBar.vertical: ScrollBar {}
+        workspace: pane.workspace
+        configuration: pane.configuration
     }
 
     Label {

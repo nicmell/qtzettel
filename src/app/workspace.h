@@ -3,6 +3,7 @@
 #include "apppaths.h"
 #include "clock.h"
 #include "frontmatter.h"
+#include "linkresolver.h"
 #include "localstate.h"
 #include "noteindex.h"
 #include "notemetadata.h"
@@ -12,6 +13,7 @@
 
 #include <QDateTime>
 #include <QFuture>
+#include <QHash>
 #include <QList>
 #include <QObject>
 #include <QString>
@@ -45,8 +47,15 @@ struct FolderContent {
 // A note as the note pane shows it.
 struct NoteContent {
   QString path;
-  QString title;
   QString text;
+  // The read of the file, with the stamp that a save checks.
+  NoteFile file;
+  NoteMetadata metadata;
+  // The notes that a link of the note can name, at the read.
+  LinkResolver links{QList<LinkableNote>()};
+  // VIEW-14: each image source of the note with no URI scheme, and the path of
+  // its file in the repository, or an empty path for a missing file.
+  QHash<QString, QString> images;
 };
 
 // NAV-04 and NAV-14: notes and folders of the open repository that go to a
@@ -170,6 +179,8 @@ public:
   void setNotePath(const QString &path);
   [[nodiscard]] QString noteTitle() const;
   [[nodiscard]] QString noteText() const;
+  // The open note, or an empty note.
+  [[nodiscard]] const NoteContent &note() const;
 
   // The file at `path` of the open repository.
   [[nodiscard]] QUrl fileUrl(const QString &path) const;

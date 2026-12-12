@@ -11,6 +11,8 @@
 #include <QGuiApplication>
 #include <QImage>
 #include <QList>
+#include <QPainter>
+#include <QPdfWriter>
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
 #include <QQuickItem>
@@ -90,6 +92,59 @@ QList<QQuickItem *> visibleTree(QQuickItem *root) {
   return items;
 }
 
+// The visible items of `root` and below it, without the content of an item
+// that clips it.
+QList<QQuickItem *> unclippedTree(QQuickItem *root) {
+  QList<QQuickItem *> items{root};
+  for (qsizetype next = 0; next < items.size(); ++next) {
+    if (items.at(next)->clip() && next > 0) {
+      continue;
+    }
+    const QList<QQuickItem *> children = items.at(next)->childItems();
+    for (QQuickItem *child : children) {
+      if (child->isVisible()) {
+        items.append(child);
+      }
+    }
+  }
+  return items;
+}
+
+// The view of the viewer, after `app` opens the note at `path`.
+QQuickItem *viewOfNote(App &app, const QQuickWindow *window,
+                       const QString &path) {
+  if (!QTest::qWaitFor(
+          [&app] { return !app.workspace().repositoryId().isEmpty(); })) {
+    return nullptr;
+  }
+  app.workspace().setNotePath(path);
+  if (!QTest::qWaitFor(
+          [&app, &path] { return app.workspace().notePath() == path; })) {
+    return nullptr;
+  }
+  return window->findChild<QQuickItem *>(u"markdownView"_s);
+}
+
+// The row of the viewer `view` at the top of its area.
+int topRow(QQuickItem *view) {
+  int row = -1;
+  QMetaObject::invokeMethod(
+      view, "indexAt", Q_RETURN_ARG(int, row), Q_ARG(qreal, 1.0),
+      Q_ARG(qreal, view->property("contentY").toReal() +
+                       view->property("topMargin").toReal() + 1.0));
+  return row;
+}
+
+// The text of a note of `count` paragraphs, each with `word` and its number.
+QByteArray paragraphs(QByteArrayView word, int count) {
+  QByteArray text;
+  for (int number = 0; number < count; ++number) {
+    text += word;
+    text += ' ' + QByteArray::number(number) + "\n\n";
+  }
+  return text;
+}
+
 // The visible items named `name` of `root` and below it, from the top.
 QList<QQuickItem *> itemsNamed(QQuickItem *root, const QString &name) {
   QList<QQuickItem *> items = visibleTree(root);
@@ -130,6 +185,44 @@ QStringList breadcrumbTexts(QQuickItem *breadcrumb) {
   return texts;
 }
 
+// Writes the note `Viewer/dialect.md` with each element of the dialect, and
+// the image and the PDF file that it shows.
+bool writeDialect(const AppData &data, const Repository &repository) {
+  QImage picture(240, 120, QImage::Format_ARGB32);
+  picture.fill(QColor(u"#3A7BD5"_s));
+  if (!data.put(repository, u"Viewer/dialect.md"_s,
+                "---\ntags: [demo, viewer]\n---\n# The dialect\n\n[TOC]\n\n"
+                "Text with **bold**, *italic*, ~~struck~~, ^raised^, "
+                "~lowered~, ==marked==, ||hidden||, `code`, $x^2$, "
+                "#3A7BD5, #tag, @author, ${tags}$ and a footnote[^1].\n"
+                "Links: [[Plan]], [[Missing note]], [web](https://example.com) "
+                "and [heading](#lists).\n\n"
+                "## Lists\n\n- one\n  - nested\n- two\n\n1. first\n"
+                "2. second\n\n- [ ] open task\n- [x] done task\n\n"
+                "> A quote with *style*.\n\n"
+                "```cpp\nint main() { return 0; } // a long line of code "
+                "that is wider than the column of the viewer\n```\n\n"
+                "$$\nE = mc^2\n$$\n\n"
+                "| Name | Value | Note |\n|---|---:|:---:|\n"
+                "| alpha | 1 | first row of the table |\n"
+                "| beta | 22 | second |\n\n"
+                "![A blue picture](picture.png)\n\n![A PDF page](page.pdf)\n\n"
+                "---\n\n[^1]: The text of the footnote.\n")) {
+    return false;
+  }
+  if (!picture.save(data.filePath(repository, u"Viewer/picture.png"_s))) {
+    return false;
+  }
+  QPdfWriter pdf(data.filePath(repository, u"Viewer/page.pdf"_s));
+  QPainter painter(&pdf);
+  QFont font = painter.font();
+  font.setPointSize(48);
+  painter.setFont(font);
+  painter.drawText(QRect(0, 0, pdf.width(), pdf.height() / 4), Qt::AlignCenter,
+                   u"A page of a PDF file"_s);
+  return painter.end();
+}
+
 } // namespace
 
 class tst_App : public QObject {
@@ -159,6 +252,10 @@ private Q_SLOTS:
   void bookmarkedNoteShowsInTheSidebar();
   void firstStartOpensTheIntroductionNote();
   void startOpensTheLastNote();
+  void longCodeLineDoesNotWidenThePage();
+  void longNoteCreatesOnlyTheVisibleDelegates();
+  void negativeImageWidthShowsTheNaturalWidth();
+  void openedNoteStartsAtItsTop();
   void saveShots_data();
   void saveShots();
 };
@@ -597,6 +694,111 @@ void tst_App::startOpensTheLastNote() {
   QTRY_COMPARE(app.workspace().notePath(), u"b.md"_s);
 }
 
+void tst_App::longCodeLineDoesNotWidenThePage() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"code.md"_s,
+                   "```\n" + QByteArray(400, 'x') + "\n```\n\nAfter\n"));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QQuickItem *view = viewOfNote(app, window, u"code.md"_s);
+  QVERIFY(view);
+  QTRY_COMPARE(view->property("count").toInt(), 2);
+  QQuickItem *row = rowAt(view, 0);
+  QVERIFY(row);
+  auto *code = row->findChild<QQuickItem *>(u"codeFlickable"_s);
+  QVERIFY(code);
+
+  QCOMPARE_GT(code->property("contentWidth").toReal(), code->width());
+  QCOMPARE_LE(view->property("contentWidth").toReal(), view->width());
+  const qreal right = sceneRect(view).right();
+  const QList<QQuickItem *> items = unclippedTree(row);
+  for (const QQuickItem *item : items) {
+    QVERIFY2(sceneRect(item).right() <= right,
+             qPrintable(u"%1 ends at %2"_s.arg(
+                 QString::fromLatin1(item->metaObject()->className()),
+                 QString::number(sceneRect(item).right()))));
+  }
+}
+
+void tst_App::longNoteCreatesOnlyTheVisibleDelegates() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"long.md"_s, paragraphs("Paragraph", 5000)));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+
+  QQuickItem *view = viewOfNote(app, window, u"long.md"_s);
+
+  QVERIFY(view);
+  QTRY_COMPARE(view->property("count").toInt(), 5000);
+  auto *content = view->property("contentItem").value<QQuickItem *>();
+  QVERIFY(content);
+  const QList<QQuickItem *> children = content->childItems();
+  const auto rows =
+      std::ranges::count(children, u"markdownRow"_s, &QObject::objectName);
+  QCOMPARE_GT(rows, 0);
+  QCOMPARE_LT(rows, 200);
+}
+
+void tst_App::negativeImageWidthShowsTheNaturalWidth() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"image.md"_s,
+                   "<img src=\"dot.png\" width=\"-40\">\n"));
+  QImage dot(30, 20, QImage::Format_ARGB32);
+  dot.fill(Qt::red);
+  QVERIFY(dot.save(data.filePath(*repository, u"dot.png"_s)));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+
+  QQuickItem *view = viewOfNote(app, window, u"image.md"_s);
+
+  QVERIFY(view);
+  QTRY_COMPARE(view->property("count").toInt(), 1);
+  QQuickItem *row = rowAt(view, 0);
+  QVERIFY(row);
+  auto *image = row->findChild<QQuickItem *>(u"noteImage"_s);
+  QVERIFY(image);
+  QTRY_VERIFY(image->isVisible());
+  QCOMPARE(image->width(), 30.0);
+}
+
+void tst_App::openedNoteStartsAtItsTop() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, paragraphs("Alpha", 300)));
+  QVERIFY(data.put(*repository, u"b.md"_s, paragraphs("Beta", 300)));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QQuickItem *view = viewOfNote(app, window, u"a.md"_s);
+  QVERIFY(view);
+  QTRY_COMPARE(view->property("count").toInt(), 300);
+  QVERIFY(view->setProperty("contentY", 4000.0));
+  QTRY_COMPARE_GT(topRow(view), 50);
+
+  app.workspace().setNotePath(u"b.md"_s);
+
+  QTRY_COMPARE(app.workspace().notePath(), u"b.md"_s);
+  QTRY_COMPARE(topRow(view), 0);
+}
+
 void tst_App::saveShots_data() {
   QTest::addColumn<QSize>("size");
   QTest::addColumn<QString>("state");
@@ -612,6 +814,8 @@ void tst_App::saveShots_data() {
   QTest::newRow("390-sidebar") << phone << u"sidebar"_s;
   QTest::newRow("390-selection") << phone << u"selection"_s;
   QTest::newRow("390-new-note") << phone << u"new note"_s;
+  QTest::newRow("1280-viewer") << wide << u"viewer"_s;
+  QTest::newRow("390-viewer") << phone << u"viewer"_s;
 }
 
 // Not a test: with QTZETTEL_SHOTS set to a folder, saves the main window there
@@ -690,6 +894,10 @@ void tst_App::saveShots() {
     QVERIFY(sidebar);
     QVERIFY(QMetaObject::invokeMethod(sidebar, "settingsRequested"));
     QTRY_VERIFY(window->findChild<QQuickItem *>(u"configurationPage"_s));
+  } else if (state == u"viewer"_s) {
+    QVERIFY(writeDialect(data, *repository));
+    app.workspace().setNotePath(u"Viewer/dialect.md"_s);
+    QTRY_COMPARE(app.workspace().notePath(), u"Viewer/dialect.md"_s);
   } else if (state == u"bin"_s) {
     notes->moveToBin({u"ideas.md"_s, u"Journal"_s});
     QTRY_COMPARE(list->property("count").toInt(), 3);

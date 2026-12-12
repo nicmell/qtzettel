@@ -1,0 +1,300 @@
+#include "richtextwriter.h"
+
+#include "notemetadata.h"
+
+#include <QByteArray>
+
+#include <optional>
+#include <ranges>
+#include <utility>
+
+using namespace Qt::StringLiterals;
+
+namespace {
+
+QString escaped(QStringView text) { return text.toString().toHtmlEscaped(); }
+
+QString anchorStart(const QString &href, const QString &style) {
+  return u"<a href=\"%1\" style=\"%2\">"_s.arg(escaped(href), style);
+}
+
+bool isLoadableScheme(const QString &scheme) {
+  return scheme == u"http" || scheme == u"https" || scheme == u"file" ||
+         scheme == u"data";
+}
+
+// The text of a node with no children, or none for a node whose text is in its
+// children.
+std::optional<QString> ownTextOf(const InlineNode &node) {
+  switch (node.type) {
+  case InlineType::Text:
+  case InlineType::Math:
+  case InlineType::ColorSample:
+    return node.text;
+  case InlineType::Tag:
+    return u'#' + node.text;
+  case InlineType::Author:
+    return u'@' + node.text;
+  case InlineType::SoftBreak:
+    return u" "_s;
+  case InlineType::HardBreak:
+    return u"\n"_s;
+  case InlineType::FootnoteReference:
+    return QString::number(node.number);
+  case InlineType::Variable:
+    return u"${"_s + node.text + u"}$"_s;
+  default:
+    return std::nullopt;
+  }
+}
+
+} // namespace
+
+QString cssColorOf(const QColor &color) {
+  return u"rgba(%1,%2,%3,%4)"_s.arg(color.red())
+      .arg(color.green())
+      .arg(color.blue())
+      .arg(color.alpha());
+}
+
+QString viewerHref(QStringView kind, const QString &value) {
+  return u"qtzettel-"_s + kind + u':' +
+         QString::fromLatin1(QUrl::toPercentEncoding(value));
+}
+
+QString plainAnchor(const QString &href, const QColor &color,
+                    const QString &text) {
+  return anchorStart(
+             href, u"color:%1;text-decoration:none"_s.arg(cssColorOf(color))) +
+         escaped(text) + u"</a>"_s;
+}
+
+QUrl imageUrlOf(const QString &source, const RichTextContext &context) {
+  if (!hasUriScheme(source)) {
+    return context.imageFiles.value(source);
+  }
+  const QUrl url(source);
+  return isLoadableScheme(url.scheme()) ? url : QUrl();
+}
+
+QString plainTextOf(const QList<InlineNode> &nodes) {
+  QString text;
+  std::vector<const InlineNode *> pending;
+  pending.reserve(static_cast<std::size_t>(nodes.size()));
+  for (const InlineNode &node : std::views::reverse(nodes)) {
+    pending.push_back(&node);
+  }
+  while (!pending.empty()) {
+    const InlineNode *node = pending.back();
+    pending.pop_back();
+    if (const std::optional<QString> own = ownTextOf(*node)) {
+      text += *own;
+      continue;
+    }
+    for (const InlineNode &child : std::views::reverse(node->children)) {
+      pending.push_back(&child);
+    }
+  }
+  return text;
+}
+
+RichTextWriter::RichTextWriter(const RichTextContext &context, int firstSpoiler)
+    : m_context(&context), m_nextSpoiler(firstSpoiler) {}
+
+void RichTextWriter::write(const QList<InlineNode> &nodes) {
+  for (const InlineNode &node : std::views::reverse(nodes)) {
+    m_steps.push_back({.node = &node, .close = {}, .endsAnchor = false});
+  }
+  while (!m_steps.empty()) {
+    const Step step = std::move(m_steps.back());
+    m_steps.pop_back();
+    if (step.node != nullptr) {
+      writeNode(*step.node);
+      continue;
+    }
+    m_html += step.close;
+    if (step.endsAnchor) {
+      --m_anchors;
+    }
+  }
+}
+
+QString RichTextWriter::html() const { return m_html; }
+
+int RichTextWriter::nextSpoiler() const { return m_nextSpoiler; }
+
+void RichTextWriter::writeNode(const InlineNode &node) {
+  switch (node.type) {
+  case InlineType::Text:
+    writeText(node.text);
+    break;
+  case InlineType::Strong:
+    open(u"<b>"_s, node, u"</b>"_s);
+    break;
+  case InlineType::Emphasis:
+    open(u"<i>"_s, node, u"</i>"_s);
+    break;
+  case InlineType::Underline:
+    open(u"<u>"_s, node, u"</u>"_s);
+    break;
+  case InlineType::Strike:
+    open(u"<s>"_s, node, u"</s>"_s);
+    break;
+  case InlineType::Superscript:
+    open(u"<sup>"_s, node, u"</sup>"_s);
+    break;
+  case InlineType::Subscript:
+    open(u"<sub>"_s, node, u"</sub>"_s);
+    break;
+  case InlineType::Mark:
+    open(u"<span style=\"background-color:%1\">"_s.arg(
+             cssColorOf(m_context->colors.mark)),
+         node, u"</span>"_s);
+    break;
+  case InlineType::Spoiler:
+    writeSpoiler(node);
+    break;
+  case InlineType::Code:
+    writeCode(plainTextOf(node.children));
+    break;
+  // D6
+  case InlineType::Math:
+    writeCode(node.text);
+    break;
+  case InlineType::Link:
+  case InlineType::WikiLink:
+    writeLink(node);
+    break;
+  case InlineType::Image:
+    writeImage(node);
+    break;
+  case InlineType::FootnoteReference:
+    writeFootnoteReference(node);
+    break;
+  case InlineType::SoftBreak:
+    writeText(u" ");
+    break;
+  case InlineType::HardBreak:
+    m_html += u"<br/>"_s;
+    break;
+  case InlineType::Tag:
+    writeAnchor(viewerHref(u"tag", node.text), m_context->colors.link,
+                u'#' + node.text);
+    break;
+  case InlineType::Author:
+    writeAnchor(viewerHref(u"author", node.text), m_context->colors.link,
+                u'@' + node.text);
+    break;
+  case InlineType::Variable:
+    writeVariable(node.text);
+    break;
+  case InlineType::ColorSample:
+    writeColorSample(node.text);
+    break;
+  }
+}
+
+void RichTextWriter::open(const QString &html, const InlineNode &node,
+                          const QString &close) {
+  m_html += html;
+  m_steps.push_back({.node = nullptr, .close = close, .endsAnchor = false});
+  pushChildren(node);
+}
+
+void RichTextWriter::pushChildren(const InlineNode &node) {
+  for (const InlineNode &child : std::views::reverse(node.children)) {
+    m_steps.push_back({.node = &child, .close = {}, .endsAnchor = false});
+  }
+}
+
+void RichTextWriter::writeText(QStringView text) { m_html += escaped(text); }
+
+void RichTextWriter::writeCode(const QString &text) {
+  m_html += u"<span style=\"font-family:'%1';background-color:%2\">"_s.arg(
+      m_context->codeFamily, cssColorOf(m_context->colors.code));
+  writeText(text);
+  m_html += u"</span>"_s;
+}
+
+// LINK-10: a link with a URI scheme keeps its URL. Each other link holds its
+// target as written, which the router resolves.
+void RichTextWriter::writeLink(const InlineNode &node) {
+  if (m_anchors > 0) {
+    pushChildren(node);
+    return;
+  }
+  const bool outside = hasUriScheme(node.target);
+  const bool valid =
+      outside ||
+      m_context->links
+              .resolve({.target = node.target, .notePath = m_context->notePath})
+              .kind != LinkKind::Invalid;
+  const QColor &color =
+      valid ? m_context->colors.link : m_context->colors.invalidLink;
+  const QString start =
+      anchorStart(outside ? node.target : viewerHref(u"link", node.target),
+                  u"color:%1"_s.arg(cssColorOf(color)));
+  if (node.children.isEmpty()) {
+    m_html += start + escaped(node.target) + u"</a>"_s;
+    return;
+  }
+  m_html += start;
+  ++m_anchors;
+  m_steps.push_back({.node = nullptr, .close = u"</a>"_s, .endsAnchor = true});
+  pushChildren(node);
+}
+
+void RichTextWriter::writeAnchor(const QString &href, const QColor &color,
+                                 const QString &text) {
+  if (m_anchors > 0) {
+    writeText(text);
+    return;
+  }
+  m_html += plainAnchor(href, color, text);
+}
+
+// An image among other content is a link with its alt text, which opens the
+// image.
+void RichTextWriter::writeImage(const InlineNode &node) {
+  const QString alt = plainTextOf(node.children);
+  const QString text = alt.isEmpty() ? node.target : alt;
+  const QUrl url = imageUrlOf(node.target, *m_context);
+  if (url.isEmpty()) {
+    writeText(text);
+    return;
+  }
+  writeAnchor(url.toString(QUrl::FullyEncoded), m_context->colors.link, text);
+}
+
+void RichTextWriter::writeFootnoteReference(const InlineNode &node) {
+  m_html += u"<sup>"_s;
+  writeAnchor(viewerHref(u"footnote", QString::number(node.number)),
+              m_context->colors.link, QString::number(node.number));
+  m_html += u"</sup>"_s;
+}
+
+// A hidden spoiler holds only its text, so that no mark gives it another
+// color.
+void RichTextWriter::writeSpoiler(const InlineNode &node) {
+  const int number = m_nextSpoiler++;
+  if (m_context->shownSpoilers.contains(number) || m_anchors > 0) {
+    pushChildren(node);
+    return;
+  }
+  const QString color = cssColorOf(m_context->colors.spoiler);
+  m_html += anchorStart(
+      viewerHref(u"spoiler", QString::number(number)),
+      u"color:%1;background-color:%1;text-decoration:none"_s.arg(color));
+  m_html += escaped(plainTextOf(node.children));
+  m_html += u"</a>"_s;
+}
+
+void RichTextWriter::writeColorSample(const QString &color) {
+  m_html += u"<span style=\"background-color:%1\">&nbsp;&nbsp;&nbsp;</span>"
+            "&nbsp;"_s.arg(color.toHtmlEscaped());
+  writeText(color);
+}
+
+void RichTextWriter::writeVariable(const QString &name) {
+  writeText(u"${"_s + name + u"}$"_s);
+}

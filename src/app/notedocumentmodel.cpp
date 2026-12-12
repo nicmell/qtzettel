@@ -1,0 +1,599 @@
+#include "notedocumentmodel.h"
+
+#include "codefont.h"
+#include "markdownparser.h"
+
+#include <QMetaObject>
+
+#include <algorithm>
+#include <array>
+#include <optional>
+#include <ranges>
+#include <utility>
+#include <vector>
+
+using namespace Qt::StringLiterals;
+
+namespace {
+
+// The indent of each level of the contents, in pixels.
+constexpr int contentsIndent = 20;
+constexpr std::array bullets{u'•', u'◦', u'▪'};
+
+// A paragraph that holds images and nothing else but space.
+bool holdsOnlyImages(const QList<InlineNode> &nodes) {
+  bool image = false;
+  for (const InlineNode &node : nodes) {
+    if (node.type == InlineType::Image) {
+      image = true;
+    } else if (node.type != InlineType::SoftBreak &&
+               node.type != InlineType::HardBreak &&
+               (node.type != InlineType::Text ||
+                !node.text.trimmed().isEmpty())) {
+      return false;
+    }
+  }
+  return image;
+}
+
+int spoilersIn(const QList<InlineNode> &nodes) {
+  int count = 0;
+  std::vector<const InlineNode *> pending;
+  pending.reserve(static_cast<std::size_t>(nodes.size()));
+  for (const InlineNode &node : nodes) {
+    pending.push_back(&node);
+  }
+  while (!pending.empty()) {
+    const InlineNode *node = pending.back();
+    pending.pop_back();
+    count += node->type == InlineType::Spoiler ? 1 : 0;
+    for (const InlineNode &child : node->children) {
+      pending.push_back(&child);
+    }
+  }
+  return count;
+}
+
+InlineNode codeNodeOf(const QString &text) {
+  InlineNode code;
+  code.type = InlineType::Code;
+  InlineNode content;
+  content.text = text;
+  code.children.append(std::move(content));
+  return code;
+}
+
+// The inline content of `root` and of the blocks inside it, in their order.
+void appendTextsOf(const MarkdownBlock &root, QList<QList<InlineNode>> &texts) {
+  std::vector<const MarkdownBlock *> pending{&root};
+  while (!pending.empty()) {
+    const MarkdownBlock *block = pending.back();
+    pending.pop_back();
+    if (!block->inlines.isEmpty()) {
+      texts.append(block->inlines);
+    }
+    if (block->type == BlockType::CodeBlock ||
+        block->type == BlockType::MathBlock) {
+      texts.append({codeNodeOf(block->text)});
+    }
+    for (const MarkdownBlock &child : std::views::reverse(block->children)) {
+      pending.push_back(&child);
+    }
+  }
+}
+
+NoteDocumentModel::Task taskOf(TaskState state) {
+  switch (state) {
+  case TaskState::None:
+    return NoteDocumentModel::Task::None;
+  case TaskState::Open:
+    return NoteDocumentModel::Task::Open;
+  case TaskState::Done:
+    return NoteDocumentModel::Task::Done;
+  }
+  return NoteDocumentModel::Task::None;
+}
+
+QString preHtml(const QString &code, const QString &family) {
+  return u"<pre style=\"margin-top:0;margin-bottom:0;font-family:'%1'\">%2"
+         "</pre>"_s.arg(family, code.toHtmlEscaped());
+}
+
+} // namespace
+
+// Flattens the blocks of a note into the rows of the view.
+class NoteDocumentModel::RowBuilder {
+public:
+  // The footnotes come after a rule.
+  void addAll(const QList<MarkdownBlock> &blocks) {
+    bool footnotes = false;
+    for (const MarkdownBlock &block : blocks) {
+      if (block.type == BlockType::FootnoteDefinition && !footnotes) {
+        footnotes = true;
+        append(Kind::Rule, block, {});
+      }
+      addTree(block);
+    }
+  }
+
+  [[nodiscard]] QList<Row> takeRows() { return std::exchange(m_rows, {}); }
+
+private:
+  struct Depths {
+    int list = 0;
+    int quote = 0;
+  };
+
+  // The first row of a list item takes the marker or the task of the item.
+  struct ItemStart {
+    QString marker;
+    Task task = Task::None;
+    int taskLine = -1;
+  };
+
+  // A step of the walk of the blocks: a block to add, or the start or the end
+  // of a list item.
+  struct Step {
+    enum class Action { Add, StartItem, EndItem };
+
+    Action action = Action::Add;
+    const MarkdownBlock *block = nullptr;
+    Depths depths;
+    // StartItem: the bullet or the number of the item.
+    QString marker;
+  };
+
+  void addTree(const MarkdownBlock &root) {
+    m_steps.push_back({.action = Step::Action::Add,
+                       .block = &root,
+                       .depths = {},
+                       .marker = {}});
+    while (!m_steps.empty()) {
+      const Step step = std::move(m_steps.back());
+      m_steps.pop_back();
+      take(step);
+    }
+  }
+
+  void take(const Step &step) {
+    switch (step.action) {
+    case Step::Action::Add:
+      add(*step.block, step.depths);
+      break;
+    case Step::Action::StartItem:
+      m_itemStart = ItemStart{.marker = step.marker,
+                              .task = taskOf(step.block->task),
+                              .taskLine = step.block->firstLine};
+      break;
+    // An empty item gives an empty row for its marker.
+    case Step::Action::EndItem:
+      if (m_itemStart) {
+        append(Kind::Text, *step.block, step.depths).texts = {{}};
+      }
+      break;
+    }
+  }
+
+  Row &append(Kind kind, const MarkdownBlock &block, Depths depths) {
+    Row row;
+    row.kind = kind;
+    row.line = block.firstLine;
+    row.listDepth = depths.list;
+    row.quoteDepth = depths.quote;
+    if (m_itemStart) {
+      row.task = m_itemStart->task;
+      row.marker = row.task == Task::None ? m_itemStart->marker : QString();
+      row.taskLine = m_itemStart->taskLine;
+      m_itemStart.reset();
+    }
+    return m_rows.emplace_back(std::move(row));
+  }
+
+  void add(const MarkdownBlock &block, Depths depths) {
+    switch (block.type) {
+    case BlockType::Heading:
+      addText(Kind::Heading, block, depths);
+      break;
+    case BlockType::Paragraph:
+      addParagraph(block, depths);
+      break;
+    case BlockType::Quote:
+      pushChildren(block, {.list = depths.list, .quote = depths.quote + 1});
+      break;
+    case BlockType::List:
+      pushList(block, depths);
+      break;
+    case BlockType::ListItem:
+      pushItem(block, {}, depths);
+      break;
+    case BlockType::CodeBlock:
+      append(Kind::Code, block, depths).code = block.text;
+      break;
+    case BlockType::MathBlock:
+      append(Kind::Math, block, depths).code = block.text;
+      break;
+    case BlockType::Table:
+      addTable(block, depths);
+      break;
+    case BlockType::Rule:
+      append(Kind::Rule, block, depths);
+      break;
+    case BlockType::FootnoteDefinition:
+      addFootnote(block);
+      break;
+    case BlockType::Contents:
+      append(Kind::Contents, block, depths);
+      break;
+    }
+  }
+
+  void addText(Kind kind, const MarkdownBlock &block, Depths depths) {
+    Row &row = append(kind, block, depths);
+    row.level = block.level;
+    row.texts = {block.inlines};
+    countSpoilers(row);
+  }
+
+  // A paragraph of images gives a row for each image.
+  void addParagraph(const MarkdownBlock &block, Depths depths) {
+    if (!holdsOnlyImages(block.inlines)) {
+      addText(Kind::Text, block, depths);
+      return;
+    }
+    for (const InlineNode &node : block.inlines) {
+      if (node.type != InlineType::Image) {
+        continue;
+      }
+      Row &row = append(Kind::Image, block, depths);
+      row.imageSource = node.target;
+      const QString alt = plainTextOf(node.children);
+      row.alt = alt.isEmpty() ? node.target : alt;
+      row.imageWidth = std::max(node.width, 0);
+    }
+  }
+
+  // The last child goes on the stack first, so that the first one comes out
+  // first.
+  void pushChildren(const MarkdownBlock &block, Depths depths) {
+    for (const MarkdownBlock &child : std::views::reverse(block.children)) {
+      m_steps.push_back({.action = Step::Action::Add,
+                         .block = &child,
+                         .depths = depths,
+                         .marker = {}});
+    }
+  }
+
+  void pushList(const MarkdownBlock &list, Depths depths) {
+    const Depths inner{.list = depths.list + 1, .quote = depths.quote};
+    const QString bullet(
+        bullets.at(static_cast<std::size_t>(depths.list) % bullets.size()));
+    for (qsizetype item = list.children.size() - 1; item >= 0; --item) {
+      pushItem(list.children.at(item),
+               list.ordered ? u"%1."_s.arg(list.start + item) : bullet, inner);
+    }
+  }
+
+  void pushItem(const MarkdownBlock &item, const QString &marker,
+                Depths depths) {
+    m_steps.push_back({.action = Step::Action::EndItem,
+                       .block = &item,
+                       .depths = depths,
+                       .marker = {}});
+    pushChildren(item, depths);
+    m_steps.push_back({.action = Step::Action::StartItem,
+                       .block = &item,
+                       .depths = depths,
+                       .marker = marker});
+  }
+
+  void addTable(const MarkdownBlock &table, Depths depths) {
+    Row &row = append(Kind::Table, table, depths);
+    for (const QList<TableCell> &cells : table.rows) {
+      row.columns = std::max(row.columns, static_cast<int>(cells.size()));
+    }
+    for (const QList<TableCell> &cells : table.rows) {
+      for (int column = 0; column < row.columns; ++column) {
+        row.texts.append(cells.value(column).inlines);
+      }
+    }
+    const QList<TableCell> header = table.rows.value(0);
+    for (int column = 0; column < row.columns; ++column) {
+      row.alignments.append(static_cast<int>(
+          header
+              .value(column,
+                     TableCell{.inlines = {}, .alignment = Qt::AlignLeft})
+              .alignment));
+    }
+    countSpoilers(row);
+  }
+
+  void addFootnote(const MarkdownBlock &footnote) {
+    Row &row = append(Kind::Footnote, footnote, {});
+    row.marker = u"%1."_s.arg(footnote.number);
+    appendTextsOf(footnote, row.texts);
+    countSpoilers(row);
+  }
+
+  void countSpoilers(Row &row) {
+    row.firstSpoiler = m_spoilers;
+    for (const QList<InlineNode> &nodes : std::as_const(row.texts)) {
+      m_spoilers += spoilersIn(nodes);
+    }
+  }
+
+  QList<Row> m_rows;
+  std::vector<Step> m_steps;
+  std::optional<ItemStart> m_itemStart;
+  int m_spoilers = 0;
+};
+
+NoteDocumentModel::NoteDocumentModel(QObject *parent)
+    : QAbstractListModel(parent) {
+  m_context.codeFamily = ::codeFont().family();
+}
+
+Workspace *NoteDocumentModel::workspace() const { return m_workspace; }
+
+void NoteDocumentModel::setWorkspace(Workspace *workspace) {
+  if (workspace == m_workspace) {
+    return;
+  }
+  if (m_workspace) {
+    disconnect(m_workspace, nullptr, this, nullptr);
+  }
+  m_workspace = workspace;
+  if (m_workspace) {
+    connect(m_workspace, &Workspace::noteChanged, this,
+            &NoteDocumentModel::rebuild);
+  }
+  Q_EMIT workspaceChanged();
+  rebuild();
+}
+
+AppConfiguration *NoteDocumentModel::configuration() const {
+  return m_configuration;
+}
+
+void NoteDocumentModel::setConfiguration(AppConfiguration *configuration) {
+  if (configuration == m_configuration) {
+    return;
+  }
+  m_configuration = configuration;
+  Q_EMIT configurationChanged();
+}
+
+QColor NoteDocumentModel::linkColor() const { return m_context.colors.link; }
+
+void NoteDocumentModel::setLinkColor(const QColor &color) {
+  setColor(&RichTextColors::link, color);
+}
+
+QColor NoteDocumentModel::invalidLinkColor() const {
+  return m_context.colors.invalidLink;
+}
+
+void NoteDocumentModel::setInvalidLinkColor(const QColor &color) {
+  setColor(&RichTextColors::invalidLink, color);
+}
+
+QColor NoteDocumentModel::markColor() const { return m_context.colors.mark; }
+
+void NoteDocumentModel::setMarkColor(const QColor &color) {
+  setColor(&RichTextColors::mark, color);
+}
+
+QColor NoteDocumentModel::codeColor() const { return m_context.colors.code; }
+
+void NoteDocumentModel::setCodeColor(const QColor &color) {
+  setColor(&RichTextColors::code, color);
+}
+
+QColor NoteDocumentModel::spoilerColor() const {
+  return m_context.colors.spoiler;
+}
+
+void NoteDocumentModel::setSpoilerColor(const QColor &color) {
+  setColor(&RichTextColors::spoiler, color);
+}
+
+QFont NoteDocumentModel::codeFont() { return ::codeFont(); }
+
+int NoteDocumentModel::rowForLine(int line) const {
+  const auto exact = std::ranges::find(m_rows, line, &Row::line);
+  if (exact != m_rows.cend()) {
+    return static_cast<int>(std::distance(m_rows.cbegin(), exact));
+  }
+  // The footnotes come last, whatever their lines.
+  int found = m_rows.isEmpty() ? -1 : 0;
+  for (qsizetype row = 0; row < m_rows.size(); ++row) {
+    const Row &candidate = m_rows.at(row);
+    if (candidate.kind != Kind::Footnote && candidate.line <= line) {
+      found = static_cast<int>(row);
+    }
+  }
+  return found;
+}
+
+int NoteDocumentModel::lineAt(int row) const {
+  return row >= 0 && row < m_rows.size() ? m_rows.at(row).line : -1;
+}
+
+int NoteDocumentModel::rowCount(const QModelIndex &parent) const {
+  return parent.isValid() ? 0 : static_cast<int>(m_rows.size());
+}
+
+QVariant NoteDocumentModel::data(const QModelIndex &index, int role) const {
+  if (!checkIndex(index, CheckIndexOption::IndexIsValid |
+                             CheckIndexOption::ParentIsInvalid)) {
+    return {};
+  }
+  const Row &row = m_rows.at(index.row());
+  switch (role) {
+  case KindRole:
+    return QVariant::fromValue(row.kind);
+  case Qt::DisplayRole:
+  case TextRole:
+    return row.html;
+  case LineRole:
+    return row.line;
+  case LevelRole:
+    return row.level;
+  case ListDepthRole:
+    return row.listDepth;
+  case QuoteDepthRole:
+    return row.quoteDepth;
+  case MarkerRole:
+    return row.marker;
+  case TaskRole:
+    return QVariant::fromValue(row.task);
+  case CodeRole:
+    return row.code;
+  case CellsRole:
+    return row.cells;
+  case ColumnsRole:
+    return row.columns;
+  case AlignmentsRole:
+    return QVariant::fromValue(row.alignments);
+  case SourceRole:
+    return imageUrlOf(row.imageSource, m_context);
+  case AltRole:
+    return row.alt;
+  case ImageWidthRole:
+    return row.imageWidth;
+  default:
+    return {};
+  }
+}
+
+QHash<int, QByteArray> NoteDocumentModel::roleNames() const {
+  return {{KindRole, "kind"},
+          {TextRole, "text"},
+          {LineRole, "line"},
+          {LevelRole, "level"},
+          {ListDepthRole, "listDepth"},
+          {QuoteDepthRole, "quoteDepth"},
+          {MarkerRole, "marker"},
+          {TaskRole, "task"},
+          {CodeRole, "code"},
+          {CellsRole, "cells"},
+          {ColumnsRole, "columns"},
+          {AlignmentsRole, "alignments"},
+          {SourceRole, "source"},
+          {AltRole, "alt"},
+          {ImageWidthRole, "imageWidth"}};
+}
+
+void NoteDocumentModel::rebuild() {
+  QList<Row> rows;
+  QList<NoteHeading> headings;
+  const QString path = m_workspace ? m_workspace->notePath() : QString();
+  const bool sameNote = path == m_context.notePath;
+  if (!sameNote) {
+    m_context.shownSpoilers.clear();
+  }
+  m_context.notePath = path;
+  if (!path.isEmpty()) {
+    const NoteContent &note = m_workspace->note();
+    m_context.links = note.links;
+    m_context.imageFiles.clear();
+    for (const auto [source, file] : note.images.asKeyValueRange()) {
+      m_context.imageFiles.insert(
+          source, file.isEmpty() ? QUrl() : m_workspace->fileUrl(file));
+    }
+    const MarkdownDocument document = MarkdownParser::parse(note.text);
+    headings = headingsOf(document);
+    RowBuilder builder;
+    builder.addAll(document.blocks);
+    rows = builder.takeRows();
+  }
+  beginResetModel();
+  m_headings = std::move(headings);
+  m_rows = std::move(rows);
+  for (Row &row : m_rows) {
+    render(row);
+  }
+  endResetModel();
+  Q_EMIT rowsRebuilt(sameNote);
+}
+
+void NoteDocumentModel::setColor(QColor RichTextColors::*color,
+                                 const QColor &value) {
+  if (m_context.colors.*color == value) {
+    return;
+  }
+  m_context.colors.*color = value;
+  Q_EMIT colorsChanged();
+  scheduleRender();
+}
+
+void NoteDocumentModel::scheduleRender() {
+  if (m_renderScheduled) {
+    return;
+  }
+  m_renderScheduled = true;
+  QMetaObject::invokeMethod(this, &NoteDocumentModel::renderAll,
+                            Qt::QueuedConnection);
+}
+
+void NoteDocumentModel::renderAll() {
+  m_renderScheduled = false;
+  if (m_rows.isEmpty()) {
+    return;
+  }
+  for (Row &row : m_rows) {
+    render(row);
+  }
+  Q_EMIT dataChanged(index(0), index(rowCount() - 1), {TextRole, CellsRole});
+}
+
+void NoteDocumentModel::render(Row &row) const {
+  QStringList html;
+  html.reserve(row.texts.size());
+  int spoiler = row.firstSpoiler;
+  for (const QList<InlineNode> &nodes : std::as_const(row.texts)) {
+    RichTextWriter writer(m_context, spoiler);
+    writer.write(nodes);
+    html.append(writer.html());
+    spoiler = writer.nextSpoiler();
+  }
+  switch (row.kind) {
+  case Kind::Heading:
+  case Kind::Text:
+    row.html = html.value(0);
+    break;
+  case Kind::Footnote:
+    row.html = html.join(u"<br/>"_s);
+    break;
+  case Kind::Table:
+    row.cells = html;
+    break;
+  case Kind::Code:
+  case Kind::Math:
+    row.html = preHtml(row.code, m_context.codeFamily);
+    break;
+  case Kind::Contents:
+    row.html = contentsHtml();
+    break;
+  case Kind::Image:
+  case Kind::Rule:
+    break;
+  }
+}
+
+// TOC-01: each heading of the note, as a link to its line.
+QString NoteDocumentModel::contentsHtml() const {
+  if (m_headings.isEmpty()) {
+    return {};
+  }
+  const int top = std::ranges::min(m_headings, {}, &NoteHeading::level).level;
+  QString html;
+  for (const NoteHeading &heading : m_headings) {
+    html +=
+        u"<p style=\"margin-top:0;margin-bottom:0;margin-left:%1px\">"_s.arg(
+            (heading.level - top) * contentsIndent) +
+        plainAnchor(viewerHref(u"line", QString::number(heading.line)),
+                    m_context.colors.link, heading.text) +
+        u"</p>"_s;
+  }
+  return html;
+}

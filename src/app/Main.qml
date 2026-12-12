@@ -105,6 +105,7 @@ ApplicationWindow {
         NotePane {
             visible: !window.compact || window.workspace.notePath !== ""
             workspace: window.workspace
+            configuration: window.configuration
             showsBackButton: window.compact
             Layout.fillWidth: true
             Layout.fillHeight: true
