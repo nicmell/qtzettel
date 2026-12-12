@@ -20,7 +20,8 @@ ListView {
     readonly property alias currentMatch: document.currentMatch
     readonly property MapTokens maps: Theme.maps as MapTokens
     readonly property real margin: view.width >= 600 ? view.maps.spacing.padding.paddingLG : view.maps.spacing.padding.paddingBase
-    readonly property real columnWidth: Math.min(720, view.width - 2 * view.margin)
+    readonly property real widestColumn: 720
+    readonly property real columnWidth: Math.min(view.widestColumn, view.width - 2 * view.margin)
     readonly property real columnX: Math.round((view.width - view.columnWidth) / 2)
     // The source line at the top of the view before a reset of the rows, and
     // how far the view is scrolled into the row of that line.
@@ -180,6 +181,7 @@ ListView {
                 width: view.width
                 columnX: view.columnX
                 columnWidth: view.columnWidth
+                widestColumn: view.widestColumn
                 zoom: view.zoom
             }
         }

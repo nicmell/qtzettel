@@ -338,6 +338,7 @@ private Q_SLOTS:
   void taskTapKeepsThePlaceInATallRow();
   void taskOfAnImageShowsItsCheckbox();
   void folderLinkToTheShownFolderShowsTheList();
+  void resizeKeepsTheImageShown();
   void saveShots_data();
   void saveShots();
 };
@@ -1569,6 +1570,37 @@ void tst_App::folderLinkToTheShownFolderShowsTheList() {
   QVERIFY(clickLink(window, text));
 
   QTRY_COMPARE(app.workspace().notePath(), QString());
+}
+
+void tst_App::resizeKeepsTheImageShown() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(
+      data.put(*repository, u"image.md"_s, "![A wide picture](wide.png)\n"));
+  QImage wide(800, 200, QImage::Format_ARGB32);
+  wide.fill(Qt::red);
+  QVERIFY(wide.save(data.filePath(*repository, u"wide.png"_s)));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QQuickItem *view = viewOfNote(app, window, u"image.md"_s);
+  QVERIFY(view);
+  QTRY_COMPARE(view->property("count").toInt(), 1);
+  QQuickItem *row = rowAt(view, 0);
+  QVERIFY(row);
+  auto *image = row->findChild<QQuickItem *>(u"noteImage"_s);
+  QVERIFY(image);
+  QTRY_VERIFY(image->isVisible());
+  QSignalSpy hidden(image, &QQuickItem::visibleChanged);
+  const qreal width = view->width();
+
+  window->resize(1600, 800);
+
+  QTRY_VERIFY(view->width() > width);
+  QCOMPARE(hidden.count(), 0);
 }
 
 void tst_App::saveShots_data() {
