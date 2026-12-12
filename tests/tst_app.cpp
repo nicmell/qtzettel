@@ -7,6 +7,8 @@
 #include "gitlibrary.h"
 #include "gitrepository.h"
 #include "gittesting.h"
+#include "keylistmodel.h"
+#include "keymanager.h"
 #include "knownhosts.h"
 #include "notedocumentmodel.h"
 #include "notelistmodel.h"
@@ -550,6 +552,7 @@ private Q_SLOTS:
   void cloneDialogTakesTheCommitterOfTheAccount();
   void setupFormFollowsTheUrlKind();
   void hostKeyDialogShowsTheFingerprint();
+  void sshKeyChangesOnTheSyncPage();
   void saveShots_data();
   void saveShots();
 
@@ -3101,6 +3104,59 @@ void tst_App::hostKeyDialogShowsTheFingerprint() {
   QVERIFY(QMetaObject::invokeMethod(dialog, "accept"));
   QTRY_VERIFY(answer.isFinished());
   QVERIFY(answer.result());
+}
+
+void tst_App::sshKeyChangesOnTheSyncPage() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const AppPaths paths(data.path());
+  const auto first = KeyManager::generate(u"A"_s, thursdayMorning());
+  const auto second = KeyManager::generate(u"B"_s, thursdayMorning());
+  QVERIFY2(first, errorOf(first).constData());
+  QVERIFY2(second, errorOf(second).constData());
+  QVERIFY(KeyManager::add(paths, first->key));
+  QVERIFY(KeyManager::add(paths, second->key));
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  SyncSettings sync;
+  sync.remoteUrl = u"git@example.com:notes.git"_s;
+  sync.credential = CredentialKind::Ssh;
+  sync.sshKey = first->key.id;
+  auto registry = RepositoryRegistry::load(paths);
+  QVERIFY2(registry, errorOf(registry).constData());
+  QVERIFY(registry->setSync(repository->id, sync));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+  KeyListModel *keys = app.sync().keys();
+  QTRY_COMPARE(keys->rowCount(), 2);
+  keys->remove(0);
+  QTRY_COMPARE(keys->rowCount(), 1);
+  auto *pages = window->findChild<QQuickItem *>(u"pages"_s);
+  auto *entry = window->findChild<QQuickItem *>(u"syncEntry"_s);
+  QVERIFY(pages);
+  QVERIFY(entry);
+  click(window, entry);
+  QTRY_COMPARE(pages->property("depth").toInt(), 2);
+  QTRY_VERIFY(!pages->property("busy").toBool());
+  auto *page = window->findChild<QQuickItem *>(u"syncPage"_s);
+  QVERIFY(page);
+  const QList<QQuickItem *> boxes = itemsNamed(page, u"sshKeyBox"_s);
+  QCOMPARE(boxes.size(), 1);
+  QTRY_COMPARE(boxes.constFirst()->property("currentIndex").toInt(), 0);
+  auto *change = window->findChild<QQuickItem *>(u"changeKeyButton"_s);
+  QVERIFY(change);
+  auto *fields = window->findChild<QQuickItem *>(u"syncFields"_s);
+  QVERIFY(fields);
+  scrollTo(fields, change);
+  QTRY_VERIFY(QRectF(QPointF(), window->size()).contains(sceneRect(change)));
+
+  click(window, change);
+
+  QTRY_COMPARE(app.workspace().repositories().constFirst().sync.sshKey,
+               second->key.id);
 }
 
 void tst_App::saveShots_data() {

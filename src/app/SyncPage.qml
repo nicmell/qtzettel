@@ -92,6 +92,35 @@ Page {
                 Layout.fillWidth: true
             }
 
+            // GIT-06: a configured SSH remote takes another key, as after the
+            // remove of its key.
+            Label {
+                visible: page.sync.configured && page.sync.usesSsh
+                text: qsTr("SSH key of the remote")
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+
+            SshKeyFields {
+                id: keyFields
+
+                keys: page.sync.keys
+                visible: page.sync.configured && page.sync.usesSsh
+                Layout.fillWidth: true
+            }
+
+            Button {
+                objectName: "changeKeyButton"
+                visible: page.sync.configured && page.sync.usesSsh
+                enabled: keyFields.complete
+                text: qsTr("Use this key")
+                onClicked: actions.changeKey({
+                    sshKey: keyFields.keyId,
+                    privateKey: keyFields.privateKey,
+                    passphrase: keyFields.passphrase
+                })
+            }
+
             Button {
                 objectName: "connectButton"
                 visible: !page.sync.configured
@@ -199,6 +228,10 @@ Page {
 
         function onConnected() {
             setupForm.clearSecret();
+        }
+
+        function onKeyChanged() {
+            keyFields.clear();
         }
     }
 

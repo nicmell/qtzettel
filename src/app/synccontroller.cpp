@@ -198,7 +198,37 @@ bool SyncController::usesGitHub() const {
   return settings().credential == CredentialKind::GitHub;
 }
 
+bool SyncController::usesSsh() const {
+  return settings().credential == CredentialKind::Ssh;
+}
+
 KeyListModel *SyncController::keys() { return &m_keys; }
+
+void SyncController::changeKey(const QVariantMap &setup) {
+  const QUuid id = current();
+  SyncSettings sync = settings();
+  if (sync.credential != CredentialKind::Ssh) {
+    return;
+  }
+  sync.sshKey = QUuid::fromString(textOf(setup, u"sshKey"_s));
+  if (sync.sshKey.isNull()) {
+    sync.sshKey = id;
+  }
+  const auto login = loginOfSetup(sync, setup, id);
+  if (!login) {
+    Q_EMIT failed(login.error());
+    return;
+  }
+  storeSecret(id, sync, *login)
+      .then(this, [this, sync](const std::expected<void, QString> &stored) {
+        if (!stored) {
+          Q_EMIT failed(stored.error());
+          return;
+        }
+        saveSettings(sync);
+        Q_EMIT keyChanged();
+      });
+}
 
 QString SyncController::hostKeyHost() const {
   const std::optional<HostKey> key = m_service->hostKeyQuestion();
@@ -506,6 +536,12 @@ void SyncActions::planReset() {
 void SyncActions::reset() {
   if (m_controller) {
     m_controller->reset();
+  }
+}
+
+void SyncActions::changeKey(const QVariantMap &setup) {
+  if (m_controller) {
+    m_controller->changeKey(setup);
   }
 }
 

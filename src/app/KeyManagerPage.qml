@@ -30,7 +30,7 @@ Page {
         const users = actions.usersOf(row);
         page.removedRow = row;
         removeDialog.title = qsTr("Remove %1").arg(name);
-        removeDialog.text = users.length === 0 ? qsTr("The private key goes away, and no copy of it stays in the app.") : qsTr("These repositories sync with this key: %1. Their sync fails until they get another key.").arg(users.join(", "));
+        removeDialog.text = users.length === 0 ? qsTr("The private key goes away, and no copy of it stays in the app.") : qsTr("These repositories sync with this key: %1. Their sync fails until each gets another key on its sync page.").arg(users.join(", "));
         removeDialog.open();
     }
 
