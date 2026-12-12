@@ -1,5 +1,6 @@
 #include "notemetadata.h"
 
+#include "filenames.h"
 #include "frontmatter.h"
 #include "markdowndocument.h"
 #include "markdownparser.h"
@@ -370,11 +371,6 @@ QDateTime createdOf(const Frontmatter &frontmatter, const NoteSource &note) {
   return dateOfDigits(name.first(digits)).value_or(note.modified);
 }
 
-QString withoutExtension(const QString &fileName) {
-  const qsizetype dot = fileName.lastIndexOf(u'.');
-  return dot > 0 ? fileName.first(dot) : fileName;
-}
-
 // `line` without the marker of an ATX heading.
 QStringView withoutHeadingMarker(QStringView line) {
   const qsizetype hashes = std::distance(
@@ -425,7 +421,7 @@ QString titleOf(const NoteSource &note, const MarkdownDocument &document,
   case TitleSource::FileName:
     break;
   }
-  return title.isEmpty() ? withoutExtension(note.fileName) : title;
+  return title.isEmpty() ? FileNames::stemOf(note.fileName).toString() : title;
 }
 
 } // namespace

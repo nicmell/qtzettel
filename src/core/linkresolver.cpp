@@ -1,5 +1,6 @@
 #include "linkresolver.h"
 
+#include "filenames.h"
 #include "fileoperations.h"
 #include "htmlentities.h"
 #include "textkey.h"
@@ -16,8 +17,7 @@ namespace {
 
 // `path` without the extension of its file name.
 QString withoutExtension(const QString &path) {
-  const qsizetype dot = path.lastIndexOf(u'.');
-  return dot > path.lastIndexOf(u'/') + 1 ? path.first(dot) : path;
+  return pathIn(parentOf(path), FileNames::stemOf(nameOf(path)).toString());
 }
 
 // `path` with no . and .. segments, or none for a path above the root.
@@ -65,21 +65,22 @@ LinkResolver::LinkResolver(const QList<LinkableNote> &notes) {
   QList<LinkableNote> sorted = notes;
   std::ranges::sort(sorted, {}, &LinkableNote::path);
   for (const LinkableNote &note : std::as_const(sorted)) {
+    m_byPath.tryEmplace(comparisonKey(note.path), note.path);
+    m_byPath.tryEmplace(comparisonKey(withoutExtension(note.path)), note.path);
     const QString name = nameOf(note.path);
-    const QStringList keys{comparisonKey(note.path),
-                           comparisonKey(withoutExtension(note.path))};
-    for (const QString &key : keys) {
-      if (!m_byPath.contains(key)) {
-        m_byPath.insert(key, note.path);
-      }
-    }
     m_byName.insert(comparisonKey(name), note.path);
-    if (const QString stem = withoutExtension(name); stem != name) {
+    if (const QStringView stem = FileNames::stemOf(name); stem != name) {
       m_byName.insert(comparisonKey(stem), note.path);
     }
-    if (!note.noteId.isEmpty() &&
-        !m_byId.contains(comparisonKey(note.noteId))) {
-      m_byId.insert(comparisonKey(note.noteId), note.path);
+    if (!note.noteId.isEmpty()) {
+      m_byId.tryEmplace(comparisonKey(note.noteId), note.path);
+    }
+    // LINK-05: each folder that holds the note, up to the root.
+    for (QString folder = parentOf(note.path);; folder = parentOf(folder)) {
+      m_folders.insert(comparisonKey(folder), folder);
+      if (folder.isEmpty()) {
+        break;
+      }
     }
   }
 }
@@ -92,31 +93,43 @@ ResolvedLink LinkResolver::resolve(const LinkTarget &link) const {
   // LINK-09
   const QString decoded =
       decodeEntities(QUrl::fromPercentEncoding(raw.toUtf8()));
+  const QString folder = parentOf(link.notePath);
+  // A file name can hold a #, so the whole target comes first.
+  if (const std::optional<QString> note = noteFor(decoded, folder)) {
+    return {.kind = LinkKind::Note, .path = *note, .heading = {}};
+  }
   const qsizetype hash = decoded.indexOf(u'#');
-  const QString target = hash < 0 ? decoded : decoded.first(hash);
-  ResolvedLink resolved{.kind = LinkKind::Invalid,
-                        .path = {},
-                        .heading =
-                            hash < 0 ? QString() : decoded.sliced(hash + 1)};
-  if (target.isEmpty()) {
-    // LINK-06: a heading of the note that holds the link.
-    if (!resolved.heading.isEmpty()) {
-      resolved.kind = LinkKind::Note;
-      resolved.path = link.notePath;
-    }
-    return resolved;
+  if (hash < 0) {
+    const std::optional<QString> known = folderFor(decoded, folder);
+    return {.kind = known ? LinkKind::Folder : LinkKind::Invalid,
+            .path = known.value_or(QString()),
+            .heading = {}};
   }
-  if (const std::optional<QString> note =
-          noteFor(target, parentOf(link.notePath))) {
-    resolved.kind = LinkKind::Note;
-    resolved.path = *note;
-  } else if (const std::optional<QString> folder =
-                 pathOf(target, parentOf(link.notePath));
-             target.endsWith(u'/') && folder) {
-    resolved.kind = LinkKind::Folder;
-    resolved.path = *folder;
+  // LINK-06: a heading of a note, or of the note of the link for an empty
+  // target.
+  const QString target = decoded.first(hash);
+  const QString heading = decoded.sliced(hash + 1);
+  const std::optional<QString> note =
+      target.isEmpty() ? std::optional<QString>(link.notePath)
+                       : noteFor(target, folder);
+  if (!note || heading.isEmpty()) {
+    return {.kind = LinkKind::Invalid, .path = {}, .heading = heading};
   }
-  return resolved;
+  return {.kind = LinkKind::Note, .path = *note, .heading = heading};
+}
+
+std::optional<QString> LinkResolver::folderFor(const QString &target,
+                                               const QString &folder) const {
+  if (!target.endsWith(u'/')) {
+    return std::nullopt;
+  }
+  const std::optional<QString> path = pathOf(target, folder);
+  if (!path) {
+    return std::nullopt;
+  }
+  const auto known = m_folders.constFind(comparisonKey(*path));
+  return known == m_folders.cend() ? std::nullopt
+                                   : std::optional<QString>(*known);
 }
 
 std::optional<QString> LinkResolver::noteFor(const QString &target,
@@ -129,8 +142,7 @@ std::optional<QString> LinkResolver::noteFor(const QString &target,
   if (target.endsWith(u'/')) {
     return std::nullopt;
   }
-  if (target.startsWith(u'/') || target.contains(u'/') ||
-      target.contains(u"..")) {
+  if (target.contains(u'/') || target == u"..") {
     const std::optional<QString> path = pathOf(target, folder);
     if (!path) {
       return std::nullopt;

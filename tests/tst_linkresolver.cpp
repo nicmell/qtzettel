@@ -39,6 +39,10 @@ private Q_SLOTS:
   void headingMatchesByTextAndBySlug_data();
   void headingMatchesByTextAndBySlug();
   void backlinksHoldOnlyResolvedLinks();
+  void dotsInANameAreNotAPath_data();
+  void dotsInANameAreNotAPath();
+  void hashInANoteNameResolves();
+  void missingFolderIsInvalid();
 };
 
 void tst_LinkResolver::init() { QTest::failOnWarning(); }
@@ -193,6 +197,47 @@ void tst_LinkResolver::backlinksHoldOnlyResolvedLinks() {
   QVERIFY2(backlinks, errorOf(backlinks).constData());
   QCOMPARE(backlinks->size(), 1);
   QCOMPARE(backlinks->value(0).path, u"a.md"_s);
+}
+
+void tst_LinkResolver::dotsInANameAreNotAPath_data() {
+  QTest::addColumn<QString>("name");
+  QTest::newRow("ellipsis") << u"Wait... what"_s;
+  QTest::newRow("range") << u"v1..v2"_s;
+}
+
+void tst_LinkResolver::dotsInANameAreNotAPath() {
+  QFETCH(QString, name);
+  const LinkResolver resolver = resolverOf({u"Notes/"_s + name + u".md"_s});
+
+  const ResolvedLink link =
+      resolver.resolve({.target = name, .notePath = u"Idea.md"_s});
+
+  QCOMPARE(link.kind, LinkKind::Note);
+  QCOMPARE(link.path, u"Notes/"_s + name + u".md"_s);
+}
+
+void tst_LinkResolver::hashInANoteNameResolves() {
+  const LinkResolver resolver = resolverOf({u"C# basics.md"_s});
+
+  const ResolvedLink link =
+      resolver.resolve({.target = u"C# basics"_s, .notePath = u"Idea.md"_s});
+
+  QCOMPARE(link.kind, LinkKind::Note);
+  QCOMPARE(link.path, u"C# basics.md"_s);
+  QCOMPARE(link.heading, QString());
+}
+
+void tst_LinkResolver::missingFolderIsInvalid() {
+  const LinkResolver resolver = resolverOf({u"Plans/2026/Budget.md"_s});
+
+  const ResolvedLink missing =
+      resolver.resolve({.target = u"Nowhere/"_s, .notePath = u"Idea.md"_s});
+  const ResolvedLink folder =
+      resolver.resolve({.target = u"Plans/"_s, .notePath = u"Idea.md"_s});
+
+  QCOMPARE(missing.kind, LinkKind::Invalid);
+  QCOMPARE(folder.kind, LinkKind::Folder);
+  QCOMPARE(folder.path, u"Plans"_s);
 }
 
 QTEST_GUILESS_MAIN(tst_LinkResolver)

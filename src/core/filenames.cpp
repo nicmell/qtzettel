@@ -99,6 +99,8 @@ QString FileNames::replaceForbidden(QStringView name) {
   return replaced;
 }
 
+QStringView FileNames::stemOf(QStringView name) { return split(name).stem; }
+
 bool FileNames::isNoteExtension(QStringView extension) {
   return std::ranges::any_of(noteExtensions, [extension](QStringView known) {
     return extension.compare(known, Qt::CaseInsensitive) == 0;

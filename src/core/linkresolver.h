@@ -54,11 +54,15 @@ private:
   // The note of `target`, a link of a note in `folder`.
   [[nodiscard]] std::optional<QString> noteFor(const QString &target,
                                                const QString &folder) const;
+  // LINK-05: the folder of `target`, when it holds a note.
+  [[nodiscard]] std::optional<QString> folderFor(const QString &target,
+                                                 const QString &folder) const;
 
   // Each map holds comparisonKey() of its keys.
   QHash<QString, QString> m_byId;
   QHash<QString, QString> m_byPath;
   QMultiHash<QString, QString> m_byName;
+  QHash<QString, QString> m_folders;
 };
 
 // LINK-07: the heading of `headings` that `reference` names by its text or by
