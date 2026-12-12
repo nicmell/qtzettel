@@ -411,6 +411,7 @@ private Q_SLOTS:
   void failedPushKeepsTheReceivedNotes();
   void quitDuringASyncStopsItCleanly();
   void quitDuringACloneLeavesNoRepository();
+  void timerStartedByItsActionFiresAgain();
 
 private:
   GitLibrary m_gitLibrary;
@@ -719,6 +720,20 @@ void tst_SyncService::quitDuringACloneLeavesNoRepository() {
   QCOMPARE(QDir(remote.data().path() + u"/repositories"_s)
                .entryList(QDir::Dirs | QDir::NoDotAndDotDot),
            QStringList{remote.repository().id.toString(QUuid::WithoutBraces)});
+}
+
+void tst_SyncService::timerStartedByItsActionFiresAgain() {
+  const std::unique_ptr<Timer> timer = makeQtTimer();
+  qsizetype fired = 0;
+  const QString label = u"schedule"_s;
+  // As the schedule does, the action starts its timer again, and then reads
+  // what it holds.
+  timer->start(1ms, [&timer, &fired, label] {
+    timer->start(1ms, [&fired] { ++fired; });
+    fired += label.size();
+  });
+
+  QTRY_COMPARE(fired, label.size() + 1);
 }
 
 QTEST_MAIN(tst_SyncService)
