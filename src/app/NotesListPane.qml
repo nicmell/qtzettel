@@ -286,7 +286,6 @@ Page {
         onActivated: newNoteDialog.open()
     }
 
-    // Shift with the standard Find key, which finds in the note.
     Shortcut {
         objectName: "searchShortcut"
         enabled: pane.visible
@@ -402,7 +401,6 @@ Page {
         color: pane.maps.colors.text.colorTextSecondary
     }
 
-    // The search, in place of the folder list.
     ColumnLayout {
         objectName: "searchPanel"
         anchors.fill: parent

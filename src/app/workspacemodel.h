@@ -37,7 +37,6 @@ Q_SIGNALS:
 protected:
   WorkspaceModel(QObject *parent, Reloads reloads);
 
-  // The number of a new load. It drops the answers of the loads before it.
   int startLoad();
   [[nodiscard]] bool isLatest(int load) const;
 
