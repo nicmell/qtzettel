@@ -35,6 +35,8 @@ constexpr unsigned dialect = MD_FLAG_TABLES | MD_FLAG_STRIKETHROUGH |
                              MD_FLAG_SPOILERS | MD_FLAG_PRESERVEBLANKLINES;
 constexpr qsizetype colorDigits = 6;
 constexpr qsizetype minimumFence = 3;
+constexpr qsizetype minimumRuleMarks = 3;
+constexpr qsizetype maximumHeadingLevel = 6;
 
 // The text that md4c reads: UTF-8 with LF line endings, with the lines of the
 // frontmatter left empty, so that each line keeps its number.
@@ -87,6 +89,17 @@ public:
                               ? m_lineStarts.at(number + 1) - 1
                               : m_bytes.size();
     return QByteArrayView(m_bytes).sliced(start, end - start);
+  }
+
+  // The first line from `start` on that `matches` accepts, or `start`.
+  template <typename Predicate>
+  [[nodiscard]] int firstLineFrom(int start, Predicate matches) const {
+    for (int number = start; number < m_lineStarts.size(); ++number) {
+      if (matches(line(number))) {
+        return number;
+      }
+    }
+    return start;
   }
 
   // The bytes of the line of `offset`, before that offset.
@@ -443,6 +456,88 @@ bool isClosingFence(QByteArrayView line, char fence) {
   return end - start >= minimumFence && line.sliced(end).trimmed().isEmpty();
 }
 
+// `line` after the spaces and the > marks of quotes at its start.
+QByteArrayView withoutQuoteMarks(QByteArrayView line) {
+  qsizetype start = 0;
+  while (start < line.size() &&
+         (line.at(start) == ' ' || line.at(start) == '\t' ||
+          line.at(start) == '>')) {
+    ++start;
+  }
+  return line.sliced(start);
+}
+
+// `content` after a list marker such as `- `, `* ` or `1. `, or nothing when
+// it has none.
+QByteArrayView withoutListMarker(QByteArrayView content) {
+  qsizetype end = 0;
+  while (end < content.size() && content.at(end) >= '0' &&
+         content.at(end) <= '9') {
+    ++end;
+  }
+  const bool ordered = end > 0 && end < content.size() &&
+                       (content.at(end) == '.' || content.at(end) == ')');
+  const bool bullet = end == 0 && !content.isEmpty() &&
+                      (content.front() == '-' || content.front() == '+' ||
+                       content.front() == '*');
+  if (!ordered && !bullet) {
+    return {};
+  }
+  const qsizetype markerEnd = ordered ? end + 1 : 1;
+  if (markerEnd < content.size() && content.at(markerEnd) != ' ' &&
+      content.at(markerEnd) != '\t') {
+    return {};
+  }
+  return content.sliced(markerEnd);
+}
+
+bool isThematicBreak(QByteArrayView content) {
+  const QByteArrayView text = content.trimmed();
+  if (text.isEmpty() ||
+      (text.front() != '*' && text.front() != '-' && text.front() != '_')) {
+    return false;
+  }
+  qsizetype marks = 0;
+  for (const char character : text) {
+    if (character == text.front()) {
+      ++marks;
+    } else if (character != ' ' && character != '\t') {
+      return false;
+    }
+  }
+  return marks >= minimumRuleMarks;
+}
+
+bool isRuleLine(QByteArrayView line) {
+  const QByteArrayView content = withoutQuoteMarks(line);
+  return isThematicBreak(content) ||
+         isThematicBreak(withoutListMarker(content));
+}
+
+// A line of 1 to 6 # with nothing else but a closing sequence.
+bool isEmptyHeadingLine(QByteArrayView line) {
+  QByteArrayView content = withoutQuoteMarks(line);
+  if (const QByteArrayView item = withoutListMarker(content); !item.isNull()) {
+    content = item.trimmed();
+  }
+  const QByteArrayView text = content.trimmed();
+  qsizetype hashes = 0;
+  while (hashes < text.size() && text.at(hashes) == '#') {
+    ++hashes;
+  }
+  return hashes > 0 && hashes <= maximumHeadingLevel &&
+         (hashes == text.size() || text.at(hashes) == ' ' ||
+          text.at(hashes) == '\t');
+}
+
+bool isOpeningFence(QByteArrayView line, char fence) {
+  QByteArrayView content = withoutQuoteMarks(line);
+  if (const QByteArrayView item = withoutListMarker(content); !item.isNull()) {
+    content = item.trimmed();
+  }
+  return content.startsWith(QByteArray(minimumFence, fence));
+}
+
 Qt::Alignment alignmentOf(MD_BLOCK_TD_DETAIL cell) {
   switch (cell.align) {
   case MD_ALIGN_CENTER:
@@ -524,6 +619,16 @@ struct OpenBlock {
   // The span of the source that the texts of the block point to.
   std::optional<qsizetype> firstOffset = std::nullopt;
   qsizetype lastEnd = 0;
+  // The first target of a link, an image or a footnote reference. md4c points
+  // the target of a reference link into the line of its definition, so it
+  // gives the line only of a block with no text.
+  std::optional<qsizetype> targetOffset = std::nullopt;
+  // Table: the row of the first text, 0 for the header row.
+  int firstRow = 0;
+  // MathBlock: the line breaks before and after the formula, which hold the
+  // lines of `$$`.
+  int leadingLineBreaks = 0;
+  int trailingLineBreaks = 0;
   // The fence character of a fenced code block, or 0.
   char fence = 0;
   // The line ends of a code block, and those before its first text from the
@@ -559,6 +664,7 @@ public:
       break;
     case MD_BLOCK_TR:
       m_row.clear();
+      ++m_rowIndex;
       break;
     case MD_BLOCK_TH:
     case MD_BLOCK_TD:
@@ -613,7 +719,7 @@ public:
     openInline(inlineTypeOf(type));
     if (const MD_ATTRIBUTE *target = targetOf(type, detail);
         target != nullptr) {
-      noteSource(target->text, target->size);
+      noteTarget(target->text);
       m_inlines.back().node.target = textOf(*target);
     }
     return 0;
@@ -651,7 +757,10 @@ public:
       return 0;
     }
     flushHtml();
-    appendTextOf(type, QString::fromUtf8(bytes));
+    // D6: md4c gives each line break inside a formula as a space of its own.
+    const bool formulaLineBreak =
+        type == MD_TEXT_LATEXMATH && bytes == " " && !m_source.offsetOf(text);
+    appendTextOf(type, formulaLineBreak ? u"\n"_s : QString::fromUtf8(bytes));
     return 0;
   }
 
@@ -743,6 +852,7 @@ private:
       break;
     case MD_BLOCK_TABLE:
       block.type = BlockType::Table;
+      m_rowIndex = -1;
       open.bodyRows = static_cast<int>(
           static_cast<const MD_BLOCK_TABLE_DETAIL *>(detail)->body_row_count);
       break;
@@ -798,8 +908,9 @@ private:
     }
     OpenBlock open = std::move(m_blocks.back());
     m_blocks.pop_back();
+    const bool kept = settle(open);
     setLines(open);
-    if (settle(open)) {
+    if (kept) {
       QList<MarkdownBlock> &siblings =
           m_blocks.empty() ? m_document : m_blocks.back().block.children;
       siblings.append(std::move(open.block));
@@ -823,7 +934,14 @@ private:
     } else if (const InlineNode *formula = onlyFormula(block.inlines);
                open.displayMath && formula != nullptr) {
       block.type = BlockType::MathBlock;
-      block.text = formula->text.trimmed();
+      const QString &text = formula->text;
+      block.text = text.trimmed();
+      const qsizetype start =
+          block.text.isEmpty() ? 0 : text.indexOf(block.text);
+      open.leadingLineBreaks =
+          static_cast<int>(QStringView(text).first(start).count(u'\n'));
+      open.trailingLineBreaks = static_cast<int>(
+          QStringView(text).sliced(start + block.text.size()).count(u'\n'));
       block.inlines.clear();
     }
     return true;
@@ -859,7 +977,7 @@ private:
     const int contentStart =
         open.firstOffset
             ? m_source.lineAt(*open.firstOffset) - open.newlinesBeforeFirst
-            : m_cursor + fenceLines;
+            : fenceLineFromCursor(open.fence) + fenceLines;
     block.firstLine = contentStart - fenceLines;
     block.lastLine =
         std::max(block.firstLine, contentStart + open.newlines - 1);
@@ -875,20 +993,46 @@ private:
   void setLeafLines(OpenBlock &open) const {
     MarkdownBlock &block = open.block;
     if (!open.firstOffset) {
-      block.firstLine = m_cursor;
-      block.lastLine = m_cursor;
+      block.firstLine = open.targetOffset ? m_source.lineAt(*open.targetOffset)
+                                          : markerLineFromCursor(block.type);
+      block.lastLine = block.firstLine;
       return;
     }
     block.firstLine = m_source.lineAt(*open.firstOffset);
     block.lastLine = m_source.lineAt(open.lastEnd - 1);
     if (block.type == BlockType::Table) {
-      // The header row, the delimiter row and the body rows.
+      // Above a body row stand the header row and the delimiter row.
+      block.firstLine -= open.firstRow == 0 ? 0 : open.firstRow + 1;
       block.lastLine = block.firstLine + 1 + open.bodyRows;
     } else if (block.type == BlockType::Heading &&
                !m_source.lineBefore(*open.firstOffset).contains('#')) {
       // The line of `===` or `---` under the text.
       ++block.lastLine;
+    } else if (block.type == BlockType::MathBlock) {
+      block.firstLine -= open.leadingLineBreaks;
+      block.lastLine += open.trailingLineBreaks;
     }
+  }
+
+  // The line of a block with no text. md4c reports no line for a reference
+  // definition or a footnote definition, so the cursor can stand above it.
+  [[nodiscard]] int markerLineFromCursor(BlockType type) const {
+    if (type == BlockType::Rule) {
+      return m_source.firstLineFrom(m_cursor, isRuleLine);
+    }
+    if (type == BlockType::Heading) {
+      return m_source.firstLineFrom(m_cursor, isEmptyHeadingLine);
+    }
+    return m_cursor;
+  }
+
+  [[nodiscard]] int fenceLineFromCursor(char fence) const {
+    if (fence == 0) {
+      return m_cursor;
+    }
+    return m_source.firstLineFrom(m_cursor, [fence](QByteArrayView line) {
+      return isOpeningFence(line, fence);
+    });
   }
 
   // Records the span of the source of the innermost block.
@@ -901,8 +1045,22 @@ private:
     if (!open.firstOffset || *offset < *open.firstOffset) {
       open.firstOffset = offset;
       open.newlinesBeforeFirst = open.newlines;
+      open.firstRow = m_rowIndex;
     }
     open.lastEnd = std::max(open.lastEnd, *offset + size);
+  }
+
+  // Records the target of a link, an image or a footnote reference of the
+  // innermost block.
+  void noteTarget(const char *target) {
+    const std::optional<qsizetype> offset = m_source.offsetOf(target);
+    if (!offset || m_blocks.empty()) {
+      return;
+    }
+    OpenBlock &open = m_blocks.back();
+    if (!open.targetOffset || *offset < *open.targetOffset) {
+      open.targetOffset = offset;
+    }
   }
 
   void startInlines() {
@@ -965,7 +1123,7 @@ private:
   }
 
   void appendFootnoteReference(const MD_SPAN_FOOTNOTE_REF_DETAIL &reference) {
-    noteSource(reference.label.text, reference.label.size);
+    noteTarget(reference.label.text);
     InlineNode node = nodeOf(InlineType::FootnoteReference);
     node.target = textOf(reference.label);
     node.number = static_cast<int>(reference.id);
@@ -1112,6 +1270,8 @@ private:
   // The open inline nodes of the current block or table cell, its root first.
   std::vector<OpenInline> m_inlines;
   QList<TableCell> m_row;
+  // The row of the open table, 0 for the header row.
+  int m_rowIndex = -1;
   Qt::Alignment m_cellAlignment = Qt::AlignLeft;
   bool m_inCell = false;
   QString m_html;

@@ -139,6 +139,7 @@ private Q_SLOTS:
   void headingLinkIsNotATag();
   void tocAloneIsAContentsMarker();
   void displayFormulaAloneIsAMathBlock();
+  void mathBlockKeepsItsLineBreaks();
 };
 
 void tst_MarkdownParser::init() { QTest::failOnWarning(); }
@@ -256,6 +257,20 @@ void tst_MarkdownParser::blockLinesMatchTheSource_data() {
       << u"| a |\n|---|\n| 1 |\n|   |\n"_s << BlockType::Table << 0 << 3;
   QTest::newRow("rule after a table")
       << u"| a |\n|---|\n| 1 |\n|   |\n***\n"_s << BlockType::Rule << 4 << 4;
+  QTest::newRow("reference link in a task")
+      << u"[spec]: https://example.com\n\n- [ ] Read the [spec][spec]\n"_s
+      << BlockType::ListItem << 2 << 2;
+  QTest::newRow("reference image in a heading")
+      << u"[1]: http://x/logo.png\n\n# Head ![logo][1]\n"_s
+      << BlockType::Heading << 2 << 2;
+  QTest::newRow("rule after a link definition")
+      << u"[1]: http://x\n***\n"_s << BlockType::Rule << 1 << 1;
+  QTest::newRow("rule after a footnote")
+      << u"Text[^1]\n\n[^1]: note\n\n***\n"_s << BlockType::Rule << 4 << 4;
+  QTest::newRow("table with an empty header")
+      << u"| |\n|---|\n| 1 |\n"_s << BlockType::Table << 0 << 2;
+  QTest::newRow("math block")
+      << u"$$\nx^2\n$$\n"_s << BlockType::MathBlock << 0 << 2;
 }
 
 void tst_MarkdownParser::blockLinesMatchTheSource() {
@@ -314,6 +329,13 @@ void tst_MarkdownParser::tocAloneIsAContentsMarker() {
 
   QCOMPARE(typesOf(document),
            (QList<BlockType>{BlockType::Contents, BlockType::Heading}));
+}
+
+void tst_MarkdownParser::mathBlockKeepsItsLineBreaks() {
+  const MarkdownDocument document =
+      MarkdownParser::parse(u"$$\na = 1\nb = 2\n$$\n"_s);
+
+  QCOMPARE(document.blocks.value(0).text, u"a = 1\nb = 2"_s);
 }
 
 void tst_MarkdownParser::displayFormulaAloneIsAMathBlock() {
