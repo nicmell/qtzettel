@@ -258,8 +258,10 @@ void EditorController::save() {
   ++m_saving;
   m_sentText = current;
   updateState();
-  const NoteEdit edit{
-      .path = target.path, .text = current, .file = target.file};
+  const NoteEdit edit{.repository = target.repository,
+                      .path = target.path,
+                      .text = current,
+                      .file = target.file};
   m_workspace->saveNote(edit).then(
       this,
       [this, edit, load = m_note.load](
@@ -510,6 +512,7 @@ void EditorController::follow() {
 void EditorController::load(const NoteContent &note) {
   m_autoSave.stop();
   m_note = {.load = m_workspace->noteLoad(),
+            .repository = QUuid::fromString(m_workspace->repositoryId()),
             .path = note.path,
             .file = note.file,
             .savedText = note.text};
@@ -568,6 +571,7 @@ void EditorController::takeResult(
     NoteFile file = edit.file;
     file.stamp = copy->stamp;
     m_copy = HeldNote{.load = m_note.load,
+                      .repository = m_note.repository,
                       .path = copy->path,
                       .file = file,
                       .savedText = edit.text};
@@ -663,7 +667,9 @@ void EditorController::autoSave() {
 }
 
 void EditorController::storeState() {
-  if (m_workspace && !m_note.path.isEmpty()) {
+  // The state of a note of another repository went before the switch.
+  if (m_workspace && !m_note.path.isEmpty() &&
+      m_note.repository == QUuid::fromString(m_workspace->repositoryId())) {
     m_workspace->setEditorState(
         m_note.path, {.cursor = cursorPosition(), .locked = m_locked});
   }

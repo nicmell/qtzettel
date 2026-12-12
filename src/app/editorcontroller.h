@@ -13,6 +13,7 @@
 #include <QString>
 #include <QTextDocument>
 #include <QTimer>
+#include <QUuid>
 #include <QtQmlIntegration/qqmlintegration.h>
 
 #include <expected>
@@ -140,6 +141,7 @@ private:
   struct HeldNote {
     // Workspace::noteLoad() of the note, or -1 for none.
     int load = -1;
+    QUuid repository;
     QString path;
     // The read that the text of the editor starts from. Each save checks its
     // stamp.

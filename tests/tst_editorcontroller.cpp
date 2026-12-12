@@ -117,6 +117,7 @@ private Q_SLOTS:
   void extractPutsALinkInPlaceOfTheSelection();
   void regexReplaceWithEmptyTextRemovesTheMatches();
   void textTypedDuringAConflictingSaveIsSaved();
+  void textTypedDuringASwitchOfRepositoryStaysInItsRepository();
 };
 
 void tst_EditorController::init() { QTest::failOnWarning(); }
@@ -378,6 +379,34 @@ void tst_EditorController::textTypedDuringAConflictingSaveIsSaved() {
                                        &repository](const QString &copy) {
     return contentOf(data.filePath(*repository, copy)) == "more mine first\n";
   }));
+}
+
+void tst_EditorController::
+    textTypedDuringASwitchOfRepositoryStaysInItsRepository() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto notes = data.addRepository(u"Notes"_s);
+  QVERIFY2(notes, errorOf(notes).constData());
+  const auto archive = data.addRepository(u"Archive"_s);
+  QVERIFY2(archive, errorOf(archive).constData());
+  QVERIFY(data.put(*notes, u"note.md"_s, "first\n"));
+  Editing editing(data);
+  editing.configuration().setAutoSave(false);
+  QVERIFY(editing.open(u"note.md"_s));
+  QTRY_COMPARE(editing.shown(), u"first\n"_s);
+  QVERIFY(editing.type(0, u"typed "_s));
+  const QString archiveId = archive->id.toString(QUuid::WithoutBraces);
+  editing.workspace().setRepositoryId(archiveId);
+
+  // Before the switch ends.
+  QVERIFY(editing.type(0, u"more "_s));
+
+  QTRY_COMPARE(editing.workspace().repositoryId(), archiveId);
+  QVERIFY(workerIsIdle(editing.workspace()));
+  QCOMPARE(contentOf(data.filePath(*notes, u"note.md"_s)),
+           "more typed first\n"_ba);
+  QCOMPARE(QDir(data.filePath(*archive, {})).entryList(QDir::Files),
+           QStringList());
 }
 
 QTEST_MAIN(tst_EditorController)

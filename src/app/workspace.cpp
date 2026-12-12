@@ -54,6 +54,7 @@ struct NoteRead {
 // The last save of the editor: the stamp of the read that its text starts
 // from, and the stamp of what it wrote.
 struct EditorSave {
+  QUuid repository;
   QString path;
   NoteStamp from;
   NoteStamp written;
@@ -604,6 +605,32 @@ struct EditorSaveDone {
   QString error;
 };
 
+// The read that a save of the editor checks: the one that its text starts
+// from, or what the save before it wrote.
+NoteFile baseOf(const WorkerState &state, const NoteEdit &edit) {
+  NoteFile file = edit.file;
+  if (state.editorSave && state.editorSave->repository == edit.repository &&
+      state.editorSave->path == edit.path &&
+      state.editorSave->from == edit.file.stamp) {
+    file.stamp = state.editorSave->written;
+  }
+  return file;
+}
+
+std::expected<std::variant<NoteStamp, ConflictCopy>, QString>
+saveIn(WorkerState &state, NoteStore &store, const NoteEdit &edit) {
+  auto saved = store.save(edit.path, edit.text, baseOf(state, edit));
+  if (saved) {
+    if (const auto *stamp = std::get_if<NoteStamp>(&*saved)) {
+      state.editorSave = EditorSave{.repository = edit.repository,
+                                    .path = edit.path,
+                                    .from = edit.file.stamp,
+                                    .written = *stamp};
+    }
+  }
+  return saved;
+}
+
 EditorSaveDone saveOn(WorkerState &state, const NoteEdit &edit) {
   if (!state.open) {
     return {.saved = std::unexpected(noRepository()),
@@ -611,23 +638,29 @@ EditorSaveDone saveOn(WorkerState &state, const NoteEdit &edit) {
             .error = {}};
   }
   OpenRepository &open = *state.open;
-  NoteFile file = edit.file;
-  if (state.editorSave && state.editorSave->path == edit.path &&
-      state.editorSave->from == edit.file.stamp) {
-    file.stamp = state.editorSave->written;
+  // The repository closed after the edit: its index reads the note at its
+  // next open.
+  if (edit.repository != open.repository.id) {
+    const auto repository = repositoryWithId(state, edit.repository);
+    if (!repository) {
+      return {.saved = std::unexpected(repository.error()),
+              .note = std::nullopt,
+              .error = {}};
+    }
+    NoteStore store(rootOf(state.paths, repository->id), repository->properties,
+                    state.clock);
+    return {
+        .saved = saveIn(state, store, edit), .note = std::nullopt, .error = {}};
   }
-  EditorSaveDone done{.saved = open.store.save(edit.path, edit.text, file),
+  EditorSaveDone done{.saved = saveIn(state, open.store, edit),
                       .note = std::nullopt,
                       .error = {}};
   if (!done.saved) {
     return done;
   }
   QStringList changed{edit.path};
-  if (const auto *stamp = std::get_if<NoteStamp>(&*done.saved)) {
-    state.editorSave = EditorSave{
-        .path = edit.path, .from = edit.file.stamp, .written = *stamp};
-  } else {
-    changed.append(std::get<ConflictCopy>(*done.saved).path);
+  if (const auto *copy = std::get_if<ConflictCopy>(&*done.saved)) {
+    changed.append(copy->path);
   }
   for (const QString &path : std::as_const(changed)) {
     if (const auto updated = open.index.updateNote(path);

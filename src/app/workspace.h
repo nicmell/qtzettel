@@ -67,6 +67,8 @@ struct NoteContent {
 
 // The text of the editor for a note, and the read that the text starts from.
 struct NoteEdit {
+  // The repository of the note, which need not be the open one.
+  QUuid repository;
   QString path;
   QString text;
   NoteFile file;
