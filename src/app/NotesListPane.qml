@@ -294,8 +294,8 @@ Page {
             if (list.verticalOvershoot < -pane.pullDistance)
                 notes.refresh();
         }
-        Keys.onReturnPressed: notes.open(list.currentIndex)
-        Keys.onEnterPressed: notes.open(list.currentIndex)
+        Keys.onReturnPressed: pane.activate(list.currentIndex)
+        Keys.onEnterPressed: pane.activate(list.currentIndex)
         Keys.onDeletePressed: pane.deleteTargets()
         Keys.onPressed: event => {
             if (event.key === Qt.Key_Backspace) {

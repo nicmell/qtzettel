@@ -167,6 +167,7 @@ private Q_SLOTS:
   void pinButtonFollowsThePinOfTheSelection();
   void dialogKeepsItsFieldsWhenTheWindowGetsNarrow();
   void layoutMenuKeepsTheRowTextWhenTheLayoutChanges();
+  void returnDuringASelectionTogglesTheRow();
   void saveShots_data();
   void saveShots();
 };
@@ -812,6 +813,32 @@ void tst_App::layoutMenuKeepsTheRowTextWhenTheLayoutChanges() {
   QTRY_COMPARE(app.configuration().listLayout(),
                AppConfiguration::ListLayout::Compact);
   QVERIFY(title->property("checked").toBool());
+}
+
+void tst_App::returnDuringASelectionTogglesTheRow() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "# A\n", thursdayMorning()));
+  QVERIFY(data.put(*repository, u"b.md"_s, "# B\n", thursdayMorning()));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *list = window->findChild<QQuickItem *>(u"noteList"_s);
+  QVERIFY(list);
+  QTRY_COMPARE(list->property("count").toInt(), 2);
+  auto *notes = list->property("model").value<NoteListModel *>();
+  QVERIFY(notes);
+  notes->toggleSelected(0);
+  QVERIFY(list->setProperty("currentIndex", 1));
+  list->forceActiveFocus();
+
+  QTest::keyClick(window, Qt::Key_Return);
+
+  QTRY_COMPARE(notes->selectionCount(), 2);
+  QCOMPARE(app.workspace().notePath(), QString());
 }
 
 void tst_App::saveShots_data() {
