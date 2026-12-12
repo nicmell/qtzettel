@@ -169,6 +169,7 @@ Page {
                     }
 
                     LayoutItem {
+                        objectName: "compactLayoutItem"
                         text: qsTr("Compact")
                         layout: AppConfiguration.ListLayout.Compact
                     }
@@ -176,6 +177,7 @@ Page {
                     MenuSeparator {}
 
                     RowTextItem {
+                        objectName: "titleRowTextItem"
                         text: qsTr("Title")
                         rowText: AppConfiguration.RowText.Title
                     }
@@ -521,6 +523,14 @@ Page {
         onFailed: message => pane.failed(message)
     }
 
+    ButtonGroup {
+        id: layoutGroup
+    }
+
+    ButtonGroup {
+        id: rowTextGroup
+    }
+
     component BarButton: ToolButton {
         display: AbstractButton.IconOnly
         ToolTip.text: text
@@ -540,7 +550,7 @@ Page {
         required property int layout
 
         checkable: true
-        autoExclusive: true
+        ButtonGroup.group: layoutGroup
         checked: pane.configuration.listLayout === layout
         onTriggered: pane.configuration.listLayout = layout
     }
@@ -549,7 +559,7 @@ Page {
         required property int rowText
 
         checkable: true
-        autoExclusive: true
+        ButtonGroup.group: rowTextGroup
         checked: pane.configuration.rowText === rowText
         onTriggered: pane.configuration.rowText = rowText
     }

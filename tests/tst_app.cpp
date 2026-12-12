@@ -166,6 +166,7 @@ private Q_SLOTS:
   void deleteAfterAClickActsOnTheClickedRow();
   void pinButtonFollowsThePinOfTheSelection();
   void dialogKeepsItsFieldsWhenTheWindowGetsNarrow();
+  void layoutMenuKeepsTheRowTextWhenTheLayoutChanges();
   void saveShots_data();
   void saveShots();
 };
@@ -787,6 +788,30 @@ void tst_App::dialogKeepsItsFieldsWhenTheWindowGetsNarrow() {
 
   QTRY_COMPARE(window->contentItem()->width(), 390.0);
   QVERIFY(field->isVisible());
+}
+
+void tst_App::layoutMenuKeepsTheRowTextWhenTheLayoutChanges() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *button = window->findChild<QQuickItem *>(u"layoutButton"_s);
+  auto *compact = window->findChild<QQuickItem *>(u"compactLayoutItem"_s);
+  auto *title = window->findChild<QQuickItem *>(u"titleRowTextItem"_s);
+  QVERIFY(button);
+  QVERIFY(compact);
+  QVERIFY(title);
+  click(window, button);
+  QTRY_VERIFY(compact->isVisible());
+  QVERIFY(title->property("checked").toBool());
+
+  click(window, compact);
+
+  QTRY_COMPARE(app.configuration().listLayout(),
+               AppConfiguration::ListLayout::Compact);
+  QVERIFY(title->property("checked").toBool());
 }
 
 void tst_App::saveShots_data() {
