@@ -334,6 +334,7 @@ private Q_SLOTS:
   void outlineTapScrollsToTheHeading();
   void panelKeepsItsTabAcrossWidthClasses();
   void informationShowsTheCountsOfTheNote();
+  void renameKeepsThePlaceInTheNote();
   void saveShots_data();
   void saveShots();
 };
@@ -1466,6 +1467,32 @@ void tst_App::informationShowsTheCountsOfTheNote() {
   QCOMPARE(shown(u"infoWords"_s), u"3"_s);
   QCOMPARE(shown(u"infoCharacters"_s), u"11"_s);
   QTRY_COMPARE(shown(u"infoBacklinks"_s), u"0"_s);
+}
+
+void tst_App::renameKeepsThePlaceInTheNote() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, paragraphs("Alpha", 300)));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QQuickItem *view = viewOfNote(app, window, u"a.md"_s);
+  QVERIFY(view);
+  QTRY_COMPARE(view->property("count").toInt(), 300);
+  QVERIFY(view->setProperty("contentY", 4000.0));
+  QTRY_COMPARE_GT(topRow(view), 50);
+  const int top = topRow(view);
+  QSignalSpy shown(&app.workspace(), &Workspace::noteChanged);
+
+  app.workspace().rename({.path = u"a.md"_s, .newName = u"b"_s});
+
+  // The new path, then the read of the note at that path.
+  QTRY_COMPARE(shown.count(), 2);
+  QCOMPARE(app.workspace().notePath(), u"b.md"_s);
+  QCOMPARE(topRow(view), top);
 }
 
 void tst_App::saveShots_data() {

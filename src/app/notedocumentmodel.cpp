@@ -645,10 +645,12 @@ void NoteDocumentModel::rebuild() {
   std::vector<Row> rows;
   QList<NoteHeading> headings;
   const QString path = m_workspace ? m_workspace->notePath() : QString();
-  const bool sameNote = path == m_context.notePath;
+  const int load = m_workspace ? m_workspace->noteLoad() : -1;
+  const bool sameNote = load == m_noteLoad;
   if (!sameNote) {
     m_context.shownSpoilers.clear();
   }
+  m_noteLoad = load;
   m_context.notePath = path;
   if (!path.isEmpty()) {
     const NoteContent &note = m_workspace->note();

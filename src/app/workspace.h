@@ -185,6 +185,9 @@ public:
   [[nodiscard]] QString noteText() const;
   // The open note, or an empty note.
   [[nodiscard]] const NoteContent &note() const;
+  // The number of the open that shows the open note. Each open and each close
+  // gives a new number. A read again, a save, a rename or a move keeps it.
+  [[nodiscard]] int noteLoad() const;
 
   // The time of the clock of the workspace.
   [[nodiscard]] QDateTime now() const;
@@ -291,4 +294,6 @@ private:
   // The number of the last open or close. An open with an older number is
   // dropped.
   int m_noteRequest = 0;
+  // The number of the open or the close that m_note comes from.
+  int m_noteLoad = 0;
 };

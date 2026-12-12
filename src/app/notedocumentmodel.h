@@ -167,7 +167,8 @@ Q_SIGNALS:
   void configurationChanged();
   void colorsChanged();
   // The rows are new, after the view took the reset. `sameNote` is false
-  // for another note than the one before.
+  // after an open or a close, and true after a read again or a move of the
+  // open note.
   void rowsRebuilt(bool sameNote);
   void findChanged();
 
@@ -244,6 +245,8 @@ private:
 
   QPointer<Workspace> m_workspace;
   QPointer<AppConfiguration> m_configuration;
+  // The Workspace::noteLoad() of the rows.
+  int m_noteLoad = -1;
   RichTextContext m_context;
   QList<NoteHeading> m_headings;
   std::vector<Row> m_rows;

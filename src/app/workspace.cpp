@@ -975,6 +975,7 @@ void Workspace::setNotePath(const QString &path) {
                 Q_EMIT failed(note.error());
                 return;
               }
+              m_noteLoad = request;
               showNote(*note);
             });
 }
@@ -984,6 +985,8 @@ QString Workspace::noteTitle() const { return m_note.metadata.title; }
 QString Workspace::noteText() const { return m_note.text; }
 
 const NoteContent &Workspace::note() const { return m_note; }
+
+int Workspace::noteLoad() const { return m_noteLoad; }
 
 QDateTime Workspace::now() const { return m_clock(); }
 
@@ -1227,6 +1230,7 @@ void Workspace::showNote(const NoteContent &note) {
 void Workspace::closeNote() {
   ++m_noteRequest;
   if (!m_note.path.isEmpty()) {
+    m_noteLoad = m_noteRequest;
     showNote({});
   }
 }
