@@ -272,6 +272,7 @@ private Q_SLOTS:
   void knownHostsOfTheUserAreIgnored();
   void keyOfANewTypeForAKnownHostAsksTheUser();
   void cancelledCloneWithdrawsItsQuestion();
+  void hostNameCaseIsTheSameHost();
 
 private:
   // The SSH URL of the remote, or a skip with no sshd.
@@ -567,6 +568,28 @@ void tst_SshTransport::cancelledCloneWithdrawsItsQuestion() {
 
   QTRY_VERIFY(cloned.isFinished());
   QTRY_VERIFY(!service.hostKeyQuestion().has_value());
+}
+
+void tst_SshTransport::hostNameCaseIsTheSameHost() {
+  const QTemporaryDir data;
+  QVERIFY(data.isValid());
+  const QString path = QDir(data.path()).filePath(AppPaths::knownHosts());
+  const QList<QByteArray> line =
+      QByteArray(testkeys::ed25519OpenSsh.publicLine.latin1()).split(' ');
+  QVERIFY(writeKnownHosts(path, "github.com " + line.at(0) + ' ' + line.at(1) +
+                                    '\n'));
+  int questions = 0;
+
+  const auto checked =
+      KnownHosts(AppPaths(data.path()))
+          .check(hostKeyOf(u"GitHub.com"_s, QByteArray::fromBase64(line.at(1))),
+                 [&questions](const HostKey &) {
+                   ++questions;
+                   return true;
+                 });
+
+  QVERIFY2(checked, errorOf(checked).constData());
+  QCOMPARE(questions, 0);
 }
 
 QTEST_GUILESS_MAIN(tst_SshTransport)

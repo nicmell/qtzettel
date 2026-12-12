@@ -84,9 +84,20 @@ QList<HostKey> keysOf(const QByteArray &bytes) {
   return keys;
 }
 
+// As OpenSSH does, host names compare with no case.
+bool sameHost(const QString &one, const QString &other) {
+  return one.compare(other, Qt::CaseInsensitive) == 0;
+}
+
 bool namesHost(const QByteArray &line, const QString &host) {
   const QByteArrayList fields = fieldsOf(line);
-  return !fields.isEmpty() && fields.at(0).split(',').contains(host.toUtf8());
+  if (fields.isEmpty()) {
+    return false;
+  }
+  const QByteArrayList hosts = fields.at(0).split(',');
+  return std::ranges::any_of(hosts, [&host](const QByteArray &named) {
+    return sameHost(QString::fromUtf8(named), host);
+  });
 }
 
 } // namespace
@@ -136,14 +147,16 @@ KnownHosts::check(const HostKey &key, const HostKeyQuestion &question) {
     if (!known) {
       return std::unexpected(known.error());
     }
-    if (known->contains(key)) {
+    const auto sameType = [&key](const HostKey &other) {
+      return sameHost(other.host, key.host) && other.type == key.type;
+    };
+    if (std::ranges::any_of(*known, [&](const HostKey &other) {
+          return sameType(other) && other.key == key.key;
+        })) {
       return {};
     }
     // As OpenSSH does, a key of a type with no key on file is a question.
-    const bool changed =
-        std::ranges::any_of(*known, [&key](const HostKey &other) {
-          return other.host == key.host && other.type == key.type;
-        });
+    const bool changed = std::ranges::any_of(*known, sameType);
     if (changed) {
       return std::unexpected(
           tr("The host key of %1 changed. If the server has a new key, remove "
