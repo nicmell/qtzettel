@@ -36,6 +36,7 @@ void DestinationModel::setRepositoryId(const QString &id) {
   }
   m_repositoryId = id;
   Q_EMIT repositoryIdChanged();
+  clearRows();
   load();
 }
 
@@ -47,12 +48,21 @@ void DestinationModel::setPaths(const QStringList &paths) {
   }
   m_paths = paths;
   Q_EMIT pathsChanged();
+  clearRows();
   load();
 }
 
-void DestinationModel::copyTo(int row) { send(row, Transfer::Mode::Copy); }
+QString DestinationModel::folderAt(int row) const {
+  return row >= 0 && row < m_folders.size() ? m_folders.at(row) : QString();
+}
 
-void DestinationModel::moveTo(int row) { send(row, Transfer::Mode::Move); }
+void DestinationModel::copyTo(const QString &folder) {
+  send(folder, Transfer::Mode::Copy);
+}
+
+void DestinationModel::moveTo(const QString &folder) {
+  send(folder, Transfer::Mode::Move);
+}
 
 int DestinationModel::rowCount(const QModelIndex &parent) const {
   return parent.isValid() ? 0 : static_cast<int>(m_folders.size());
@@ -115,7 +125,7 @@ void DestinationModel::load() {
         if (inside) {
           m_folders.removeIf([&going](const QString &folder) {
             return std::ranges::any_of(going, [&folder](const QString &path) {
-              return folder == path || folder.startsWith(path + u'/');
+              return isWithin(folder, path);
             });
           });
         }
@@ -126,12 +136,29 @@ void DestinationModel::load() {
       });
 }
 
-void DestinationModel::send(int row, Transfer::Mode mode) {
-  if (!m_workspace || row < 0 || row >= m_folders.size()) {
+void DestinationModel::clearRows() {
+  beginResetModel();
+  m_folders.clear();
+  endResetModel();
+}
+
+void DestinationModel::send(const QString &folder, Transfer::Mode mode) {
+  const QUuid repository = target();
+  if (!m_workspace || repository.isNull()) {
+    return;
+  }
+  const bool inside =
+      repository == QUuid::fromString(m_workspace->repositoryId());
+  if (inside && std::ranges::any_of(m_paths, [&folder](const QString &path) {
+        return isWithin(folder, path);
+      })) {
+    Q_EMIT failed(tr("A folder cannot go into itself or into a folder inside "
+                     "it, such as %1")
+                      .arg(folder));
     return;
   }
   m_workspace->transfer({.paths = m_paths,
-                         .repository = m_foldersRepository,
-                         .folder = m_folders.at(row),
+                         .repository = repository,
+                         .folder = folder,
                          .mode = mode});
 }

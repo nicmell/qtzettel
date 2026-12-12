@@ -100,6 +100,9 @@ private Q_SLOTS:
   void expiryChangeKeepsTheBinItems();
   void pinOfTheSelectionChangesOnlyNotes();
   void quitDuringWorkClosesTheConnectionsOnTheWorker();
+  void pickerRefusesATargetInsideTheSources();
+  void pickerSendsToTheRepositoryThatItShows();
+  void pickerClearsItsRowsWhenItsSourcesOrTargetChange();
 };
 
 namespace {
@@ -194,7 +197,7 @@ void tst_Workspace::moveToAnotherRepositoryUpdatesBothLists() {
   QTRY_COMPARE(columnOf(destinations, DestinationModel::PathRole),
                (QStringList{QString(), u"Old"_s}));
 
-  destinations.moveTo(1);
+  destinations.moveTo(u"Old"_s);
 
   QTRY_COMPARE(pathsOf(session.notes()), QStringList{u"b.md"_s});
   const QString targetId = target->id.toString(QUuid::WithoutBraces);
@@ -431,6 +434,82 @@ void tst_Workspace::quitDuringWorkClosesTheConnectionsOnTheWorker() {
   workspace.reset();
 
   QVERIFY(!closedDuringTask);
+}
+
+void tst_Workspace::pickerRefusesATargetInsideTheSources() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"Moved/Inner/a.md"_s, "# A\n"));
+  QVERIFY(data.put(*repository, u"Other/b.md"_s, "# B\n"));
+  Session session(data);
+  DestinationModel destinations;
+  destinations.setWorkspace(&session.workspace());
+  QSignalSpy pickerFailures(&destinations, &DestinationModel::failed);
+  QSignalSpy transferFailures(&session.workspace(), &Workspace::failed);
+  QTRY_VERIFY(!session.workspace().repositoryId().isEmpty());
+  destinations.setPaths({u"Other"_s});
+  destinations.setRepositoryId(session.workspace().repositoryId());
+  QTRY_COMPARE(columnOf(destinations, DestinationModel::PathRole),
+               (QStringList{QString(), u"Moved"_s, u"Moved/Inner"_s}));
+
+  destinations.setPaths({u"Moved"_s});
+  destinations.copyTo(u"Moved/Inner"_s);
+
+  QVERIFY(workerIsIdle(session.workspace()));
+  QCOMPARE(pickerFailures.count(), 1);
+  QCOMPARE(transferFailures.count(), 0);
+}
+
+void tst_Workspace::pickerSendsToTheRepositoryThatItShows() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto notes = data.addRepository(u"Notes"_s);
+  QVERIFY2(notes, errorOf(notes).constData());
+  const auto archive = data.addRepository(u"Archive"_s);
+  QVERIFY2(archive, errorOf(archive).constData());
+  QVERIFY(data.put(*notes, u"a.md"_s, "# A\n"));
+  Session session(data);
+  DestinationModel destinations;
+  destinations.setWorkspace(&session.workspace());
+  QTRY_COMPARE(session.notes().rowCount(), 1);
+  destinations.setPaths({u"a.md"_s});
+  destinations.setRepositoryId(notes->id.toString(QUuid::WithoutBraces));
+  QTRY_COMPARE(destinations.rowCount(), 1);
+
+  destinations.setRepositoryId(archive->id.toString(QUuid::WithoutBraces));
+  destinations.copyTo(QString());
+
+  QVERIFY(workerIsIdle(session.workspace()));
+  QVERIFY(QFile::exists(data.filePath(*archive, u"a.md"_s)));
+  QVERIFY(!QFile::exists(data.filePath(*notes, u"a 2.md"_s)));
+}
+
+void tst_Workspace::pickerClearsItsRowsWhenItsSourcesOrTargetChange() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto notes = data.addRepository(u"Notes"_s);
+  QVERIFY2(notes, errorOf(notes).constData());
+  const auto archive = data.addRepository(u"Archive"_s);
+  QVERIFY2(archive, errorOf(archive).constData());
+  QVERIFY(data.put(*notes, u"Folder/a.md"_s, "# A\n"));
+  Session session(data);
+  DestinationModel destinations;
+  destinations.setWorkspace(&session.workspace());
+  QTRY_VERIFY(!session.workspace().repositoryId().isEmpty());
+  destinations.setPaths({u"Folder/a.md"_s});
+  destinations.setRepositoryId(notes->id.toString(QUuid::WithoutBraces));
+  QTRY_COMPARE(destinations.rowCount(), 2);
+
+  destinations.setPaths({u"Folder"_s});
+  const int afterThePaths = destinations.rowCount();
+  QTRY_COMPARE(destinations.rowCount(), 1);
+  destinations.setRepositoryId(archive->id.toString(QUuid::WithoutBraces));
+  const int afterTheTarget = destinations.rowCount();
+
+  QCOMPARE(afterThePaths, 0);
+  QCOMPARE(afterTheTarget, 0);
 }
 
 QTEST_GUILESS_MAIN(tst_Workspace)

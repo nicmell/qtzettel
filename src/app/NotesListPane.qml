@@ -512,6 +512,7 @@ Page {
 
         workspace: pane.workspace
         onAccepted: notes.clearSelection()
+        onFailed: message => pane.failed(message)
     }
 
     component BarButton: ToolButton {

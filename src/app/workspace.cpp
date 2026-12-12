@@ -685,10 +685,6 @@ QString pathAfter(const QString &path, const PathChange &change) {
   return path;
 }
 
-bool isWithin(const QString &path, const QString &item) {
-  return path == item || path.startsWith(item + u'/');
-}
-
 } // namespace
 
 Workspace::Workspace(const QString &dataFolder, Clock clock, QObject *parent)

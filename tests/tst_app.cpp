@@ -160,6 +160,7 @@ private Q_SLOTS:
   void firstStartOpensTheIntroductionNote();
   void startOpensTheLastNote();
   void formSavesEachEditedField();
+  void pickerWithAFailedLoadOffersNoTarget();
   void saveShots_data();
   void saveShots();
 };
@@ -635,6 +636,40 @@ void tst_App::formSavesEachEditedField() {
   const Repository saved = app.workspace().repositories().constFirst();
   QCOMPARE(saved.title, u"Diary"_s);
   QCOMPARE(saved.properties.extension, u"txt"_s);
+}
+
+void tst_App::pickerWithAFailedLoadOffersNoTarget() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto notes = data.addRepository(u"Notes"_s);
+  QVERIFY2(notes, errorOf(notes).constData());
+  const auto archive = data.addRepository(u"Archive"_s);
+  QVERIFY2(archive, errorOf(archive).constData());
+  QVERIFY(data.put(*notes, u"a.md"_s, "# A\n"));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *list = window->findChild<QQuickItem *>(u"noteList"_s);
+  auto *picker = window->findChild<QQuickItem *>(u"destinationPicker"_s);
+  auto *repositoryBox =
+      window->findChild<QQuickItem *>(u"destinationRepository"_s);
+  auto *toast = window->findChild<QObject *>(u"toast"_s);
+  QVERIFY(list);
+  QVERIFY(picker);
+  QVERIFY(repositoryBox);
+  QVERIFY(toast);
+  QTRY_COMPARE(list->property("count").toInt(), 1);
+  QVERIFY(QDir(data.filePath(*archive, QString())).removeRecursively());
+  QVERIFY(picker->setProperty("paths", QStringList{u"a.md"_s}));
+  QVERIFY(QMetaObject::invokeMethod(picker, "open"));
+  QTRY_VERIFY(picker->property("opened").toBool());
+
+  QVERIFY(repositoryBox->setProperty("currentIndex", 1));
+  QVERIFY(QMetaObject::invokeMethod(repositoryBox, "activated", Q_ARG(int, 1)));
+
+  QTRY_VERIFY(toast->property("opened").toBool());
+  QVERIFY(!picker->property("acceptEnabled").toBool());
 }
 
 void tst_App::saveShots_data() {

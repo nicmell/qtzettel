@@ -13,10 +13,12 @@ AdaptiveDialog {
     property list<string> paths
     property bool moving
 
+    signal failed(message: string)
+
     objectName: "destinationPicker"
     title: picker.moving ? qsTr("Move to") : qsTr("Copy to")
     acceptText: picker.moving ? qsTr("Move") : qsTr("Copy")
-    acceptEnabled: folders.currentIndex >= 0
+    acceptEnabled: folders.currentIndex >= 0 && folders.currentIndex < folders.count
     onOpenedChanged: {
         if (picker.opened) {
             repositoryBox.currentIndex = repositoryBox.indexOfValue(picker.workspace.repositoryId);
@@ -25,10 +27,11 @@ AdaptiveDialog {
         }
     }
     onAccepted: {
+        const folder = destinations.folderAt(folders.currentIndex);
         if (picker.moving)
-            destinations.moveTo(folders.currentIndex);
+            destinations.moveTo(folder);
         else
-            destinations.copyTo(folders.currentIndex);
+            destinations.copyTo(folder);
     }
 
     ComboBox {
@@ -60,6 +63,7 @@ AdaptiveDialog {
 
             workspace: picker.workspace
             paths: picker.paths
+            onFailed: message => picker.failed(message)
         }
 
         delegate: ItemDelegate {
