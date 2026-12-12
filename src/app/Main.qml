@@ -231,6 +231,17 @@ ApplicationWindow {
         function onCloned() {
             window.showNotes();
         }
+
+        // After the handlers of the answer before it.
+        function onHostKeyAsked() {
+            Qt.callLater(hostKeyDialog.showQuestion);
+        }
+    }
+
+    HostKeyDialog {
+        id: hostKeyDialog
+
+        sync: window.sync
     }
 
     CloneDialog {
@@ -292,6 +303,17 @@ ApplicationWindow {
             onCloseRequested: pages.pop()
             onSnippetsRequested: pages.push(snippetsPage)
             onGitHubRequested: pages.push(gitHubAccountPage)
+            onKeysRequested: pages.push(keyManagerPage)
+        }
+    }
+
+    Component {
+        id: keyManagerPage
+
+        KeyManagerPage {
+            keys: window.sync.keys
+            onCloseRequested: pages.pop()
+            onFailed: message => window.report(message)
         }
     }
 

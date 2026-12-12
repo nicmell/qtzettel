@@ -1,5 +1,6 @@
 #pragma once
 
+#include "keylistmodel.h"
 #include "repository.h"
 #include "secretstore.h"
 #include "syncservice.h"
@@ -31,9 +32,11 @@ struct CloneRequest {
 // QML calls the actions through SyncActions.
 //
 // A setup is a map with the keys url, branch, userName, password, credential,
-// committerName, committerEmail and commitMessage. A missing key is empty. The
-// credential "github" takes the token of the GitHub account in place of the
-// password.
+// sshKey, privateKey, passphrase, committerName, committerEmail and
+// commitMessage. A missing key is empty. The credential "github" takes the
+// token of the GitHub account in place of the password. The credential "ssh"
+// takes the key sshKey of the key manager, or with no sshKey the pasted
+// privateKey and its passphrase.
 class SyncController : public QObject {
   Q_OBJECT
   QML_ELEMENT
@@ -60,6 +63,13 @@ class SyncController : public QObject {
   Q_PROPERTY(QStringList resetFiles READ resetFiles NOTIFY resetPlanned FINAL)
   Q_PROPERTY(bool cloning READ isCloning NOTIFY cloningChanged FINAL)
   Q_PROPERTY(bool usesGitHub READ usesGitHub NOTIFY changed FINAL)
+  Q_PROPERTY(bool usesSsh READ usesSsh NOTIFY changed FINAL)
+  Q_PROPERTY(KeyListModel *keys READ keys CONSTANT FINAL)
+  // D20: the host and the fingerprint of the oldest question about the key
+  // of an unknown host.
+  Q_PROPERTY(QString hostKeyHost READ hostKeyHost NOTIFY hostKeyAsked FINAL)
+  Q_PROPERTY(QString hostKeyFingerprint READ hostKeyFingerprint NOTIFY
+                 hostKeyAsked FINAL)
 
 public:
   enum class State {
@@ -102,6 +112,11 @@ public:
   [[nodiscard]] bool isCloning() const;
   // GH-06: the remote takes the token of the GitHub account.
   [[nodiscard]] bool usesGitHub() const;
+  // GIT-06: the remote takes an SSH key.
+  [[nodiscard]] bool usesSsh() const;
+  [[nodiscard]] KeyListModel *keys();
+  [[nodiscard]] QString hostKeyHost() const;
+  [[nodiscard]] QString hostKeyFingerprint() const;
 
   // SYNC-04
   void syncNow();
@@ -119,18 +134,27 @@ public:
   void planReset();
   // Q-26: resets to the plan of the last planReset().
   void reset();
+  // GIT-06: the SSH remote of the open repository takes the key of `setup`,
+  // with the keys sshKey, privateKey and passphrase of a setup.
+  void changeKey(const QVariantMap &setup);
+  // D20: answers the oldest question about the key of an unknown host.
+  void answerHostKey(bool trust);
 
 Q_SIGNALS:
   void changed();
   void cloningChanged();
   void failed(const QString &message);
   void connected();
+  void keyChanged();
   void cloned();
   void cloneFailed(const QString &message);
   void resetPlanned();
   void resetDone();
   // GIT-09: the guard stopped a sync of the open repository.
   void stopped();
+  // D20: the oldest question about the key of an unknown host changed: a new
+  // one, or none.
+  void hostKeyAsked();
 
 private:
   [[nodiscard]] QUuid current() const;
@@ -144,15 +168,26 @@ private:
   // Clones with `login`, then adds the repository and its secret.
   void startClone(const QString &title, const SyncSettings &sync,
                   const GitLogin &login);
-  // The login of a clone with `sync`.
+  // Keeps the secret and the settings of the repository `id` of a clone, and
+  // opens it.
+  void keepClone(QUuid id, const SyncSettings &sync, const GitLogin &login);
+  // The login of a clone with `sync` and `setup`.
   QFuture<std::expected<GitLogin, QString>> loginFor(const SyncSettings &sync,
-                                                     const QString &password);
+                                                     const QVariantMap &setup);
+  // Keeps the secret of `login` for the remote of `id`: a password, or a
+  // pasted SSH key.
+  QFuture<std::expected<void, QString>>
+  storeSecret(QUuid id, const SyncSettings &sync, const GitLogin &login);
+  // Makes the folder of `id` a Git repository with the remote of `sync`,
+  // saves `sync` and syncs.
+  void connectWith(QUuid id, const SyncSettings &sync);
   // Ends the clone that runs, with `message` as its failure if it has one.
   void endClone(const QString &message);
 
   QPointer<Workspace> m_workspace;
   QPointer<SyncService> m_service;
   SecretStore *m_secrets;
+  KeyListModel m_keys;
   std::optional<GitResetPlan> m_resetPlan;
   // The repository of the clone that runs, or null.
   QUuid m_clone;
@@ -179,6 +214,9 @@ public:
   Q_INVOKABLE void cancelClone();
   Q_INVOKABLE void planReset();
   Q_INVOKABLE void reset();
+  Q_INVOKABLE void changeKey(const QVariantMap &setup);
+  Q_INVOKABLE void trustHost();
+  Q_INVOKABLE void refuseHost();
 
 Q_SIGNALS:
   void controllerChanged();

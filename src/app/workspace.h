@@ -3,6 +3,8 @@
 #include "apppaths.h"
 #include "clock.h"
 #include "frontmatter.h"
+#include "keymanager.h"
+#include "knownhosts.h"
 #include "linkresolver.h"
 #include "localstate.h"
 #include "noteindex.h"
@@ -313,6 +315,15 @@ public:
   [[nodiscard]] QFuture<std::expected<QList<Snippet>, QString>> snippets();
   // SNIP-03
   void saveSnippets(const QList<Snippet> &snippets);
+  // KEY-01 to KEY-03: the SSH keys of the key manager. A change gives the
+  // new list.
+  [[nodiscard]] QFuture<std::expected<QList<SshKey>, QString>> sshKeys();
+  QFuture<std::expected<QList<SshKey>, QString>> addSshKey(const SshKey &key);
+  QFuture<std::expected<QList<SshKey>, QString>> removeSshKey(QUuid id);
+  // D20: the known hosts. A change gives the new list.
+  [[nodiscard]] QFuture<std::expected<QList<HostKey>, QString>> knownHosts();
+  QFuture<std::expected<QList<HostKey>, QString>>
+  removeKnownHost(const QString &host);
   // SRCH-02: the notes that meet `search`, or the error of its query.
   [[nodiscard]] QFuture<std::expected<QList<SearchResult>, QString>>
   search(const NoteSearch &search);

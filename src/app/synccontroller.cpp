@@ -1,8 +1,10 @@
 #include "synccontroller.h"
 
 #include "githubclient.h"
+#include "keymanager.h"
 #include "remoteurl.h"
 
+#include <QDateTime>
 #include <QVariant>
 
 #include <tuple>
@@ -21,8 +23,12 @@ SyncSettings settingsFrom(const QVariantMap &setup, SyncSettings base) {
   base.remoteUrl = textOf(setup, u"url"_s);
   base.branch = textOf(setup, u"branch"_s);
   base.userName = textOf(setup, u"userName"_s);
-  if (textOf(setup, u"credential"_s) == u"github") {
+  const QString credential = textOf(setup, u"credential"_s);
+  if (credential == u"github") {
     base.credential = CredentialKind::GitHub;
+  } else if (credential == u"ssh") {
+    base.credential = CredentialKind::Ssh;
+    base.sshKey = QUuid::fromString(textOf(setup, u"sshKey"_s));
   } else {
     base.credential = textOf(setup, u"password"_s).isEmpty()
                           ? CredentialKind::None
@@ -37,12 +43,34 @@ SyncSettings settingsFrom(const QVariantMap &setup, SyncSettings base) {
   return base;
 }
 
+// The secret that `setup` holds for the remote of `id` with `sync`: a
+// password, or a pasted SSH key, which it checks.
+std::expected<GitLogin, QString>
+loginOfSetup(const SyncSettings &sync, const QVariantMap &setup, QUuid id) {
+  if (sync.credential != CredentialKind::Ssh || sync.sshKey != id) {
+    return GitLogin{.userName = sync.userName,
+                    .password = textOf(setup, u"password"_s)};
+  }
+  const auto pair = KeyManager::importKey(
+      SyncController::tr("Pasted key"), setup.value(u"privateKey"_s).toString(),
+      setup.value(u"passphrase"_s).toString(), QDateTime::currentDateTime());
+  if (!pair) {
+    return std::unexpected(pair.error());
+  }
+  return GitLogin{.userName = {},
+                  .password = {},
+                  .privateKey = pair->privateKey,
+                  .passphrase = pair->passphrase};
+}
+
 } // namespace
 
 SyncController::SyncController(Workspace *workspace, SyncService *service,
                                SecretStore *secrets, QObject *parent)
     : QObject(parent), m_workspace(workspace), m_service(service),
-      m_secrets(secrets) {
+      m_secrets(secrets), m_keys(workspace, secrets) {
+  connect(m_service, &SyncService::hostKeyAsked, this,
+          &SyncController::hostKeyAsked);
   connect(m_workspace, &Workspace::repositoriesChanged, this, [this] {
     m_service->setRepositories(m_workspace->repositories());
     Q_EMIT changed();
@@ -170,22 +198,83 @@ bool SyncController::usesGitHub() const {
   return settings().credential == CredentialKind::GitHub;
 }
 
+bool SyncController::usesSsh() const {
+  return settings().credential == CredentialKind::Ssh;
+}
+
+KeyListModel *SyncController::keys() { return &m_keys; }
+
+void SyncController::changeKey(const QVariantMap &setup) {
+  const QUuid id = current();
+  SyncSettings sync = settings();
+  if (sync.credential != CredentialKind::Ssh) {
+    return;
+  }
+  sync.sshKey = QUuid::fromString(textOf(setup, u"sshKey"_s));
+  if (sync.sshKey.isNull()) {
+    sync.sshKey = id;
+  }
+  const auto login = loginOfSetup(sync, setup, id);
+  if (!login) {
+    Q_EMIT failed(login.error());
+    return;
+  }
+  storeSecret(id, sync, *login)
+      .then(this, [this, sync](const std::expected<void, QString> &stored) {
+        if (!stored) {
+          Q_EMIT failed(stored.error());
+          return;
+        }
+        saveSettings(sync);
+        Q_EMIT keyChanged();
+      });
+}
+
+QString SyncController::hostKeyHost() const {
+  const std::optional<HostKey> key = m_service->hostKeyQuestion();
+  return key ? key->host : QString();
+}
+
+QString SyncController::hostKeyFingerprint() const {
+  const std::optional<HostKey> key = m_service->hostKeyQuestion();
+  return key ? fingerprintOf(*key) : QString();
+}
+
+void SyncController::answerHostKey(bool trust) {
+  m_service->answerHostKey(trust);
+}
+
 void SyncController::syncNow() {
   m_service->request(current(), SyncTrigger::Button);
 }
 
 void SyncController::connectRemote(const QVariantMap &setup) {
   const QUuid id = current();
-  const SyncSettings sync = settingsFrom(setup, settings());
+  SyncSettings sync = settingsFrom(setup, settings());
   if (const auto url = RemoteUrl::parse(sync.remoteUrl); !url) {
     Q_EMIT failed(url.error());
     return;
   }
-  const QString password = textOf(setup, u"password"_s);
-  if (!password.isEmpty()) {
-    // The sync reads the secret after the write.
-    std::ignore = m_secrets->write(passwordKey(id), password);
+  if (sync.credential == CredentialKind::Ssh && sync.sshKey.isNull()) {
+    sync.sshKey = id;
   }
+  const auto login = loginOfSetup(sync, setup, id);
+  if (!login) {
+    Q_EMIT failed(login.error());
+    return;
+  }
+  // The sync reads the secret after the write.
+  storeSecret(id, sync, *login)
+      .then(this, [this, id, sync](const std::expected<void, QString> &stored) {
+        if (!stored) {
+          Q_EMIT failed(stored.error());
+          return;
+        }
+        connectWith(id, sync);
+      });
+}
+
+void SyncController::connectWith(QUuid id, const SyncSettings &sync) {
   m_service->connectRemote(id, {.url = sync.remoteUrl, .branch = sync.branch})
       .then(this,
             [this, id, sync](const std::expected<void, QString> &initialized) {
@@ -244,13 +333,15 @@ QUuid SyncController::beginClone() {
 }
 
 void SyncController::runClone(const QString &title, const QVariantMap &setup) {
-  const SyncSettings sync = settingsFrom(setup, {});
+  SyncSettings sync = settingsFrom(setup, {});
   if (const auto url = RemoteUrl::parse(sync.remoteUrl); !url) {
     endClone(url.error());
     return;
   }
-  const QString password = textOf(setup, u"password"_s);
-  loginFor(sync, password)
+  if (sync.credential == CredentialKind::Ssh && sync.sshKey.isNull()) {
+    sync.sshKey = m_clone;
+  }
+  loginFor(sync, setup)
       .then(this,
             [this, title, sync](const std::expected<GitLogin, QString> &found) {
               if (!found) {
@@ -282,31 +373,57 @@ void SyncController::startClone(const QString &title, const SyncSettings &sync,
                 endClone(added.error());
                 return;
               }
-              if (!login.password.isEmpty()) {
-                // The first sync reads the secret after the write.
-                std::ignore = m_secrets->write(passwordKey(id), login.password);
+              keepClone(id, sync, login);
+            });
+      });
+}
+
+void SyncController::keepClone(QUuid id, const SyncSettings &sync,
+                               const GitLogin &login) {
+  // The first sync reads the secret after the write.
+  storeSecret(id, sync, login)
+      .then(this, [this, id, sync](const std::expected<void, QString> &stored) {
+        if (!stored) {
+          endClone(stored.error());
+          return;
+        }
+        m_workspace->saveSync(id, sync).then(
+            this, [this, id](const std::expected<void, QString> &saved) {
+              if (!saved) {
+                endClone(saved.error());
+                return;
               }
-              m_workspace->saveSync(id, sync).then(
-                  this, [this, id](const std::expected<void, QString> &saved) {
-                    if (!saved) {
-                      endClone(saved.error());
-                      return;
-                    }
-                    m_workspace->setRepositoryId(
-                        id.toString(QUuid::WithoutBraces));
-                    endClone(QString());
-                  });
+              m_workspace->setRepositoryId(id.toString(QUuid::WithoutBraces));
+              endClone(QString());
             });
       });
 }
 
 QFuture<std::expected<GitLogin, QString>>
-SyncController::loginFor(const SyncSettings &sync, const QString &password) {
+SyncController::loginFor(const SyncSettings &sync, const QVariantMap &setup) {
   if (sync.credential == CredentialKind::GitHub) {
     return gitHubLogin(*m_secrets, sync.userName);
   }
-  return QtFuture::makeReadyValueFuture(std::expected<GitLogin, QString>(
-      GitLogin{.userName = sync.userName, .password = password}));
+  if (sync.credential == CredentialKind::Ssh && sync.sshKey != m_clone) {
+    return sshLogin(*m_secrets, sync.sshKey);
+  }
+  return QtFuture::makeReadyValueFuture(loginOfSetup(sync, setup, m_clone));
+}
+
+QFuture<std::expected<void, QString>>
+SyncController::storeSecret(QUuid id, const SyncSettings &sync,
+                            const GitLogin &login) {
+  if (sync.credential == CredentialKind::Ssh && sync.sshKey == id) {
+    SshKeyPair pair;
+    pair.key.id = id;
+    pair.privateKey = login.privateKey;
+    pair.passphrase = login.passphrase;
+    return KeyManager::storeSecrets(*m_secrets, pair);
+  }
+  if (!login.password.isEmpty()) {
+    return m_secrets->write(passwordKey(id), login.password);
+  }
+  return QtFuture::makeReadyValueFuture(std::expected<void, QString>());
 }
 
 void SyncController::cancelClone() {
@@ -419,5 +536,23 @@ void SyncActions::planReset() {
 void SyncActions::reset() {
   if (m_controller) {
     m_controller->reset();
+  }
+}
+
+void SyncActions::changeKey(const QVariantMap &setup) {
+  if (m_controller) {
+    m_controller->changeKey(setup);
+  }
+}
+
+void SyncActions::trustHost() {
+  if (m_controller) {
+    m_controller->answerHostKey(true);
+  }
+}
+
+void SyncActions::refuseHost() {
+  if (m_controller) {
+    m_controller->answerHostKey(false);
   }
 }

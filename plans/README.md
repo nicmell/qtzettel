@@ -220,7 +220,7 @@ Rules:
 | `<data>/state/<id>.sqlite` | Open counts, recent notes, history, cursor positions | No. It stays on the device |
 | `<data>/trash/<id>/` | The recycle bin of a repository | No |
 | `<data>/keys.json` | The SSH keys: names, types and public keys. Private keys are in the keychain | No |
-| `<data>/known_hosts` | SSH host keys that the user accepted | No |
+| `<data>/.ssh/known_hosts` | SSH host keys that the user accepted. libgit2 reads it, with `<data>` as its home | No |
 | `<data>/logs/<id>.log` | The sync log of a repository | No |
 
 Tests never use `<data>`. Each core type takes its base folder as a parameter, and a test passes a

@@ -45,6 +45,8 @@ enum class CredentialKind {
   Password,
   // GH-06: the token of the GitHub account, with its login as the user name.
   GitHub,
+  // GIT-06: the SSH key SyncSettings::sshKey.
+  Ssh,
 };
 
 // SYNC-03
@@ -66,6 +68,9 @@ struct SyncSettings {
   QString branch;
   QString userName;
   CredentialKind credential = CredentialKind::None;
+  // With CredentialKind::Ssh: a key of the KeyManager, or the ID of the
+  // repository for a pasted key.
+  QUuid sshKey;
   QString committerName;
   QString committerEmail;
   // GIT-05

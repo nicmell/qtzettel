@@ -26,6 +26,11 @@ target_link_libraries(tst_gitcredentials PRIVATE qtzettel_core git2 Qt6::Gui Qt6
 qtzettel_checks(tst_gitcredentials)
 qtzettel_add_test(tst_gitcredentials)
 
+qt_add_executable(tst_sshtransport tst_sshtransport.cpp)
+target_link_libraries(tst_sshtransport PRIVATE qtzettel_core git2 Qt6::Gui Qt6::Network Qt6::Test)
+qtzettel_checks(tst_sshtransport)
+qtzettel_add_test(tst_sshtransport)
+
 qt_add_executable(tst_githubclient tst_githubclient.cpp)
 target_link_libraries(tst_githubclient PRIVATE qtzettel_core Qt6::Gui Qt6::Network Qt6::Test)
 qtzettel_checks(tst_githubclient)
@@ -36,6 +41,7 @@ if(QTZETTEL_LINT)
     qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/githubtesting.h)
     qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/gittesting.h)
     qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/indexfixture.h)
+    qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/sshkeys.h)
     qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/testhelpers.h)
 endif()
 
@@ -76,6 +82,7 @@ set_tests_properties(tst_editorcontroller tst_markdownhighlighter tst_notedocume
 
 qtzettel_core_test(tst_filenames)
 qtzettel_core_test(tst_frontmatter)
+qtzettel_core_test(tst_keymanager)
 qtzettel_core_test(tst_linkformatter)
 qtzettel_core_test(tst_linkresolver)
 qtzettel_core_test(tst_markdownparser)

@@ -5,12 +5,17 @@ import QtQuick.Layouts
 import QtUiLib
 import QtUiLib.Theme
 
-// GIT-02 and GIT-03: the fields of a Git remote over HTTPS.
+// GIT-02, GIT-03 and GIT-06: the fields of a Git remote over HTTPS or SSH.
 ColumnLayout {
     id: form
 
     required property GitHubController github
-    readonly property bool complete: urlField.text.trim() !== ""
+    required property KeyListModel keys
+    readonly property string url: urlField.text.trim()
+    // The forms of RemoteUrl: ssh://user@host/path, or user@host:path as scp
+    // writes it.
+    readonly property bool ssh: /^ssh:\/\//i.test(form.url) || (!form.url.includes("://") && /^[^@\/:\s]+@[^@\/:\s]+:/.test(form.url))
+    readonly property bool complete: form.url !== "" && (!form.ssh || keyFields.complete)
     readonly property MapTokens maps: Theme.maps as MapTokens
     // The user typed in the committer fields.
     property bool committerNameTyped
@@ -21,8 +26,12 @@ ColumnLayout {
         return {
             url: urlField.text,
             branch: branchField.text,
-            userName: userField.text,
-            password: passwordField.text,
+            userName: form.ssh ? "" : userField.text,
+            password: form.ssh ? "" : passwordField.text,
+            credential: form.ssh ? "ssh" : "",
+            sshKey: form.ssh ? keyFields.keyId : "",
+            privateKey: form.ssh ? keyFields.privateKey : "",
+            passphrase: form.ssh ? keyFields.passphrase : "",
             committerName: committerNameField.text,
             committerEmail: committerEmailField.text,
             commitMessage: messageField.text
@@ -42,6 +51,7 @@ ColumnLayout {
     // it again.
     function clearSecret() {
         passwordField.clear();
+        keyFields.clear();
     }
 
     spacing: form.maps.spacing.margin.marginXS
@@ -64,7 +74,7 @@ ColumnLayout {
         id: urlField
 
         objectName: "remoteUrlField"
-        placeholderText: "https://host/notes.git"
+        placeholderText: "https://host/notes.git, git@host:notes.git"
         inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoAutoUppercase
         Layout.fillWidth: true
     }
@@ -80,17 +90,20 @@ ColumnLayout {
     }
 
     FieldLabel {
+        visible: !form.ssh
         text: qsTr("User name")
     }
 
     TextField {
         id: userField
 
+        visible: !form.ssh
         inputMethodHints: Qt.ImhNoAutoUppercase
         Layout.fillWidth: true
     }
 
     FieldLabel {
+        visible: !form.ssh
         text: qsTr("Password or token")
     }
 
@@ -98,8 +111,16 @@ ColumnLayout {
         id: passwordField
 
         objectName: "passwordField"
-
+        visible: !form.ssh
         echoMode: TextInput.Password
+        Layout.fillWidth: true
+    }
+
+    SshKeyFields {
+        id: keyFields
+
+        keys: form.keys
+        visible: form.ssh
         Layout.fillWidth: true
     }
 

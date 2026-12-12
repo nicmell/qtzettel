@@ -9,6 +9,8 @@ qt_add_library(qtzettel_core STATIC
     gitlibrary.cpp gitlibrary.h
     gitrepository.cpp gitrepository.h
     htmlentities.cpp htmlentities.h
+    keymanager.cpp keymanager.h
+    knownhosts.cpp knownhosts.h
     linkformatter.cpp linkformatter.h
     linkresolver.cpp linkresolver.h
     localstate.cpp localstate.h
