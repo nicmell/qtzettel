@@ -9,7 +9,11 @@
 
 #include <QCollator>
 #include <QDir>
+#include <QFile>
 #include <QHash>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
@@ -19,6 +23,7 @@
 #include <array>
 #include <functional>
 #include <optional>
+#include <type_traits>
 #include <utility>
 
 using namespace Qt::StringLiterals;
@@ -56,6 +61,8 @@ constexpr auto schema = std::to_array<QStringView>({
     u"INTEGER NOT NULL, level INTEGER NOT NULL, text TEXT NOT NULL, slug TEXT "
     u"NOT NULL, line INTEGER NOT NULL)",
     u"CREATE INDEX IF NOT EXISTS headings_by_note ON headings (note)",
+    u"CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT "
+    u"NOT NULL)",
     u"CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5 (title, body, "
     u"tokenize = 'porter unicode61 remove_diacritics 2')",
 });
@@ -78,6 +85,46 @@ QString failure(const QString &error) {
   return NoteIndex::tr("The index of the notes failed: %1").arg(error);
 }
 
+// A change of the schema makes each scan read every note again.
+constexpr int schemaVersion = 1;
+constexpr QByteArrayView sqliteHeaderStart = "SQLite format 3";
+constexpr qsizetype sqliteHeaderSize = 16;
+
+// The settings that the rows of a note come from. When one of them changes, a
+// scan reads every note again.
+QString fingerprintOf(const RepositoryConfig &config, TitleSource titleSource) {
+  return QString::fromUtf8(
+      QJsonDocument(QJsonObject{
+                        {u"schema"_s, schemaVersion},
+                        {u"uid_regex"_s, config.uidRegex()},
+                        {u"excluded_tags"_s,
+                         QJsonArray::fromStringList(config.excludedTags())},
+                        {u"title_source"_s, static_cast<int>(titleSource)},
+                    })
+          .toJson(QJsonDocument::Compact));
+}
+
+// GEN-09: a file that is not an SQLite database goes, and the next scan
+// builds the index again.
+std::expected<void, QString> removeIfNotADatabase(const QString &path) {
+  QFile file(path);
+  if (file.size() == 0 || !file.open(QIODevice::ReadOnly)) {
+    return {};
+  }
+  const QByteArray header = file.read(sqliteHeaderSize);
+  file.close();
+  if (header.size() == sqliteHeaderSize &&
+      header.startsWith(sqliteHeaderStart)) {
+    return {};
+  }
+  if (!file.remove()) {
+    return std::unexpected(
+        NoteIndex::tr("Could not remove %1, which is not an SQLite database")
+            .arg(QDir::toNativeSeparators(path)));
+  }
+  return {};
+}
+
 // A note file that the scan found.
 struct ListedNote {
   QString path;
@@ -91,6 +138,11 @@ struct StoredStamp {
   qint64 size = 0;
   qint64 modified = 0;
 };
+
+bool isUnchanged(const StoredStamp &stored, const ListedNote &note) {
+  return stored.id != 0 && stored.size == note.size &&
+         stored.modified == note.modified.toMSecsSinceEpoch();
+}
 
 // The notes of the repository, without the excluded ones (REPO-18).
 std::expected<QList<ListedNote>, QString>
@@ -150,23 +202,24 @@ std::expected<void, QString> runEach(const SqlConnection &connection,
 
 // Runs `work` in one transaction, which a failure rolls back.
 template <typename Work>
-std::expected<void, QString> inTransaction(const SqlConnection &connection,
-                                           Work work) {
+std::invoke_result_t<Work> inTransaction(const SqlConnection &connection,
+                                         Work work) {
   QSqlDatabase database = connection.database();
   if (!database.transaction()) {
     return std::unexpected(failure(database.lastError().text()));
   }
   // The rollback is best effort: the error to report is the first one.
-  if (std::expected<void, QString> done = work(); !done) {
+  std::invoke_result_t<Work> done = work();
+  if (!done) {
     database.rollback();
     return done;
   }
   if (!database.commit()) {
     const QString error = database.lastError().text();
     database.rollback();
-    return std::unexpected(failure(error));
+    done = std::unexpected(failure(error));
   }
-  return {};
+  return done;
 }
 
 std::expected<qint64, QString> writeNoteRow(const SqlConnection &connection,
@@ -334,6 +387,24 @@ std::expected<void, QString> resolveLinks(const SqlConnection &connection) {
          change.heading, change.link});
   }
   return statements.result();
+}
+
+std::expected<QString, QString>
+storedFingerprint(const SqlConnection &connection) {
+  auto query =
+      connection.run(u"SELECT value FROM settings WHERE key = 'fingerprint'"_s);
+  if (!query) {
+    return std::unexpected(failure(query.error()));
+  }
+  return query->next() ? query->value(0).toString() : QString();
+}
+
+std::expected<void, QString> storeFingerprint(const SqlConnection &connection,
+                                              const QString &fingerprint) {
+  return runEach(connection,
+                 {u"INSERT OR REPLACE INTO settings (key, value) VALUES "
+                  u"('fingerprint', ?)"},
+                 {fingerprint});
 }
 
 std::expected<void, QString> removeNote(const SqlConnection &connection,
@@ -530,7 +601,11 @@ QString snippetMatchOf(const SearchQuery &query) {
 std::expected<NoteIndex, QString>
 NoteIndex::open(const AppPaths &paths, const Repository &repository) {
   const QString base = paths.baseUrl().toLocalFile() + u'/';
-  auto connection = SqlConnection::open(base + AppPaths::index(repository.id));
+  const QString path = base + AppPaths::index(repository.id);
+  if (const auto removed = removeIfNotADatabase(path); !removed) {
+    return std::unexpected(removed.error());
+  }
+  auto connection = SqlConnection::open(path);
   if (!connection) {
     return std::unexpected(connection.error());
   }
@@ -551,7 +626,7 @@ NoteIndex::NoteIndex(SqlConnection connection, const QUrl &root,
       m_store(root, properties, [] { return QDateTime::currentDateTime(); }),
       m_titleSource(properties.titleSource) {}
 
-std::expected<void, QString> NoteIndex::scan() {
+std::expected<QStringList, QString> NoteIndex::scan() {
   const auto config = RepositoryConfig::load(m_root);
   if (!config) {
     return std::unexpected(config.error());
@@ -673,7 +748,8 @@ NoteIndex::noteWithId(const QString &noteId) const {
   return notes->constFirst();
 }
 
-std::expected<void, QString> NoteIndex::scanIn(const RepositoryConfig &config) {
+std::expected<QStringList, QString>
+NoteIndex::scanIn(const RepositoryConfig &config) {
   const auto notes = listNotes(m_store, config);
   if (!notes) {
     return std::unexpected(notes.error());
@@ -682,43 +758,59 @@ std::expected<void, QString> NoteIndex::scanIn(const RepositoryConfig &config) {
   if (!stamps) {
     return std::unexpected(stamps.error());
   }
+  const QString fingerprint = fingerprintOf(config, m_titleSource);
+  const auto stored = storedFingerprint(m_connection);
+  if (!stored) {
+    return std::unexpected(stored.error());
+  }
+  QStringList unreadable;
   for (const ListedNote &note : *notes) {
-    const auto stored = stamps->constFind(note.path);
     const bool unchanged =
-        stored != stamps->cend() && stored->size == note.size &&
-        stored->modified == note.modified.toMSecsSinceEpoch();
+        *stored == fingerprint && isUnchanged(stamps->value(note.path), note);
+    // A note that is gone or excluded keeps its stamp in `stamps`.
     stamps->remove(note.path);
     if (unchanged) {
       continue;
     }
-    if (const auto indexed = indexNote(note.path, config); !indexed) {
-      return indexed;
+    const auto read = m_store.read(note.path);
+    if (!read) {
+      unreadable.append(note.path);
+      continue;
+    }
+    if (const auto written = writeNote(note.path, *read, config); !written) {
+      return std::unexpected(written.error());
     }
   }
-  // What stays of the stamps is of notes that are gone or excluded.
   for (const StoredStamp &gone : std::as_const(*stamps)) {
     if (const auto removed = removeNote(m_connection, gone.id); !removed) {
-      return removed;
+      return std::unexpected(removed.error());
     }
   }
+  if (const auto done = finishScan(fingerprint); !done) {
+    return std::unexpected(done.error());
+  }
+  return unreadable;
+}
+
+std::expected<void, QString> NoteIndex::finishScan(const QString &fingerprint) {
   if (const auto removed = removeUnusedTagNames(m_connection); !removed) {
     return removed;
   }
-  return resolveLinks(m_connection);
+  if (const auto resolved = resolveLinks(m_connection); !resolved) {
+    return resolved;
+  }
+  return storeFingerprint(m_connection, fingerprint);
 }
 
 std::expected<void, QString>
-NoteIndex::indexNote(const QString &path, const RepositoryConfig &config) {
-  const auto note = m_store.read(path);
-  if (!note) {
-    return std::unexpected(note.error());
-  }
+NoteIndex::writeNote(const QString &path, const Note &note,
+                     const RepositoryConfig &config) {
   const NoteMetadata metadata =
       readMetadata({.fileName = nameOf(path),
-                    .modified = note->file.stamp.modified,
-                    .text = note->text},
+                    .modified = note.file.stamp.modified,
+                    .text = note.text},
                    config, m_titleSource);
-  const auto id = writeNoteRow(m_connection, note->file.stamp, path, metadata);
+  const auto id = writeNoteRow(m_connection, note.file.stamp, path, metadata);
   if (!id) {
     return std::unexpected(id.error());
   }
@@ -736,8 +828,12 @@ NoteIndex::updateIn(const QString &path, const RepositoryConfig &config) {
       !config.isExcluded(path) && FileNames::isNoteName(nameOf(path)) &&
       StorageKit::File(StorageKit::Dir(m_root), path).fileInfo().isFile();
   if (isNote) {
-    if (const auto indexed = indexNote(path, config); !indexed) {
-      return indexed;
+    const auto note = m_store.read(path);
+    if (!note) {
+      return std::unexpected(note.error());
+    }
+    if (const auto written = writeNote(path, *note, config); !written) {
+      return written;
     }
   } else {
     const auto id = rowIdOf(m_connection, path);

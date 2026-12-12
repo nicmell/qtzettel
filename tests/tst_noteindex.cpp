@@ -5,7 +5,9 @@
 
 #include <QDate>
 #include <QDateTime>
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QTest>
 #include <QTime>
 
@@ -33,6 +35,9 @@ private Q_SLOTS:
   void noteOpenedLastComesFirstInTheRecentNotes();
   void pinnedNotesComeFirstInEachSort();
   void accentedTitleSortsWithItsLetter();
+  void configurationChangeRereadsEachNote();
+  void corruptIndexIsBuiltAgain();
+  void unreadableNoteDoesNotStopTheScan();
   void renameMovesTheOpenCount_data();
   void renameMovesTheOpenCount();
 };
@@ -280,6 +285,83 @@ void tst_NoteIndex::accentedTitleSortsWithItsLetter() {
 
   QVERIFY2(notes, errorOf(notes).constData());
   QCOMPARE(pathsOf(*notes), (QStringList{u"3.md"_s, u"2.md"_s, u"1.md"_s}));
+}
+
+void tst_NoteIndex::configurationChangeRereadsEachNote() {
+  const IndexFixture data;
+  QVERIFY(data.isValid());
+  QVERIFY(data.put(u"20260305 Plan.md"_s, "# Budget\n#draft #idea\n"));
+  {
+    auto index = data.openIndex();
+    QVERIFY2(index, errorOf(index).constData());
+    const auto first = index->scan();
+    QVERIFY2(first, errorOf(first).constData());
+    QVERIFY(
+        data.put(u".qtzettel/config.json"_s,
+                 R"({"uid_regex": "^\\d{8}", "excluded_tags": ["draft"]})"));
+
+    const auto second = index->scan();
+
+    QVERIFY2(second, errorOf(second).constData());
+    const auto tags = index->tags();
+    QVERIFY2(tags, errorOf(tags).constData());
+    QCOMPARE(tags->size(), 1);
+    QCOMPARE(tags->value(0).display, u"idea"_s);
+    const auto byId = index->noteWithId(u"20260305"_s);
+    QVERIFY2(byId, errorOf(byId).constData());
+    QVERIFY(byId->has_value());
+  }
+  auto index = data.openIndex(TitleSource::FileName);
+  QVERIFY2(index, errorOf(index).constData());
+
+  const auto third = index->scan();
+
+  QVERIFY2(third, errorOf(third).constData());
+  const auto note = index->noteAt(u"20260305 Plan.md"_s);
+  QVERIFY2(note, errorOf(note).constData());
+  QCOMPARE(note->value_or(IndexedNote()).title, u"20260305 Plan"_s);
+}
+
+void tst_NoteIndex::corruptIndexIsBuiltAgain() {
+  const IndexFixture data;
+  QVERIFY(data.isValid());
+  QVERIFY(data.put(u"Plan.md"_s, "# Plan\n"));
+  QVERIFY(QDir().mkpath(QFileInfo(data.indexPath()).absolutePath()));
+  QVERIFY(writeFile(data.indexPath(), "No SQLite database, just text.\n"));
+
+  auto index = data.openIndex();
+
+  QVERIFY2(index, errorOf(index).constData());
+  const auto scanned = index->scan();
+  QVERIFY2(scanned, errorOf(scanned).constData());
+  const auto notes = index->notesIn({}, {}, {});
+  QVERIFY2(notes, errorOf(notes).constData());
+  QCOMPARE(pathsOf(*notes), QStringList{u"Plan.md"_s});
+}
+
+void tst_NoteIndex::unreadableNoteDoesNotStopTheScan() {
+  const IndexFixture data;
+  QVERIFY(data.isValid());
+  QVERIFY(data.put(u"a.md"_s, "# A\n", dayOf2026(1)));
+  QVERIFY(data.put(u"b.md"_s, "# Old\n", dayOf2026(1)));
+  auto index = data.openIndex();
+  QVERIFY2(index, errorOf(index).constData());
+  const auto first = index->scan();
+  QVERIFY2(first, errorOf(first).constData());
+  QVERIFY(data.put(u"b.md"_s, "# New\n", dayOf2026(2)));
+  QVERIFY(data.put(u"c.md"_s, "# C\n"));
+  const PermissionChange locked(data.filePath(u"b.md"_s), {});
+  QVERIFY(locked.isSet());
+
+  const auto second = index->scan();
+
+  QVERIFY2(second, errorOf(second).constData());
+  QCOMPARE(*second, QStringList{u"b.md"_s});
+  const auto notes = index->notesIn(
+      {}, {.key = SortKey::FileName, .direction = Qt::AscendingOrder}, {});
+  QVERIFY2(notes, errorOf(notes).constData());
+  QCOMPARE(pathsOf(*notes), (QStringList{u"a.md"_s, u"b.md"_s, u"c.md"_s}));
+  QCOMPARE(notes->value(1).title, u"Old"_s);
 }
 
 void tst_NoteIndex::renameMovesTheOpenCount_data() {

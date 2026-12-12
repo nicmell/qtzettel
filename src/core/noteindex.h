@@ -83,7 +83,8 @@ public:
 
   // Reads each note that is new or changed since the last scan, and removes
   // the notes that are gone or excluded. A failure keeps the index as it was.
-  std::expected<void, QString> scan();
+  // Returns the paths of the notes that it could not read.
+  std::expected<QStringList, QString> scan();
   // SRCH-08: reads the note at `path` again after a save, or removes it when it
   // is gone or excluded.
   std::expected<void, QString> updateNote(const QString &path);
@@ -119,11 +120,12 @@ private:
   NoteIndex(SqlConnection connection, const QUrl &root,
             const RepositoryProperties &properties);
 
-  std::expected<void, QString> scanIn(const RepositoryConfig &config);
+  std::expected<QStringList, QString> scanIn(const RepositoryConfig &config);
   std::expected<void, QString> updateIn(const QString &path,
                                         const RepositoryConfig &config);
-  std::expected<void, QString> indexNote(const QString &path,
+  std::expected<void, QString> writeNote(const QString &path, const Note &note,
                                          const RepositoryConfig &config);
+  std::expected<void, QString> finishScan(const QString &fingerprint);
 
   SqlConnection m_connection;
   QUrl m_root;
