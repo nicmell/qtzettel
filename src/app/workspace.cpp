@@ -774,14 +774,14 @@ Workspace::saveRepository(const RepositorySettings &settings) {
                   [settings](WorkerState &state) {
                     return saveRepositoryOn(state, settings);
                   })
-      .then(this,
-            [this](const WorkerView &view) -> std::expected<void, QString> {
-              show(view);
-              if (!view.error.isEmpty()) {
-                return std::unexpected(view.error);
-              }
-              return {};
-            });
+      .then(this, [this](WorkerView view) -> std::expected<void, QString> {
+        const QString error = std::exchange(view.error, {});
+        show(view);
+        if (!error.isEmpty()) {
+          return std::unexpected(error);
+        }
+        return {};
+      });
 }
 
 void Workspace::runOnWorker(std::function<void()> task) {

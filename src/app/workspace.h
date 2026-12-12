@@ -204,7 +204,8 @@ public:
   // Moves the repository by `offset` places in the list.
   void moveRepository(QUuid id, int offset);
   // Makes the repository when its ID is null. Opens the open repository
-  // again, so that its index follows the new settings.
+  // again, so that its index follows the new settings. The error goes to the
+  // future only.
   [[nodiscard]] QFuture<std::expected<void, QString>>
   saveRepository(const RepositorySettings &settings);
   // NAV-24: phase 6 answers it.

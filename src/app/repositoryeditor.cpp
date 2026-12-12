@@ -179,8 +179,15 @@ void RepositoryEditor::save() {
   if (!m_workspace) {
     return;
   }
-  m_workspace->saveRepository(m_settings)
-      .then(this, [this](const std::expected<void, QString> &done) {
+  if (!m_loaded) {
+    Q_EMIT failed(tr("The settings of the repository did not load, so "
+                     "nothing is saved"));
+    return;
+  }
+  RepositorySettings settings = m_settings;
+  settings.id = QUuid::fromString(m_repositoryId);
+  m_workspace->saveRepository(settings).then(
+      this, [this](const std::expected<void, QString> &done) {
         if (!done) {
           Q_EMIT failed(done.error());
           return;
@@ -191,6 +198,7 @@ void RepositoryEditor::save() {
 
 void RepositoryEditor::load() {
   const int load = ++m_load;
+  m_loaded = false;
   const QUuid id = QUuid::fromString(m_repositoryId);
   if (!m_workspace || id.isNull()) {
     show({});
@@ -212,6 +220,7 @@ void RepositoryEditor::load() {
 
 void RepositoryEditor::show(const RepositorySettings &settings) {
   m_settings = settings;
+  m_loaded = true;
   Q_EMIT settingsChanged();
   Q_EMIT loaded();
 }
