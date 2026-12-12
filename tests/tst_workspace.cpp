@@ -109,6 +109,8 @@ private Q_SLOTS:
   void failedSaveShowsWhatTheListHolds();
   void closeDuringAReadKeepsTheNoteClosed();
   void renameUpdatesTheIndexWhenTheLocalStateFails();
+  void startWithTheLastNoteGoneShowsNoError();
+  void refreshClosesANoteThatWentAway();
 };
 
 namespace {
@@ -634,6 +636,47 @@ void tst_Workspace::renameUpdatesTheIndexWhenTheLocalStateFails() {
 
   QTRY_COMPARE(failures.count(), 1);
   QTRY_COMPARE(pathsOf(session.notes()), QStringList{u"other.md"_s});
+}
+
+void tst_Workspace::startWithTheLastNoteGoneShowsNoError() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "# A\n"));
+  QVERIFY(data.put(*repository, u"b.md"_s, "# B\n"));
+  {
+    Workspace earlier(data.path(), thursdayMorning);
+    QTRY_VERIFY(!earlier.repositoryId().isEmpty());
+    earlier.setNotePath(u"a.md"_s);
+    QTRY_COMPARE(earlier.notePath(), u"a.md"_s);
+  }
+  QVERIFY(QFile::remove(data.filePath(*repository, u"a.md"_s)));
+
+  Workspace workspace(data.path(), thursdayMorning);
+  QSignalSpy failures(&workspace, &Workspace::failed);
+
+  QTRY_VERIFY(!workspace.repositoryId().isEmpty());
+  QVERIFY(workerIsIdle(workspace));
+  QCOMPARE(failures.count(), 0);
+  QCOMPARE(workspace.notePath(), QString());
+}
+
+void tst_Workspace::refreshClosesANoteThatWentAway() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "# A\n"));
+  Session session(data);
+  QTRY_COMPARE(session.notes().rowCount(), 1);
+  session.workspace().setNotePath(u"a.md"_s);
+  QTRY_COMPARE(session.workspace().notePath(), u"a.md"_s);
+  QVERIFY(QFile::remove(data.filePath(*repository, u"a.md"_s)));
+
+  session.workspace().refresh();
+
+  QTRY_COMPARE(session.workspace().notePath(), QString());
 }
 
 QTEST_GUILESS_MAIN(tst_Workspace)

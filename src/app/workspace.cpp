@@ -207,8 +207,9 @@ WorkerView startOn(WorkerState &state) {
                         .note = introduction->path}
           : startChoiceOf(state, registry);
   WorkerView view = switchOn(state, choice.repository);
-  if (view.error.isEmpty()) {
-    view.note = choice.note;
+  if (state.open && !choice.note.isEmpty()) {
+    const auto indexed = state.open->index.noteAt(choice.note);
+    view.note = indexed && *indexed ? choice.note : QString();
   }
   return view;
 }
@@ -1042,15 +1043,33 @@ void Workspace::closeNote() {
 }
 
 void Workspace::reloadNote(const QString &path) {
-  onWorker(m_pool, *m_state, [path](const WorkerState &state) {
-    return readOn(state, path);
-  }).then(this, [this](const std::expected<NoteContent, QString> &note) {
-    // The pane moved on to another note meanwhile.
-    if (!note || note->path != m_note.path) {
-      return;
-    }
-    showNote(*note);
-  });
+  onWorker(m_pool, *m_state,
+           [path](const WorkerState &state)
+               -> std::expected<std::optional<NoteContent>, QString> {
+             const bool gone =
+                 state.open &&
+                 !StorageKit::File(StorageKit::Dir(state.open->root), path)
+                      .fileInfo()
+                      .isFile();
+             if (gone) {
+               return std::nullopt;
+             }
+             return readOn(state, path);
+           })
+      .then(
+          this,
+          [this, path](
+              const std::expected<std::optional<NoteContent>, QString> &note) {
+            // The pane moved on to another note meanwhile.
+            if (!note || path != m_note.path) {
+              return;
+            }
+            if (!*note) {
+              closeNote();
+              return;
+            }
+            showNote(**note);
+          });
 }
 
 void Workspace::finish(const std::expected<NotesChange, QString> &change) {
