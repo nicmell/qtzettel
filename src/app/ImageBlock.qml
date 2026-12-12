@@ -35,6 +35,11 @@ Item {
         source: block.source
         sourceSize.width: Math.round(block.maximumWidth)
         asynchronous: true
+
+        // VIEW-12 and VIEW-13
+        TapHandler {
+            onTapped: Qt.openUrlExternally(block.source)
+        }
     }
 
     Label {

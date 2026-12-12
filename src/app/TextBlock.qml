@@ -10,6 +10,7 @@ import QtUiLib.Theme
 Item {
     id: block
 
+    required property int index
     required property int kind
     required property string text
     required property int level

@@ -10,6 +10,7 @@
 #include "recyclebin.h"
 #include "repositoryconfig.h"
 #include "repositoryregistry.h"
+#include "tasks.h"
 
 #include <StorageKit/Dir.h>
 #include <StorageKit/File.h>
@@ -40,6 +41,13 @@ struct OpenRepository {
   RecycleBin bin;
 };
 
+// The text and the stamp of the last read or save of the open note.
+struct NoteRead {
+  QString path;
+  QString text;
+  NoteFile file;
+};
+
 } // namespace
 
 struct WorkerState {
@@ -47,6 +55,8 @@ struct WorkerState {
   Clock clock;
   std::optional<RepositoryRegistry> registry;
   std::optional<OpenRepository> open;
+  // A task tap saves over it.
+  std::optional<NoteRead> note;
 };
 
 namespace {
@@ -498,7 +508,8 @@ QHash<QString, QString> imageFilesOf(const NoteStore &store,
   return files;
 }
 
-std::expected<NoteContent, QString> readOn(const WorkerState &state,
+// A read of the note that is open or that opens.
+std::expected<NoteContent, QString> readOn(WorkerState &state,
                                            const QString &path) {
   if (!state.open) {
     return std::unexpected(noRepository());
@@ -516,11 +527,16 @@ std::expected<NoteContent, QString> readOn(const WorkerState &state,
   if (!links) {
     return std::unexpected(links.error());
   }
+  const auto openCounts = open.state.openCounts();
+  if (!openCounts) {
+    return std::unexpected(openCounts.error());
+  }
   NoteContent content{
       .path = path,
       .text = std::move(note->text),
       .file = note->file,
       .metadata = {},
+      .openCount = openCounts->value(path),
       .links = std::move(*links),
       .images = {},
   };
@@ -530,7 +546,37 @@ std::expected<NoteContent, QString> readOn(const WorkerState &state,
                     .text = content.text},
                    *config, open.repository.properties.titleSource);
   content.images = imageFilesOf(open.store, path, content.metadata.images);
+  state.note =
+      NoteRead{.path = path, .text = content.text, .file = content.file};
   return content;
+}
+
+std::expected<NoteContent, QString> toggleOn(WorkerState &state,
+                                             const QString &path, int line) {
+  if (!state.open || !state.note || state.note->path != path) {
+    return std::unexpected(Workspace::tr("The note %1 is not open").arg(path));
+  }
+  OpenRepository &open = *state.open;
+  const std::optional<QString> text = withTaskToggled(state.note->text, line);
+  if (!text) {
+    return std::unexpected(Workspace::tr("Line %1 of %2 holds no task")
+                               .arg(QString::number(line + 1), path));
+  }
+  const auto saved = open.store.save(path, *text, state.note->file);
+  if (!saved) {
+    return std::unexpected(saved.error());
+  }
+  if (const auto *copy = std::get_if<ConflictCopy>(&*saved)) {
+    // Best effort: the next scan finds the copy too.
+    std::ignore = open.index.updateNote(copy->path);
+    return std::unexpected(
+        Workspace::tr("%1 changed outside the app, so the tap went to %2")
+            .arg(path, copy->path));
+  }
+  if (const auto updated = open.index.updateNote(path); !updated) {
+    return std::unexpected(updated.error());
+  }
+  return readOn(state, path);
 }
 
 std::expected<NotesChange, QString> createOn(WorkerState &state,
@@ -545,7 +591,8 @@ std::expected<NotesChange, QString> createOn(WorkerState &state,
   if (const auto updated = state.open->index.updateNote(*path); !updated) {
     return std::unexpected(updated.error());
   }
-  return NotesChange{.created = *path, .moved = {}, .removed = {}};
+  return NotesChange{
+      .created = *path, .moved = {}, .removed = {}, .changed = {}};
 }
 
 std::expected<NotesChange, QString> renameOn(WorkerState &state,
@@ -577,7 +624,8 @@ std::expected<NotesChange, QString> renameOn(WorkerState &state,
       }
     }
   }
-  return NotesChange{.created = {}, .moved = {change}, .removed = {}};
+  return NotesChange{
+      .created = {}, .moved = {change}, .removed = {}, .changed = {}};
 }
 
 std::expected<NotesChange, QString> binOn(WorkerState &state,
@@ -596,7 +644,8 @@ std::expected<NotesChange, QString> binOn(WorkerState &state,
       return std::unexpected(error);
     }
   }
-  return NotesChange{.created = {}, .moved = {}, .removed = paths};
+  return NotesChange{
+      .created = {}, .moved = {}, .removed = paths, .changed = {}};
 }
 
 std::expected<void, QString> changeOn(OpenRepository &open, const QString &path,
@@ -632,7 +681,16 @@ changeAllOn(WorkerState &state, const QStringList &paths,
       return std::unexpected(changed.error());
     }
   }
-  return NotesChange{};
+  // The open note shows its change, and a task tap saves over it.
+  NotesChange done;
+  if (state.note && paths.contains(state.note->path)) {
+    done.changed = state.note->path;
+    if (auto read = state.open->store.read(state.note->path)) {
+      state.note->text = std::move(read->text);
+      state.note->file = read->file;
+    }
+  }
+  return done;
 }
 
 std::expected<QStringList, QString> transferInto(const WorkerState &state,
@@ -783,7 +841,8 @@ Workspace::Workspace(const QString &dataFolder, Clock clock, QObject *parent)
           std::make_unique<WorkerState>(WorkerState{.paths = m_paths,
                                                     .clock = std::move(clock),
                                                     .registry = std::nullopt,
-                                                    .open = std::nullopt})) {
+                                                    .open = std::nullopt,
+                                                    .note = std::nullopt})) {
   m_pool.setMaxThreadCount(1);
   m_pool.setExpiryTimeout(-1);
   start();
@@ -949,8 +1008,8 @@ void Workspace::setNotePath(const QString &path) {
            [path](WorkerState &state) -> std::expected<NoteContent, QString> {
              auto note = readOn(state, path);
              // Best effort: a failed count does not stop the open.
-             if (note) {
-               std::ignore = state.open->state.recordOpen(path);
+             if (note && state.open->state.recordOpen(path)) {
+               ++note->openCount;
              }
              return note;
            })
@@ -968,6 +1027,29 @@ QString Workspace::noteTitle() const { return m_note.metadata.title; }
 QString Workspace::noteText() const { return m_note.text; }
 
 const NoteContent &Workspace::note() const { return m_note; }
+
+QDateTime Workspace::now() const { return m_clock(); }
+
+void Workspace::toggleTask(int line) {
+  onWorker(m_pool, *m_state,
+           [path = m_note.path, line](WorkerState &state) {
+             return toggleOn(state, path, line);
+           })
+      .then(this, [this, path = m_note.path](
+                      const std::expected<NoteContent, QString> &note) {
+        Q_EMIT notesChanged();
+        if (!note) {
+          Q_EMIT failed(note.error());
+          if (path == m_note.path) {
+            reloadNote(path);
+          }
+          return;
+        }
+        if (note->path == m_note.path) {
+          showNote(*note);
+        }
+      });
+}
 
 QUrl Workspace::fileUrl(const QString &path) const {
   return QUrl::fromLocalFile(rootOf(m_paths, m_repository.id).toLocalFile() +
@@ -1001,12 +1083,15 @@ void Workspace::refresh() {
 }
 
 void Workspace::createNote(const QString &title) {
-  onWorker(m_pool, *m_state,
-           [note = NewNote{.folder = m_folder, .title = title}](
-               WorkerState &state) { return createOn(state, note); })
-      .then(this, [this](const std::expected<NotesChange, QString> &change) {
-        finish(change);
-      });
+  createNote(NewNote{.folder = m_folder, .title = title});
+}
+
+void Workspace::createNote(const NewNote &note) {
+  onWorker(m_pool, *m_state, [note](WorkerState &state) {
+    return createOn(state, note);
+  }).then(this, [this](const std::expected<NotesChange, QString> &change) {
+    finish(change);
+  });
 }
 
 void Workspace::createFleetingNote() {
@@ -1174,7 +1259,7 @@ void Workspace::showNote(const NoteContent &note) {
 }
 
 void Workspace::reloadNote(const QString &path) {
-  onWorker(m_pool, *m_state, [path](const WorkerState &state) {
+  onWorker(m_pool, *m_state, [path](WorkerState &state) {
     return readOn(state, path);
   }).then(this, [this](const std::expected<NoteContent, QString> &note) {
     // The pane moved on to another note meanwhile.
@@ -1204,6 +1289,9 @@ void Workspace::finish(const std::expected<NotesChange, QString> &change) {
         return !m_note.path.isEmpty() && isWithin(m_note.path, path);
       })) {
     showNote({});
+  }
+  if (!change->changed.isEmpty() && change->changed == m_note.path) {
+    reloadNote(m_note.path);
   }
   if (!change->created.isEmpty()) {
     setNotePath(change->created);

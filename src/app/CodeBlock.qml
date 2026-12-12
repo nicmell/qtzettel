@@ -9,8 +9,8 @@ import QtUiLib.Theme
 Item {
     id: block
 
+    required property int index
     required property string text
-    required property string code
     required property int listDepth
     required property int quoteDepth
     required property real columnX

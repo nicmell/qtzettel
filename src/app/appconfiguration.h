@@ -32,6 +32,8 @@ class AppConfiguration : public QObject {
                  NOTIFY showsOtherFilesChanged FINAL)
   Q_PROPERTY(QStringList attributeKeys READ attributeKeys WRITE setAttributeKeys
                  NOTIFY attributeKeysChanged FINAL)
+  Q_PROPERTY(bool inlineMath READ inlineMath WRITE setInlineMath NOTIFY
+                 inlineMathChanged FINAL)
 
 public:
   enum class ListLayout { Compact, Normal };
@@ -70,6 +72,10 @@ public:
   [[nodiscard]] QStringList attributeKeys() const;
   void setAttributeKeys(const QStringList &keys);
 
+  // VIEW-11: `$` starts a formula.
+  [[nodiscard]] bool inlineMath() const;
+  void setInlineMath(bool enabled);
+
   [[nodiscard]] NoteOrder noteOrder() const;
 
 Q_SIGNALS:
@@ -79,6 +85,7 @@ Q_SIGNALS:
   void sortChanged();
   void showsOtherFilesChanged();
   void attributeKeysChanged();
+  void inlineMathChanged();
 
 private:
   QSettings m_settings;
@@ -90,4 +97,5 @@ private:
   bool m_sortDescending;
   bool m_showsOtherFiles;
   QStringList m_attributeKeys;
+  bool m_inlineMath;
 };

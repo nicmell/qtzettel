@@ -20,6 +20,11 @@ ApplicationWindow {
         toast.open();
     }
 
+    function notify(message: string) {
+        notice.text = message;
+        notice.open();
+    }
+
     function showPage(page: Component) {
         shell.sidebarOpen = false;
         if (pages.depth > 1)
@@ -55,6 +60,12 @@ ApplicationWindow {
 
         function onFailed(message: string) {
             window.report(message);
+        }
+
+        // LINK-05: under 600 px the list shows only with no note open.
+        function onFolderChanged() {
+            if (window.compact)
+                window.workspace.notePath = "";
         }
     }
 
@@ -110,6 +121,8 @@ ApplicationWindow {
             Layout.fillWidth: true
             Layout.fillHeight: true
             onBackRequested: window.workspace.notePath = ""
+            onFailed: message => window.report(message)
+            onNotified: message => window.notify(message)
         }
 
         Rectangle {
@@ -204,5 +217,10 @@ ApplicationWindow {
         id: toast
         objectName: "toast"
         status: Toast.Error
+    }
+
+    Toast {
+        id: notice
+        objectName: "notice"
     }
 }

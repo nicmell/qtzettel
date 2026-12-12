@@ -1,8 +1,12 @@
 #include "notedocumentmodel.h"
 
 #include "codefont.h"
+#include "fileoperations.h"
+#include "linkresolver.h"
 #include "markdownparser.h"
 
+#include <QClipboard>
+#include <QGuiApplication>
 #include <QMetaObject>
 
 #include <algorithm>
@@ -96,7 +100,50 @@ NoteDocumentModel::Task taskOf(TaskState state) {
 
 QString preHtml(const QString &code, const QString &family) {
   return u"<pre style=\"margin-top:0;margin-bottom:0;font-family:'%1'\">%2"
-         "</pre>"_s.arg(family, code.toHtmlEscaped());
+         "</pre>"_s.arg(family, code);
+}
+
+// VIEW-07: the matches of `find` in `text`, in any letter case. The match
+// `current` of them is the current one.
+QList<TextMatch> matchesIn(const QString &text, const QString &find,
+                           int current) {
+  QList<TextMatch> matches;
+  qsizetype found = text.indexOf(find, 0, Qt::CaseInsensitive);
+  while (found >= 0) {
+    matches.append({.start = found,
+                    .length = find.size(),
+                    .current = matches.size() == current});
+    found = text.indexOf(find, found + find.size(), Qt::CaseInsensitive);
+  }
+  return matches;
+}
+
+// The text of the spoiler `number` of `texts`, counted from 0 in the order
+// of the writer.
+QString spoilerTextOf(const QList<QList<InlineNode>> &texts, int number) {
+  int spoiler = 0;
+  for (const QList<InlineNode> &nodes : texts) {
+    std::vector<const InlineNode *> pending;
+    pending.reserve(static_cast<std::size_t>(nodes.size()));
+    for (const InlineNode &node : std::views::reverse(nodes)) {
+      pending.push_back(&node);
+    }
+    while (!pending.empty()) {
+      const InlineNode *node = pending.back();
+      pending.pop_back();
+      if (node->type == InlineType::Spoiler && spoiler++ == number) {
+        return plainTextOf(node->children);
+      }
+      for (const InlineNode &child : std::views::reverse(node->children)) {
+        pending.push_back(&child);
+      }
+    }
+  }
+  return {};
+}
+
+void copyText(const QString &text) {
+  QGuiApplication::clipboard()->setText(text);
 }
 
 } // namespace
@@ -116,7 +163,9 @@ public:
     }
   }
 
-  [[nodiscard]] QList<Row> takeRows() { return std::exchange(m_rows, {}); }
+  [[nodiscard]] std::vector<Row> takeRows() {
+    return std::exchange(m_rows, {});
+  }
 
 private:
   struct Depths {
@@ -207,10 +256,10 @@ private:
       pushItem(block, {}, depths);
       break;
     case BlockType::CodeBlock:
-      append(Kind::Code, block, depths).code = block.text;
+      addCode(Kind::Code, block, depths);
       break;
     case BlockType::MathBlock:
-      append(Kind::Math, block, depths).code = block.text;
+      addCode(Kind::Math, block, depths);
       break;
     case BlockType::Table:
       addTable(block, depths);
@@ -225,6 +274,15 @@ private:
       append(Kind::Contents, block, depths);
       break;
     }
+  }
+
+  // The source is the one text of the row, so that the search finds it.
+  void addCode(Kind kind, const MarkdownBlock &block, Depths depths) {
+    Row &row = append(kind, block, depths);
+    row.code = block.text;
+    InlineNode text;
+    text.text = block.text;
+    row.texts = {{text}};
   }
 
   void addText(Kind kind, const MarkdownBlock &block, Depths depths) {
@@ -309,6 +367,7 @@ private:
 
   void addFootnote(const MarkdownBlock &footnote) {
     Row &row = append(Kind::Footnote, footnote, {});
+    row.footnote = footnote.number;
     row.marker = u"%1."_s.arg(footnote.number);
     appendTextsOf(footnote, row.texts);
     countSpoilers(row);
@@ -317,11 +376,12 @@ private:
   void countSpoilers(Row &row) {
     row.firstSpoiler = m_spoilers;
     for (const QList<InlineNode> &nodes : std::as_const(row.texts)) {
-      m_spoilers += spoilersIn(nodes);
+      row.spoilers += spoilersIn(nodes);
     }
+    m_spoilers += row.spoilers;
   }
 
-  QList<Row> m_rows;
+  std::vector<Row> m_rows;
   std::vector<Step> m_steps;
   std::optional<ItemStart> m_itemStart;
   int m_spoilers = 0;
@@ -358,8 +418,16 @@ void NoteDocumentModel::setConfiguration(AppConfiguration *configuration) {
   if (configuration == m_configuration) {
     return;
   }
+  if (m_configuration) {
+    disconnect(m_configuration, nullptr, this, nullptr);
+  }
   m_configuration = configuration;
+  if (m_configuration) {
+    connect(m_configuration, &AppConfiguration::inlineMathChanged, this,
+            &NoteDocumentModel::rebuild);
+  }
   Q_EMIT configurationChanged();
+  rebuild();
 }
 
 QColor NoteDocumentModel::linkColor() const { return m_context.colors.link; }
@@ -396,7 +464,98 @@ void NoteDocumentModel::setSpoilerColor(const QColor &color) {
   setColor(&RichTextColors::spoiler, color);
 }
 
+QColor NoteDocumentModel::matchColor() const { return m_context.colors.match; }
+
+void NoteDocumentModel::setMatchColor(const QColor &color) {
+  setColor(&RichTextColors::match, color);
+}
+
+QColor NoteDocumentModel::currentMatchColor() const {
+  return m_context.colors.currentMatch;
+}
+
+void NoteDocumentModel::setCurrentMatchColor(const QColor &color) {
+  setColor(&RichTextColors::currentMatch, color);
+}
+
 QFont NoteDocumentModel::codeFont() { return ::codeFont(); }
+
+QString NoteDocumentModel::findText() const { return m_findText; }
+
+void NoteDocumentModel::setFindText(const QString &text) {
+  if (text == m_findText) {
+    return;
+  }
+  m_findText = text;
+  m_currentMatch = text.isEmpty() ? -1 : 0;
+  renderRows();
+  if (m_matchCount == 0) {
+    m_currentMatch = -1;
+  }
+  if (!m_rows.empty()) {
+    Q_EMIT dataChanged(index(0), index(rowCount() - 1), {TextRole, CellsRole});
+  }
+  Q_EMIT findChanged();
+}
+
+int NoteDocumentModel::matchCount() const { return m_matchCount; }
+
+int NoteDocumentModel::currentMatch() const { return m_currentMatch; }
+
+int NoteDocumentModel::currentMatchRow() const {
+  return rowOf(m_currentMatch, &Row::firstMatch, &Row::matches);
+}
+
+void NoteDocumentModel::findNext() { moveCurrentMatch(1); }
+
+void NoteDocumentModel::findPrevious() { moveCurrentMatch(-1); }
+
+void NoteDocumentModel::toggleTask(int row) {
+  if (m_workspace && row >= 0 && row < rowCount() &&
+      rowAt(row).task != Task::None) {
+    m_workspace->toggleTask(rowAt(row).taskLine);
+  }
+}
+
+void NoteDocumentModel::showSpoiler(int spoiler) {
+  m_context.shownSpoilers.insert(spoiler);
+  // The text of the spoiler can hold matches of the search.
+  if (!m_findText.isEmpty()) {
+    renderRows();
+    Q_EMIT dataChanged(index(0), index(rowCount() - 1), {TextRole, CellsRole});
+    Q_EMIT findChanged();
+    return;
+  }
+  renderRow(rowOf(spoiler, &Row::firstSpoiler, &Row::spoilers));
+}
+
+void NoteDocumentModel::copySpoiler(int spoiler) const {
+  const int row = rowOf(spoiler, &Row::firstSpoiler, &Row::spoilers);
+  if (row >= 0) {
+    copyText(
+        spoilerTextOf(rowAt(row).texts, spoiler - rowAt(row).firstSpoiler));
+  }
+}
+
+void NoteDocumentModel::copyCode(int row) const {
+  if (row >= 0 && row < rowCount()) {
+    copyText(rowAt(row).code);
+  }
+}
+
+int NoteDocumentModel::rowForHeading(const QString &reference) const {
+  const std::optional<NoteHeading> heading = findHeading(m_headings, reference);
+  return heading ? rowForLine(heading->line) : -1;
+}
+
+int NoteDocumentModel::rowForFootnote(int number) const {
+  const auto found = std::ranges::find_if(m_rows, [number](const Row &row) {
+    return row.kind == Kind::Footnote && row.footnote == number;
+  });
+  return found == m_rows.cend()
+             ? -1
+             : static_cast<int>(std::distance(m_rows.cbegin(), found));
+}
 
 int NoteDocumentModel::rowForLine(int line) const {
   const auto exact = std::ranges::find(m_rows, line, &Row::line);
@@ -404,18 +563,17 @@ int NoteDocumentModel::rowForLine(int line) const {
     return static_cast<int>(std::distance(m_rows.cbegin(), exact));
   }
   // The footnotes come last, whatever their lines.
-  int found = m_rows.isEmpty() ? -1 : 0;
-  for (qsizetype row = 0; row < m_rows.size(); ++row) {
-    const Row &candidate = m_rows.at(row);
-    if (candidate.kind != Kind::Footnote && candidate.line <= line) {
-      found = static_cast<int>(row);
+  int found = m_rows.empty() ? -1 : 0;
+  for (int row = 0; row < rowCount(); ++row) {
+    if (rowAt(row).kind != Kind::Footnote && rowAt(row).line <= line) {
+      found = row;
     }
   }
   return found;
 }
 
 int NoteDocumentModel::lineAt(int row) const {
-  return row >= 0 && row < m_rows.size() ? m_rows.at(row).line : -1;
+  return row >= 0 && row < rowCount() ? rowAt(row).line : -1;
 }
 
 int NoteDocumentModel::rowCount(const QModelIndex &parent) const {
@@ -427,7 +585,7 @@ QVariant NoteDocumentModel::data(const QModelIndex &index, int role) const {
                              CheckIndexOption::ParentIsInvalid)) {
     return {};
   }
-  const Row &row = m_rows.at(index.row());
+  const Row &row = rowAt(index.row());
   switch (role) {
   case KindRole:
     return QVariant::fromValue(row.kind);
@@ -484,7 +642,7 @@ QHash<int, QByteArray> NoteDocumentModel::roleNames() const {
 }
 
 void NoteDocumentModel::rebuild() {
-  QList<Row> rows;
+  std::vector<Row> rows;
   QList<NoteHeading> headings;
   const QString path = m_workspace ? m_workspace->notePath() : QString();
   const bool sameNote = path == m_context.notePath;
@@ -494,13 +652,11 @@ void NoteDocumentModel::rebuild() {
   m_context.notePath = path;
   if (!path.isEmpty()) {
     const NoteContent &note = m_workspace->note();
-    m_context.links = note.links;
-    m_context.imageFiles.clear();
-    for (const auto [source, file] : note.images.asKeyValueRange()) {
-      m_context.imageFiles.insert(
-          source, file.isEmpty() ? QUrl() : m_workspace->fileUrl(file));
-    }
-    const MarkdownDocument document = MarkdownParser::parse(note.text);
+    const MarkdownDocument document = MarkdownParser::parse(
+        note.text, m_configuration && !m_configuration->inlineMath()
+                       ? InlineMath::Off
+                       : InlineMath::On);
+    takeNote(note, document.frontmatter);
     headings = headingsOf(document);
     RowBuilder builder;
     builder.addAll(document.blocks);
@@ -509,11 +665,32 @@ void NoteDocumentModel::rebuild() {
   beginResetModel();
   m_headings = std::move(headings);
   m_rows = std::move(rows);
-  for (Row &row : m_rows) {
-    render(row);
+  renderRows();
+  if (m_currentMatch >= m_matchCount) {
+    m_currentMatch = m_matchCount > 0 ? 0 : -1;
+    renderRow(currentMatchRow());
   }
   endResetModel();
   Q_EMIT rowsRebuilt(sameNote);
+  Q_EMIT findChanged();
+}
+
+void NoteDocumentModel::takeNote(const NoteContent &note,
+                                 const Frontmatter &frontmatter) {
+  m_context.links = note.links;
+  m_context.imageFiles.clear();
+  for (const auto [source, file] : note.images.asKeyValueRange()) {
+    m_context.imageFiles.insert(
+        source, file.isEmpty() ? QUrl() : m_workspace->fileUrl(file));
+  }
+  m_context.variables = {.frontmatter = frontmatter,
+                         .id = note.metadata.noteId,
+                         .title = note.metadata.title,
+                         .fileName = nameOf(note.path),
+                         .modified = note.file.stamp.modified,
+                         .openCount = note.openCount,
+                         .words = note.metadata.words,
+                         .now = m_workspace->now()};
 }
 
 void NoteDocumentModel::setColor(QColor RichTextColors::*color,
@@ -537,25 +714,44 @@ void NoteDocumentModel::scheduleRender() {
 
 void NoteDocumentModel::renderAll() {
   m_renderScheduled = false;
-  if (m_rows.isEmpty()) {
+  if (m_rows.empty()) {
     return;
   }
-  for (Row &row : m_rows) {
-    render(row);
-  }
+  renderRows();
   Q_EMIT dataChanged(index(0), index(rowCount() - 1), {TextRole, CellsRole});
+}
+
+void NoteDocumentModel::renderRows() {
+  int matches = 0;
+  for (Row &row : m_rows) {
+    row.firstMatch = matches;
+    render(row);
+    matches += row.matches;
+  }
+  m_matchCount = matches;
+}
+
+void NoteDocumentModel::renderRow(int row) {
+  if (row < 0 || row >= rowCount()) {
+    return;
+  }
+  render(m_rows.at(static_cast<std::size_t>(row)));
+  Q_EMIT dataChanged(index(row), index(row), {TextRole, CellsRole});
 }
 
 void NoteDocumentModel::render(Row &row) const {
   QStringList html;
   html.reserve(row.texts.size());
   int spoiler = row.firstSpoiler;
+  int matches = 0;
   for (const QList<InlineNode> &nodes : std::as_const(row.texts)) {
-    RichTextWriter writer(m_context, spoiler);
-    writer.write(nodes);
-    html.append(writer.html());
-    spoiler = writer.nextSpoiler();
+    const RenderedText text = renderText(
+        nodes, {.spoiler = spoiler, .match = row.firstMatch + matches});
+    html.append(text.html);
+    spoiler = text.nextSpoiler;
+    matches += text.matches;
   }
+  row.matches = matches;
   switch (row.kind) {
   case Kind::Heading:
   case Kind::Text:
@@ -569,7 +765,7 @@ void NoteDocumentModel::render(Row &row) const {
     break;
   case Kind::Code:
   case Kind::Math:
-    row.html = preHtml(row.code, m_context.codeFamily);
+    row.html = preHtml(html.value(0), m_context.codeFamily);
     break;
   case Kind::Contents:
     row.html = contentsHtml();
@@ -578,6 +774,61 @@ void NoteDocumentModel::render(Row &row) const {
   case Kind::Rule:
     break;
   }
+}
+
+// With a search, the writer writes the nodes again to mark the matches in
+// their plain text.
+NoteDocumentModel::RenderedText
+NoteDocumentModel::renderText(const QList<InlineNode> &nodes,
+                              TextStart start) const {
+  RichTextWriter writer(m_context, start.spoiler);
+  writer.write(nodes);
+  if (m_findText.isEmpty()) {
+    return {.html = writer.html(),
+            .nextSpoiler = writer.nextSpoiler(),
+            .matches = 0};
+  }
+  const QList<TextMatch> matches =
+      matchesIn(writer.plainText(), m_findText, m_currentMatch - start.match);
+  if (matches.isEmpty()) {
+    return {.html = writer.html(),
+            .nextSpoiler = writer.nextSpoiler(),
+            .matches = 0};
+  }
+  RichTextWriter marked(m_context, start.spoiler);
+  marked.setMatches(matches);
+  marked.write(nodes);
+  return {.html = marked.html(),
+          .nextSpoiler = marked.nextSpoiler(),
+          .matches = static_cast<int>(matches.size())};
+}
+
+void NoteDocumentModel::moveCurrentMatch(int offset) {
+  if (m_matchCount == 0) {
+    return;
+  }
+  const int before = currentMatchRow();
+  m_currentMatch = (m_currentMatch + offset + m_matchCount) % m_matchCount;
+  const int after = currentMatchRow();
+  renderRow(before);
+  if (after != before) {
+    renderRow(after);
+  }
+  Q_EMIT findChanged();
+}
+
+const NoteDocumentModel::Row &NoteDocumentModel::rowAt(int row) const {
+  return m_rows.at(static_cast<std::size_t>(row));
+}
+
+int NoteDocumentModel::rowOf(int number, int Row::*first,
+                             int Row::*count) const {
+  const auto found = std::ranges::find_if(m_rows, [&](const Row &row) {
+    return number >= row.*first && number < row.*first + row.*count;
+  });
+  return found == m_rows.cend()
+             ? -1
+             : static_cast<int>(std::distance(m_rows.cbegin(), found));
 }
 
 // TOC-01: each heading of the note, as a link to its line.

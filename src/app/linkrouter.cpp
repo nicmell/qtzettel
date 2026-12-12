@@ -1,0 +1,165 @@
+#include "linkrouter.h"
+
+#include "filenames.h"
+#include "fileoperations.h"
+#include "htmlentities.h"
+#include "linkresolver.h"
+#include "richtextwriter.h"
+
+#include <QClipboard>
+#include <QDesktopServices>
+#include <QGuiApplication>
+#include <QMetaObject>
+#include <QUrl>
+
+using namespace Qt::StringLiterals;
+
+namespace {
+
+// Q-06: the title of the note that `target` names: its name, with no heading
+// and no note extension.
+QString titleOf(const QString &target) {
+  const QString decoded =
+      decodeEntities(QUrl::fromPercentEncoding(target.toUtf8()));
+  const QString name = nameOf(decoded.section(u'#', 0, 0).trimmed());
+  return FileNames::isNoteName(name) ? FileNames::stemOf(name).toString()
+                                     : name;
+}
+
+} // namespace
+
+LinkRouter::LinkRouter(QObject *parent) : QObject(parent) {}
+
+Workspace *LinkRouter::workspace() const { return m_workspace; }
+
+void LinkRouter::setWorkspace(Workspace *workspace) {
+  if (workspace == m_workspace) {
+    return;
+  }
+  if (m_workspace) {
+    disconnect(m_workspace, nullptr, this, nullptr);
+  }
+  m_workspace = workspace;
+  if (m_workspace) {
+    connect(m_workspace, &Workspace::noteChanged, this,
+            &LinkRouter::showPendingHeading);
+  }
+  Q_EMIT workspaceChanged();
+}
+
+void LinkRouter::activate(const QString &href) {
+  if (!m_workspace) {
+    return;
+  }
+  const std::optional<ViewerLink> link = viewerLinkOf(href);
+  if (!link) {
+    openOutside(href);
+  } else if (link->kind == u"link") {
+    openTarget(link->value);
+  } else if (link->kind == u"line") {
+    Q_EMIT lineRequested(link->value.toInt());
+  } else if (link->kind == u"footnote") {
+    Q_EMIT footnoteRequested(link->value.toInt());
+  } else if (link->kind == u"spoiler") {
+    Q_EMIT spoilerRequested(link->value.toInt());
+  } else if (link->kind == u"tag") {
+    m_workspace->requestSearch({.attribute = u"tags"_s, .value = link->value});
+  } else if (link->kind == u"author") {
+    m_workspace->requestSearch(
+        {.attribute = u"authors"_s, .value = link->value});
+  }
+}
+
+QString LinkRouter::targetOf(const QString &href) {
+  const std::optional<ViewerLink> link = viewerLinkOf(href);
+  if (!link) {
+    return href;
+  }
+  if (link->kind == u"link") {
+    return link->value;
+  }
+  if (link->kind == u"tag") {
+    return u'#' + link->value;
+  }
+  if (link->kind == u"author") {
+    return u'@' + link->value;
+  }
+  return {};
+}
+
+void LinkRouter::copyTarget(const QString &href) {
+  QGuiApplication::clipboard()->setText(targetOf(href));
+}
+
+int LinkRouter::spoilerOf(const QString &href) {
+  const std::optional<ViewerLink> link = viewerLinkOf(href);
+  return link && link->kind == u"spoiler" ? link->value.toInt() : -1;
+}
+
+void LinkRouter::createNote(const QString &title) {
+  if (m_workspace) {
+    m_workspace->createNote(
+        NewNote{.folder = parentOf(m_workspace->notePath()), .title = title});
+  }
+}
+
+void LinkRouter::openTarget(const QString &target) {
+  const NoteContent &note = m_workspace->note();
+  const ResolvedLink link =
+      note.links.resolve({.target = target, .notePath = note.path});
+  switch (link.kind) {
+  case LinkKind::Note:
+    openNote(link.path, link.heading);
+    break;
+  // LINK-05
+  case LinkKind::Folder:
+    m_workspace->setFolder(link.path);
+    break;
+  case LinkKind::Outside:
+    openOutside(link.path);
+    break;
+  case LinkKind::Invalid:
+    if (const QString title = titleOf(target); !title.isEmpty()) {
+      Q_EMIT noteOffered(title);
+    } else {
+      Q_EMIT failed(tr("No note and no folder has the name %1").arg(target));
+    }
+    break;
+  }
+}
+
+void LinkRouter::openNote(const QString &path, const QString &heading) {
+  if (path == m_workspace->notePath()) {
+    if (!heading.isEmpty()) {
+      Q_EMIT headingRequested(heading);
+    }
+    return;
+  }
+  m_pending =
+      heading.isEmpty()
+          ? std::nullopt
+          : std::optional(PendingHeading{.path = path, .heading = heading});
+  m_workspace->setNotePath(path);
+}
+
+// LINK-10
+void LinkRouter::openOutside(const QString &target) {
+  if (!QDesktopServices::openUrl(QUrl(target))) {
+    Q_EMIT failed(tr("No app opens %1").arg(target));
+  }
+}
+
+void LinkRouter::showPendingHeading() {
+  if (!m_pending) {
+    return;
+  }
+  if (m_workspace->notePath() != m_pending->path) {
+    return;
+  }
+  const QString heading = m_pending->heading;
+  m_pending.reset();
+  // The rows of the note are new only after each receiver of noteChanged().
+  QMetaObject::invokeMethod(
+      this, [this, heading] { Q_EMIT headingRequested(heading); },
+      Qt::QueuedConnection);
+}

@@ -1,7 +1,8 @@
 qt_add_library(qtzettel_ui STATIC)
 qtuilib_phosphor_icons(phosphor_icons
     archive arrow-bend-up-right arrow-clockwise arrow-counter-clockwise arrow-down arrow-left
-    arrow-up arrows-clockwise bookmark-simple books caret-right caret-up-down copy eye eye-slash
+    arrow-up arrows-clockwise bookmark-simple books caret-down caret-right caret-up caret-up-down
+    copy eye eye-slash
     file file-text folder folder-open folder-plus gear lightning list magnifying-glass plus
     push-pin rows sort-ascending sort-descending trash x
 )
@@ -21,6 +22,7 @@ qt_add_qml_module(qtzettel_ui
         binmodel.cpp binmodel.h
         codefont.cpp codefont.h
         destinationmodel.cpp destinationmodel.h
+        linkrouter.cpp linkrouter.h
         notedocumentmodel.cpp notedocumentmodel.h
         notelinkmodels.cpp notelinkmodels.h
         notelistmodel.cpp notelistmodel.h

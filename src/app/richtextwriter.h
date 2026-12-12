@@ -2,6 +2,7 @@
 
 #include "linkresolver.h"
 #include "markdowndocument.h"
+#include "textvariables.h"
 
 #include <QColor>
 #include <QHash>
@@ -11,6 +12,7 @@
 #include <QStringView>
 #include <QUrl>
 
+#include <optional>
 #include <vector>
 
 // The colors that the rich text of the viewer writes. Each link takes one,
@@ -21,6 +23,22 @@ struct RichTextColors {
   QColor mark;
   QColor code;
   QColor spoiler;
+  QColor match;
+  QColor currentMatch;
+};
+
+// A match of the search in the note, in the plain text of a writer.
+struct TextMatch {
+  qsizetype start = 0;
+  qsizetype length = 0;
+  bool current = false;
+};
+
+// A link of the viewer, as viewerHref() writes it.
+struct ViewerLink {
+  // Such as `tag`.
+  QString kind;
+  QString value;
 };
 
 // What the rich text of the nodes of a note needs from the note.
@@ -32,6 +50,8 @@ struct RichTextContext {
   QHash<QString, QUrl> imageFiles;
   // The spoilers that the user showed, by their number in the note.
   QSet<int> shownSpoilers;
+  // FM-05 to FM-07
+  NoteVariables variables;
   QString codeFamily;
   RichTextColors colors;
 };
@@ -42,6 +62,9 @@ QString cssColorOf(const QColor &color);
 // A link of the viewer, such as `qtzettel-tag:travel`, with `value`
 // percent-encoded.
 QString viewerHref(QStringView kind, const QString &value);
+
+// The link of `href`, or none for a link that viewerHref() did not write.
+std::optional<ViewerLink> viewerLinkOf(const QString &href);
 
 // An `a` tag with no underline, around `text`, which it escapes.
 QString plainAnchor(const QString &href, const QColor &color,
@@ -61,8 +84,12 @@ public:
   // `firstSpoiler` is the number of the first spoiler that the writer meets.
   RichTextWriter(const RichTextContext &context, int firstSpoiler);
 
+  // The matches of the search, which write() marks, in the order of the text.
+  void setMatches(const QList<TextMatch> &matches);
   void write(const QList<InlineNode> &nodes);
   [[nodiscard]] QString html() const;
+  // The text that the nodes show, with no marks. A hidden spoiler shows none.
+  [[nodiscard]] QString plainText() const;
   // The number of the next spoiler after the nodes that the writer wrote.
   [[nodiscard]] int nextSpoiler() const;
 
@@ -92,7 +119,9 @@ private:
   void writeVariable(const QString &name);
 
   const RichTextContext *m_context;
+  QList<TextMatch> m_matches;
   QString m_html;
+  QString m_plain;
   int m_nextSpoiler;
   // The depth of the anchors around the next node. An anchor never holds
   // another one.

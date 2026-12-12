@@ -12,13 +12,23 @@ ListView {
 
     required property Workspace workspace
     required property AppConfiguration configuration
+    // VIEW-08: the factor of the size of the text, from 0.5 to 3.
     property real zoom: 1
+    // VIEW-07
+    property alias findText: document.findText
+    readonly property alias matchCount: document.matchCount
+    readonly property alias currentMatch: document.currentMatch
     readonly property MapTokens maps: Theme.maps as MapTokens
     readonly property real margin: view.width >= 600 ? view.maps.spacing.padding.paddingLG : view.maps.spacing.padding.paddingBase
     readonly property real columnWidth: Math.min(720, view.width - 2 * view.margin)
     readonly property real columnX: Math.round((view.width - view.columnWidth) / 2)
     // The source line at the top of the view before a reset of the rows.
     property int keptLine: -1
+
+    // NOTE-03: phase 5 opens edit mode.
+    signal editRequested
+    signal failed(message: string)
+    signal notified(message: string)
 
     // Puts `row` at the top of the view.
     function showRow(row: int) {
@@ -30,8 +40,42 @@ ListView {
         view.positionViewAtIndex(row, ListView.Beginning);
     }
 
+    // NAV-27: the heading of the outline at `line`.
+    function showLine(line: int) {
+        view.showRow(document.rowForLine(line));
+    }
+
     function topRow(): int {
         return view.indexAt(1, view.contentY + view.topMargin + 1);
+    }
+
+    function zoomBy(factor: real) {
+        view.zoom = Math.min(3, Math.max(0.5, view.zoom * factor));
+    }
+
+    function findNext() {
+        document.findNext();
+    }
+
+    function findPrevious() {
+        document.findPrevious();
+    }
+
+    // VIEW-05: a long-press or a right-click on a link. A spoiler copies its
+    // text.
+    function holdLink(link: string) {
+        const spoiler = router.spoilerOf(link);
+        if (spoiler >= 0) {
+            document.copySpoiler(spoiler);
+            view.notified(qsTr("Copied the hidden text"));
+            return;
+        }
+        const target = router.targetOf(link);
+        if (target === "")
+            return;
+        linkMenu.link = link;
+        linkMenu.target = target;
+        linkMenu.popup();
     }
 
     objectName: "markdownView"
@@ -49,12 +93,18 @@ ListView {
         markColor: view.maps.colors.status.colorWarningBg
         codeColor: view.maps.colors.border.colorFillTertiary
         spoilerColor: view.maps.colors.text.colorTextTertiary
+        matchColor: view.maps.colors.highlight.bg
+        currentMatchColor: view.maps.colors.highlight.activeBg
         onModelAboutToBeReset: view.keptLine = document.lineAt(view.topRow())
         onRowsRebuilt: sameNote => {
             if (sameNote)
                 view.showRow(document.rowForLine(view.keptLine));
             else
                 view.positionViewAtBeginning();
+        }
+        onFindChanged: {
+            if (document.currentMatchRow >= 0)
+                view.positionViewAtIndex(document.currentMatchRow, ListView.Contain);
         }
     }
 
@@ -65,12 +115,19 @@ ListView {
             roleValue: NoteDocumentModel.Kind.Code
 
             CodeBlock {
+                id: codeRow
+
                 objectName: "markdownRow"
                 width: view.width
                 columnX: view.columnX
                 columnWidth: view.columnWidth
                 zoom: view.zoom
                 codeFamily: document.codeFont.family
+                // VIEW-03
+                onTapped: {
+                    document.copyCode(codeRow.index);
+                    view.notified(qsTr("Copied the code"));
+                }
             }
         }
 
@@ -96,6 +153,8 @@ ListView {
                 columnX: view.columnX
                 columnWidth: view.columnWidth
                 zoom: view.zoom
+                onLinkActivated: link => router.activate(link)
+                onLinkHeld: link => view.holdLink(link)
             }
         }
 
@@ -137,13 +196,111 @@ ListView {
 
         DelegateChoice {
             TextBlock {
+                id: textRow
+
                 objectName: "markdownRow"
                 width: view.width
                 columnX: view.columnX
                 columnWidth: view.columnWidth
                 zoom: view.zoom
+                onLinkActivated: link => router.activate(link)
+                onLinkHeld: link => view.holdLink(link)
+                onTaskToggled: document.toggleTask(textRow.index)
             }
         }
+    }
+
+    LinkRouter {
+        id: router
+
+        workspace: view.workspace
+        onLineRequested: line => view.showLine(line)
+        onHeadingRequested: heading => view.showRow(document.rowForHeading(heading))
+        onFootnoteRequested: number => view.showRow(document.rowForFootnote(number))
+        onSpoilerRequested: spoiler => document.showSpoiler(spoiler)
+        onNoteOffered: title => {
+            createDialog.noteTitle = title;
+            createDialog.open();
+        }
+        onFailed: message => view.failed(message)
+    }
+
+    TapHandler {
+        onDoubleTapped: view.editRequested()
+    }
+
+    PinchHandler {
+        id: pinch
+
+        property real startZoom: 1
+
+        target: null
+        onActiveChanged: {
+            if (pinch.active)
+                pinch.startZoom = view.zoom;
+        }
+        onActiveScaleChanged: view.zoom = Math.min(3, Math.max(0.5, pinch.startZoom * pinch.activeScale))
+    }
+
+    WheelHandler {
+        target: null
+        acceptedModifiers: Qt.ControlModifier
+        onWheel: event => view.zoomBy(event.angleDelta.y > 0 ? 1.1 : 1 / 1.1)
+    }
+
+    Shortcut {
+        sequences: [StandardKey.ZoomIn]
+        enabled: view.visible
+        onActivated: view.zoomBy(1.1)
+    }
+
+    Shortcut {
+        sequences: [StandardKey.ZoomOut]
+        enabled: view.visible
+        onActivated: view.zoomBy(1 / 1.1)
+    }
+
+    Menu {
+        id: linkMenu
+
+        property string link
+        property string target
+
+        objectName: "linkMenu"
+
+        MenuItem {
+            enabled: false
+            text: linkMenu.target
+        }
+
+        MenuSeparator {}
+
+        MenuItem {
+            text: qsTr("Open")
+            onTriggered: router.activate(linkMenu.link)
+        }
+
+        MenuItem {
+            text: qsTr("Copy link")
+            onTriggered: {
+                router.copyTarget(linkMenu.link);
+                view.notified(qsTr("Copied the link"));
+            }
+        }
+    }
+
+    // Q-06
+    ConfirmDialog {
+        id: createDialog
+
+        property string noteTitle
+
+        objectName: "createNoteDialog"
+        title: qsTr("New note")
+        text: qsTr("No note has the name %1. Create it in the folder of this note?").arg(createDialog.noteTitle)
+        acceptText: qsTr("Create")
+        acceptRole: Button.Accent
+        onAccepted: router.createNote(createDialog.noteTitle)
     }
 
     ScrollBar.vertical: ScrollBar {}

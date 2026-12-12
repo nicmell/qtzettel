@@ -4,6 +4,7 @@
 
 #include <QByteArray>
 
+#include <algorithm>
 #include <optional>
 #include <ranges>
 #include <utility>
@@ -16,6 +17,12 @@ QString escaped(QStringView text) { return text.toString().toHtmlEscaped(); }
 
 QString anchorStart(const QString &href, const QString &style) {
   return u"<a href=\"%1\" style=\"%2\">"_s.arg(escaped(href), style);
+}
+
+// An anchor with no underline.
+QString plainAnchorStart(const QString &href, const QColor &color) {
+  return anchorStart(href,
+                     u"color:%1;text-decoration:none"_s.arg(cssColorOf(color)));
 }
 
 bool isLoadableScheme(const QString &scheme) {
@@ -62,11 +69,20 @@ QString viewerHref(QStringView kind, const QString &value) {
          QString::fromLatin1(QUrl::toPercentEncoding(value));
 }
 
+std::optional<ViewerLink> viewerLinkOf(const QString &href) {
+  constexpr QStringView prefix = u"qtzettel-";
+  const qsizetype colon = href.indexOf(u':');
+  if (!href.startsWith(prefix) || colon < 0) {
+    return std::nullopt;
+  }
+  return ViewerLink{
+      .kind = href.sliced(prefix.size(), colon - prefix.size()),
+      .value = QUrl::fromPercentEncoding(href.sliced(colon + 1).toLatin1())};
+}
+
 QString plainAnchor(const QString &href, const QColor &color,
                     const QString &text) {
-  return anchorStart(
-             href, u"color:%1;text-decoration:none"_s.arg(cssColorOf(color))) +
-         escaped(text) + u"</a>"_s;
+  return plainAnchorStart(href, color) + escaped(text) + u"</a>"_s;
 }
 
 QUrl imageUrlOf(const QString &source, const RichTextContext &context) {
@@ -119,7 +135,13 @@ void RichTextWriter::write(const QList<InlineNode> &nodes) {
   }
 }
 
+void RichTextWriter::setMatches(const QList<TextMatch> &matches) {
+  m_matches = matches;
+}
+
 QString RichTextWriter::html() const { return m_html; }
+
+QString RichTextWriter::plainText() const { return m_plain; }
 
 int RichTextWriter::nextSpoiler() const { return m_nextSpoiler; }
 
@@ -207,7 +229,27 @@ void RichTextWriter::pushChildren(const InlineNode &node) {
   }
 }
 
-void RichTextWriter::writeText(QStringView text) { m_html += escaped(text); }
+void RichTextWriter::writeText(QStringView text) {
+  const qsizetype start = m_plain.size();
+  m_plain += text;
+  qsizetype done = 0;
+  for (const TextMatch &match : std::as_const(m_matches)) {
+    const qsizetype markStart = std::max(match.start - start, done);
+    const qsizetype markEnd =
+        std::min(match.start + match.length - start, text.size());
+    if (markEnd <= markStart) {
+      continue;
+    }
+    m_html += escaped(text.sliced(done, markStart - done));
+    m_html += u"<span style=\"background-color:%1\">"_s.arg(
+        cssColorOf(match.current ? m_context->colors.currentMatch
+                                 : m_context->colors.match));
+    m_html += escaped(text.sliced(markStart, markEnd - markStart));
+    m_html += u"</span>"_s;
+    done = markEnd;
+  }
+  m_html += escaped(text.sliced(done));
+}
 
 void RichTextWriter::writeCode(const QString &text) {
   m_html += u"<span style=\"font-family:'%1';background-color:%2\">"_s.arg(
@@ -235,7 +277,9 @@ void RichTextWriter::writeLink(const InlineNode &node) {
       anchorStart(outside ? node.target : viewerHref(u"link", node.target),
                   u"color:%1"_s.arg(cssColorOf(color)));
   if (node.children.isEmpty()) {
-    m_html += start + escaped(node.target) + u"</a>"_s;
+    m_html += start;
+    writeText(node.target);
+    m_html += u"</a>"_s;
     return;
   }
   m_html += start;
@@ -250,7 +294,9 @@ void RichTextWriter::writeAnchor(const QString &href, const QColor &color,
     writeText(text);
     return;
   }
-  m_html += plainAnchor(href, color, text);
+  m_html += plainAnchorStart(href, color);
+  writeText(text);
+  m_html += u"</a>"_s;
 }
 
 // An image among other content is a link with its alt text, which opens the
@@ -295,6 +341,8 @@ void RichTextWriter::writeColorSample(const QString &color) {
   writeText(color);
 }
 
+// FM-05 to FM-07: a variable with no value shows as written.
 void RichTextWriter::writeVariable(const QString &name) {
-  writeText(u"${"_s + name + u"}$"_s);
+  writeText(variableValue(name, m_context->variables)
+                .value_or(u"${"_s + name + u"}$"_s));
 }

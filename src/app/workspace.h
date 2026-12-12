@@ -51,6 +51,8 @@ struct NoteContent {
   // The read of the file, with the stamp that a save checks.
   NoteFile file;
   NoteMetadata metadata;
+  // NOTE-12: the opens of the note, with this one.
+  int openCount = 0;
   // The notes that a link of the note can name, at the read.
   LinkResolver links{QList<LinkableNote>()};
   // VIEW-14: each image source of the note with no URI scheme, and the path of
@@ -79,6 +81,8 @@ struct NotesChange {
   QList<PathChange> moved;
   // Paths that are no longer in the repository.
   QStringList removed;
+  // The open note, when the action changed its file.
+  QString changed;
 };
 
 // A repository that opened, and the list of all repositories.
@@ -182,6 +186,9 @@ public:
   // The open note, or an empty note.
   [[nodiscard]] const NoteContent &note() const;
 
+  // The time of the clock of the workspace.
+  [[nodiscard]] QDateTime now() const;
+
   // The file at `path` of the open repository.
   [[nodiscard]] QUrl fileUrl(const QString &path) const;
   // D2: the folder of a repository.
@@ -194,6 +201,8 @@ public:
   void refresh();
   // NOTE-04: makes a note in the current folder, and opens it.
   void createNote(const QString &title);
+  // Q-06: makes the note, and opens it.
+  void createNote(const NewNote &note);
   // A note named after the clock, in the date format of the repository or in
   // yyyyMMddHHmmss.
   void createFleetingNote();
@@ -201,6 +210,10 @@ public:
   void rename(const Renaming &renaming);
   // NAV-15
   void moveToBin(const QStringList &paths);
+  // VIEW-02: turns the task mark on `line` of the open note, and saves the
+  // note with the stamp of its read. A note that changed after its read keeps
+  // the change, and the turn goes to a conflict copy.
+  void toggleTask(int line);
   // NAV-16: changes the line of one key of each note.
   void changeFrontmatter(const QStringList &paths,
                          const FrontmatterChange &change);

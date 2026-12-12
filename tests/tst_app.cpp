@@ -5,7 +5,9 @@
 #include "workspace.h"
 
 #include <QDateTime>
+#include <QDesktopServices>
 #include <QDir>
+#include <QFile>
 #include <QFont>
 #include <QFontMetricsF>
 #include <QGuiApplication>
@@ -22,6 +24,7 @@
 #include <QSignalSpy>
 #include <QStyleHints>
 #include <QTest>
+#include <QUrl>
 #include <QUuid>
 #include <QVariant>
 
@@ -185,6 +188,26 @@ QStringList breadcrumbTexts(QQuickItem *breadcrumb) {
   return texts;
 }
 
+// Clicks the first link of the text item `text`.
+bool clickLink(QQuickWindow *window, QQuickItem *text) {
+  constexpr int step = 4;
+  for (int top = step / 2; top < static_cast<int>(text->height());
+       top += step) {
+    for (int left = step / 2; left < static_cast<int>(text->width());
+         left += step) {
+      QString link;
+      QMetaObject::invokeMethod(text, "linkAt", Q_RETURN_ARG(QString, link),
+                                Q_ARG(qreal, left), Q_ARG(qreal, top));
+      if (!link.isEmpty()) {
+        QTest::mouseClick(window, Qt::LeftButton, {},
+                          text->mapToScene(QPointF(left, top)).toPoint());
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 // Writes the note `Viewer/dialect.md` with each element of the dialect, and
 // the image and the PDF file that it shows.
 bool writeDialect(const AppData &data, const Repository &repository) {
@@ -225,6 +248,20 @@ bool writeDialect(const AppData &data, const Repository &repository) {
 
 } // namespace
 
+// Takes the URLs that the app asks the system to open.
+class UrlCatcher : public QObject {
+  Q_OBJECT
+
+public:
+  [[nodiscard]] const QList<QUrl> &urls() const { return m_urls; }
+
+public Q_SLOTS:
+  void open(const QUrl &url) { m_urls.append(url); }
+
+private:
+  QList<QUrl> m_urls;
+};
+
 class tst_App : public QObject {
   Q_OBJECT
 
@@ -256,6 +293,9 @@ private Q_SLOTS:
   void longNoteCreatesOnlyTheVisibleDelegates();
   void negativeImageWidthShowsTheNaturalWidth();
   void openedNoteStartsAtItsTop();
+  void linkWithAHeadingScrollsToIt();
+  void missingNoteLinkOffersToCreate();
+  void imageTapAsksTheSystemToOpenIt();
   void saveShots_data();
   void saveShots();
 };
@@ -797,6 +837,93 @@ void tst_App::openedNoteStartsAtItsTop() {
 
   QTRY_COMPARE(app.workspace().notePath(), u"b.md"_s);
   QTRY_COMPARE(topRow(view), 0);
+}
+
+void tst_App::linkWithAHeadingScrollsToIt() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"b.md"_s,
+                   "# B\n\n" + paragraphs("Filler", 200) + "## Target\n\n" +
+                       paragraphs("After", 100)));
+  QVERIFY(data.put(*repository, u"a.md"_s, "[[b#Target|Go there]]\n"));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QQuickItem *view = viewOfNote(app, window, u"a.md"_s);
+  QVERIFY(view);
+  QTRY_COMPARE(view->property("count").toInt(), 1);
+  QQuickItem *row = rowAt(view, 0);
+  QVERIFY(row);
+  auto *text = row->findChild<QQuickItem *>(u"rowText"_s);
+  QVERIFY(text);
+
+  QVERIFY(clickLink(window, text));
+
+  QTRY_COMPARE(app.workspace().notePath(), u"b.md"_s);
+  QTRY_COMPARE(topRow(view), 201);
+}
+
+void tst_App::missingNoteLinkOffersToCreate() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"Journal/today.md"_s, "[[Ideas]]\n"));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QQuickItem *view = viewOfNote(app, window, u"Journal/today.md"_s);
+  QVERIFY(view);
+  QTRY_COMPARE(view->property("count").toInt(), 1);
+  QQuickItem *row = rowAt(view, 0);
+  QVERIFY(row);
+  auto *text = row->findChild<QQuickItem *>(u"rowText"_s);
+  QVERIFY(text);
+
+  QVERIFY(clickLink(window, text));
+
+  auto *dialog = window->findChild<QQuickItem *>(u"createNoteDialog"_s);
+  QVERIFY(dialog);
+  QTRY_VERIFY(dialog->property("opened").toBool());
+  QVERIFY(QMetaObject::invokeMethod(dialog, "accept"));
+  QTRY_COMPARE(app.workspace().notePath(), u"Journal/Ideas.md"_s);
+  QVERIFY(QFile::exists(data.filePath(*repository, u"Journal/Ideas.md"_s)));
+}
+
+void tst_App::imageTapAsksTheSystemToOpenIt() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"image.md"_s, "![dot](dot.png)\n"));
+  QImage dot(30, 20, QImage::Format_ARGB32);
+  dot.fill(Qt::red);
+  QVERIFY(dot.save(data.filePath(*repository, u"dot.png"_s)));
+  UrlCatcher catcher;
+  QDesktopServices::setUrlHandler(u"file"_s, &catcher, "open");
+  const auto unset =
+      qScopeGuard([] { QDesktopServices::unsetUrlHandler(u"file"_s); });
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QQuickItem *view = viewOfNote(app, window, u"image.md"_s);
+  QVERIFY(view);
+  QTRY_COMPARE(view->property("count").toInt(), 1);
+  QQuickItem *row = rowAt(view, 0);
+  QVERIFY(row);
+  auto *image = row->findChild<QQuickItem *>(u"noteImage"_s);
+  QVERIFY(image);
+  QTRY_VERIFY(image->isVisible());
+
+  click(window, image);
+
+  QTRY_COMPARE(catcher.urls().size(), 1);
+  QCOMPARE(catcher.urls().constFirst(), app.workspace().fileUrl(u"dot.png"_s));
 }
 
 void tst_App::saveShots_data() {

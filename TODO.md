@@ -34,7 +34,7 @@ starts.
   - [x] Step 14: sidebar, repositories page and configuration page
 - [ ] Phase 4: viewer (`plans/phase-4-viewer.md`)
   - [x] Step 15: `MarkdownView`
-  - [ ] Step 16: interactions of the viewer
+  - [x] Step 16: interactions of the viewer
   - [ ] Step 17: right panel and information dialog
 - [ ] Phase 5: editor (`plans/phase-5-editor.md`)
   - [ ] Step 18: editor and save
