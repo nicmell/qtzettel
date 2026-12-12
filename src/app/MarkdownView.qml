@@ -22,8 +22,10 @@ ListView {
     readonly property real margin: view.width >= 600 ? view.maps.spacing.padding.paddingLG : view.maps.spacing.padding.paddingBase
     readonly property real columnWidth: Math.min(720, view.width - 2 * view.margin)
     readonly property real columnX: Math.round((view.width - view.columnWidth) / 2)
-    // The source line at the top of the view before a reset of the rows.
+    // The source line at the top of the view before a reset of the rows, and
+    // how far the view is scrolled into the row of that line.
     property int keptLine: -1
+    property real keptOffset: 0
 
     // NOTE-03: phase 5 opens edit mode.
     signal editRequested
@@ -95,12 +97,22 @@ ListView {
         spoilerColor: view.maps.colors.text.colorTextTertiary
         matchColor: view.maps.colors.highlight.bg
         currentMatchColor: view.maps.colors.highlight.activeBg
-        onModelAboutToBeReset: view.keptLine = document.lineAt(view.topRow())
+        onModelAboutToBeReset: {
+            const row = view.topRow();
+            const item = view.itemAtIndex(row);
+            view.keptLine = document.lineAt(row);
+            view.keptOffset = item ? view.contentY - item.y : 0;
+        }
         onRowsRebuilt: sameNote => {
-            if (sameNote)
-                view.showRow(document.rowForLine(view.keptLine));
-            else
+            if (!sameNote) {
                 view.positionViewAtBeginning();
+                return;
+            }
+            const row = document.rowForLine(view.keptLine);
+            view.showRow(row);
+            const item = view.itemAtIndex(row);
+            if (item && document.lineAt(row) === view.keptLine)
+                view.contentY = item.y + view.keptOffset;
         }
         onFindChanged: {
             if (document.currentMatchRow >= 0)

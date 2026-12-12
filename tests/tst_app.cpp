@@ -335,6 +335,7 @@ private Q_SLOTS:
   void panelKeepsItsTabAcrossWidthClasses();
   void informationShowsTheCountsOfTheNote();
   void renameKeepsThePlaceInTheNote();
+  void taskTapKeepsThePlaceInATallRow();
   void saveShots_data();
   void saveShots();
 };
@@ -1493,6 +1494,35 @@ void tst_App::renameKeepsThePlaceInTheNote() {
   QTRY_COMPARE(shown.count(), 2);
   QCOMPARE(app.workspace().notePath(), u"b.md"_s);
   QCOMPARE(topRow(view), top);
+}
+
+void tst_App::taskTapKeepsThePlaceInATallRow() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s,
+                   QByteArray("word ").repeated(600) + "\n\n- [ ] t\n\n" +
+                       paragraphs("After", 50)));
+  App app(data);
+  // No right panel, and room for the task under the first paragraph.
+  QQuickWindow *window = app.load({1100, 1400});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QQuickItem *view = viewOfNote(app, window, u"a.md"_s);
+  QVERIFY(view);
+  QTRY_COMPARE(view->property("count").toInt(), 52);
+  QVERIFY(view->setProperty("contentY", 100.0));
+  QQuickItem *task = itemsNamed(view, u"taskBox"_s).value(0);
+  QVERIFY(task);
+  QVERIFY(sceneRect(view).contains(sceneRect(task)));
+  QSignalSpy shown(&app.workspace(), &Workspace::noteChanged);
+
+  click(window, task);
+
+  QTRY_COMPARE(shown.count(), 1);
+  QVERIFY(contentOf(data.filePath(*repository, u"a.md"_s)).contains("- [x] t"));
+  QCOMPARE(view->property("contentY").toReal(), 100.0);
 }
 
 void tst_App::saveShots_data() {
