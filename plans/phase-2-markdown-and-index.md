@@ -274,6 +274,8 @@ SQLite keeps its default rollback journal, not WAL. So the index has no `-wal` o
 | `links` | `source`, `target`, `heading`, `resolved` (a note or null) |
 | `headings` | `note`, `position`, `level`, `text`, `slug`, `line` |
 | `notes_fts` | An FTS5 table with `title` and `body`, in Unicode form C. Tokenizer: `porter unicode61 remove_diacritics 2` |
+| `words_fts` | The same text, for prefix terms: contentless, with `unicode61 remove_diacritics 2` and no porter |
+| `settings` | `key`, `value`: the schema version and the settings that the rows of a note come from. When they change, a scan reads each note again |
 
 unicode61 does not split the words of a script with no spaces, such as Chinese or Japanese. A
 search there finds only the start of a run of text. Version 1 accepts that.
@@ -375,17 +377,22 @@ version 1.
 | `brokenFrontmatterStillGivesTheBody` | A note with a broken block does not open |
 | `brokenFrontmatterNamesTheErrorLine` | The editor cannot mark the error |
 | `frontmatterWithCrlfParses` | A file from Windows has no frontmatter |
-| `bracketsAfterTextAreNotATask` | `- text [x]` becomes a task |
 | `amountsAreNotMathWithInlineMathOff` | `$5 and $6` becomes a formula |
-| `headingLineInCodeIsNotAHeading` | `# title` inside a code block enters the outline |
 | `oneTildeIsSubscriptAndTwoAreStrike` | `~text~` shows as struck text |
 | `pipesGiveASpoiler` | `\|\|secret\|\|` shows its text with no spoiler |
 | `htmlCommentGivesNothing` | `<!-- note to self -->` shows in view mode |
 | `unknownHtmlTagKeepsItsText` | `<font>text</font>` shows nothing |
 | `inlineHtmlTagGivesItsMark` | `<sup>2</sup>` shows the tag as text, or loses its mark |
 | `entityInTextIsDecoded` | `&amp;` shows as `&amp;` in view mode and in the preview |
-| `blockLinesMatchTheSource` | The lines of a block after a frontmatter block are off by the size of that block |
+| `blockLinesMatchTheSource` | The lines of a block are off: after a frontmatter block or a definition, and for a fenced code block, an underlined heading, a table or a math block |
 | `changeOfOneKeyKeepsAllOtherLines` | A pin rewrites the whole frontmatter block |
+| `variableIsNotAFormula` | With inline math on, `${title}$` shows as a formula |
+| `headingLinkIsNotATag` | `[[#Plans]]` gives the tag `Plans` |
+| `tocAloneIsAContentsMarker` | `[TOC]` shows as text |
+| `displayFormulaAloneIsAMathBlock` | A formula between two lines of `$$` shows as a paragraph |
+| `mathBlockKeepsItsLineBreaks` | The lines of a math block show on one line |
+| `styleBlockGivesNoTag` | The color `#fff` in a `<style>` block shows as a tag |
+| `quotedItemKeepsItsComma` | `tags: [a, "b, c"]` gives the tags `"b` and `c"` |
 
 ### Step 8: `NoteMetadata`
 
@@ -393,19 +400,19 @@ Tests in `tests/tst_notemetadata.cpp`.
 
 | Test | Bug that it catches |
 |---|---|
-| `underlinedHeadingGivesTheTitle` | A title underlined with `===` is missed, and the list shows the file name |
 | `frontmatterTitleWinsOverTheHeading` | The default title source takes the heading first |
+| `titleFollowsTheTitleSource` | A title source gives the title of another source |
 | `dateWithSeparatorsIsIgnored` | `date: 2026-03-05 09:15` is read as a date |
 | `sixDigitsAreYearAndMonth` | A `date` of 6 digits gives no date |
 | `previewOf51WordsEndsWithAnEllipsis` | A cut preview ends with no ellipsis |
 | `previewOf50WordsHasNoEllipsis` | A full preview ends with an ellipsis |
 | `slugHasOneHyphenForEachSymbol` | `A & B` gives `a-b`, and a link to `a---b` breaks |
 | `commaStringGivesSeveralTags` | `tags: a, b` gives one tag |
-| `excludedTagIsDropped` | A tag of `excluded_tags` shows in the attributes |
+| `excludedTagIsDropped` | A tag of `excluded_tags` shows in the attributes, also after a comma in `tags` or `keywords` |
 
 ### Step 9: `NoteIndex` and `LocalState`
 
-Tests in `tests/tst_noteindex.cpp`.
+Tests in `tests/tst_noteindex.cpp` and `tests/tst_repositoryconfig.cpp`.
 
 | Test | Bug that it catches |
 |---|---|
@@ -421,6 +428,10 @@ Tests in `tests/tst_noteindex.cpp`.
 | `pinnedNotesComeFirstInEachSort` | A pinned note goes down after a change of the sort key |
 | `accentedTitleSortsWithItsLetter` | A sort by title puts `Émile` after `Zoe` |
 | `renameMovesTheOpenCount` | A renamed note starts again from zero opens |
+| `configurationChangeRereadsEachNote` | After a change of `excluded_tags`, `uid_regex` or the title source, an unchanged note keeps its old tags, ID or title |
+| `corruptIndexIsBuiltAgain` | An index file that is not an SQLite database stops each open |
+| `unreadableNoteDoesNotStopTheScan` | One note that cannot be read stops each scan, and new notes never enter the index |
+| `noteInAnExcludedFolderIsExcluded` | The save of a note in a folder of `excluded_paths` puts the note in the index |
 
 ### Step 10: `LinkResolver` and backlinks
 
@@ -439,6 +450,9 @@ Tests in `tests/tst_linkresolver.cpp`.
 | `sameNameTakesTheNearestNote` | Of two notes with one name, the link opens the far one |
 | `headingMatchesByTextAndBySlug` | `[[note#My Heading]]` finds no heading |
 | `backlinksHoldOnlyResolvedLinks` | A note with a broken link shows in the backlinks of another note |
+| `dotsInANameAreNotAPath` | `[[Wait... what]]` and `[[v1..v2]]` resolve as paths, and are invalid |
+| `hashInANoteNameResolves` | `[[C# basics]]` is invalid, with the heading ` basics` |
+| `missingFolderIsInvalid` | `[[Nowhere/]]` opens a folder that does not exist |
 
 ### Step 11: `SearchQuery`
 
@@ -458,6 +472,9 @@ Tests in `tests/tst_searchquery.cpp`.
 | `folderLimitLeavesOutOtherFolders` | A search in the current folder finds notes of other folders |
 | `quoteInATermDoesNotBreakTheQuery` | A term with `"` gives an SQL error |
 | `indexFindsTheTextRightAfterASave` | A saved word is found only after a full scan |
+| `snippetMarksTheMatchedWord` | A result shows no part of the note, or no mark on the matched word |
+| `prefixFindsAWordLongerThanItsStem` | `organiz*` does not find "organization" |
+| `orJoinsOnlyTwoSearchedTerms` | `x -draft & OR idea` leaves out the notes with `idea`, `alpha & OR beta` finds notes with one of the words, and `alpha OR -beta` looks for the word `or` |
 
 ## Traps
 
@@ -474,8 +491,11 @@ Tests in `tests/tst_searchquery.cpp`.
 - The SQLite plugin of the Android kit has FTS5 with the porter tokenizer. It was measured on the
   emulator on 2026-12-11, with SQLite 3.53.4.
 - The porter stemmer knows English only. For other languages, close variants need the `*` query.
-- `QCollator` has no ICU in this Qt. On Android, a sort by title can follow the C locale. This is
-  not measured: `accentedTitleSortsWithItsLetter` on the device shows it.
+- A prefix query cannot use a porter table. The table holds stems, and `organiz*` finds no stem of
+  "organization". Prefix terms go to `words_fts`, which has no porter.
+- `QCollator` has no ICU in this Qt. On Android, bionic compares code points, so a sort by title
+  gives Adam, Zoe, Émile. This was measured on the emulator. `accentedTitleSortsWithItsLetter`
+  expects the failure on Android, and the Android phase fixes the sort.
 
 ## Out of scope
 
