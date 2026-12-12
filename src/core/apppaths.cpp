@@ -35,7 +35,7 @@ QString AppPaths::keys() { return u"keys.json"_s; }
 
 QString AppPaths::snippets() { return u"snippets.json"_s; }
 
-QString AppPaths::knownHosts() { return u"known_hosts"_s; }
+QString AppPaths::knownHosts() { return u".ssh/known_hosts"_s; }
 
 QString AppPaths::log(QUuid repository) {
   return u"logs/"_s + idText(repository) + u".log"_s;

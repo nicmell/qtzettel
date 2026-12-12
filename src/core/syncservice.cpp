@@ -11,6 +11,8 @@
 #include <QSemaphore>
 #include <QtConcurrentRun>
 
+#include <git2/common.h>
+
 #include <algorithm>
 #include <chrono>
 #include <optional>
@@ -151,7 +153,14 @@ struct SyncService::Slot {
 };
 
 SyncService::SyncService(SyncContext context, QObject *parent)
-    : QObject(parent), m_context(std::move(context)) {}
+    : QObject(parent), m_context(std::move(context)) {
+  // D20: libgit2 reads the known hosts of the app, and not the ones of the
+  // user, to choose the type of the host key. It changes only the expansion
+  // of ~ and the SSH folder, not the search of the Git configuration.
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
+  git_libgit2_opts(GIT_OPT_SET_HOMEDIR,
+                   QFile::encodeName(m_context.dataFolder).constData());
+}
 
 SyncService::~SyncService() {
   for (const std::shared_ptr<std::atomic_bool> &stop :

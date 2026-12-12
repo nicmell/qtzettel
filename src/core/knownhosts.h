@@ -45,8 +45,9 @@ public:
   [[nodiscard]] std::expected<QList<HostKey>, QString> keys() const;
   // Removes each key of `host`.
   std::expected<void, QString> remove(const QString &host);
-  // Passes a known key. Asks `question` about a host with no key, and adds
-  // the key that the user trusts. Refuses a host with another key.
+  // Passes a known key. Asks `question` about a host with no key of the type
+  // of `key`, and adds the key that the user trusts. Refuses a host with
+  // another key of that type.
   std::expected<void, QString> check(const HostKey &key,
                                      const HostKeyQuestion &question);
 

@@ -14,6 +14,7 @@
 #include "timer.h"
 
 #include <QByteArray>
+#include <QByteArrayList>
 #include <QDeadlineTimer>
 #include <QDir>
 #include <QFile>
@@ -66,6 +67,18 @@ public:
   void afterSync(QUuid, const QStringList &) override {}
 };
 
+// libgit2 reads the known hosts of `folder`/.ssh.
+bool setGitHome(const QString &folder) {
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
+  return git_libgit2_opts(GIT_OPT_SET_HOMEDIR,
+                          QFile::encodeName(folder).constData()) == 0;
+}
+
+bool writeKnownHosts(const QString &path, QByteArrayView bytes) {
+  return QDir().mkpath(QFileInfo(path).absolutePath()) &&
+         writeFile(path, bytes);
+}
+
 // A free port of the loopback address, which another program can take first.
 quint16 freePort() {
   QTcpServer server;
@@ -82,14 +95,13 @@ public:
     if (!m_folder.isValid() || m_port == 0 || git.isEmpty() ||
         !writeFile(m_folder.filePath(u"authorized_keys"_s),
                    (authorizedLines.join(u'\n') + u'\n').toUtf8()) ||
-        QProcess::execute(u"ssh-keygen"_s,
-                          {u"-q"_s, u"-t"_s, u"ed25519"_s, u"-N"_s, QString(),
-                           u"-f"_s, m_folder.filePath(u"host"_s)}) != 0) {
+        !makeHostKey(u"ed25519"_s) || !makeHostKey(u"ecdsa"_s)) {
       return;
     }
     const QString configuration =
-        u"Port %1\nListenAddress 127.0.0.1\nHostKey %2\n"
-        "AuthorizedKeysFile %3\nPidFile %4\nStrictModes no\nUsePAM no\n"
+        u"Port %1\nListenAddress 127.0.0.1\nHostKey %2_ed25519\n"
+        "HostKey %2_ecdsa\nAuthorizedKeysFile %3\nPidFile %4\nStrictModes "
+        "no\nUsePAM no\n"
         "PasswordAuthentication no\nKbdInteractiveAuthentication no\n"
         "PubkeyAuthentication yes\nLogLevel VERBOSE\n"
         "SetEnv PATH=%5:/usr/bin:/bin\n"_s.arg(
@@ -136,8 +148,23 @@ public:
   [[nodiscard]] QString knownHost() const {
     return u"[127.0.0.1]:%1"_s.arg(m_port);
   }
+  // The line of the known hosts for the host key of `type`, ed25519 or ecdsa.
+  [[nodiscard]] QByteArray knownHostLine(const QString &type) const {
+    const QByteArrayList fields =
+        contentOf(m_folder.filePath(u"host_%1.pub"_s.arg(type))).split(' ');
+    return fields.size() < 2 ? QByteArray()
+                             : knownHost().toUtf8() + ' ' + fields.at(0) + ' ' +
+                                   fields.at(1) + '\n';
+  }
 
 private:
+  bool makeHostKey(const QString &type) {
+    return QProcess::execute(u"ssh-keygen"_s,
+                             {u"-q"_s, u"-t"_s, type, u"-N"_s, QString(),
+                              u"-f"_s, m_folder.filePath(u"host_"_s + type)}) ==
+           0;
+  }
+
   QTemporaryDir m_folder;
   QProcess m_process;
   quint16 m_port;
@@ -241,6 +268,8 @@ private Q_SLOTS:
   void unknownHostAsksTheUser();
   void trustedHostIsNotAskedAgain();
   void changedHostKeyStopsTheSync();
+  void knownHostsOfTheUserAreIgnored();
+  void keyOfANewTypeForAKnownHostAsksTheUser();
 
 private:
   // The SSH URL of the remote, or a skip with no sshd.
@@ -257,12 +286,6 @@ void tst_SshTransport::initTestCase() {
   QVERIFY(m_emptyFolder.isValid());
   QVERIFY(m_remoteFolder.isValid());
   QVERIFY(isolateGitConfiguration(m_emptyFolder.path()));
-  // libgit2 reads no known_hosts of the user.
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
-  QCOMPARE(
-      git_libgit2_opts(GIT_OPT_SET_HOMEDIR,
-                       QFile::encodeName(m_emptyFolder.path()).constData()),
-      0);
   const auto generated = KeyManager::generate(u"test"_s, thursdayMorning());
   QVERIFY2(generated, errorOf(generated).constData());
   m_generated = *generated;
@@ -291,7 +314,10 @@ void tst_SshTransport::initTestCase() {
   QVERIFY2(m_server->isRunning(), m_server->output().constData());
 }
 
-void tst_SshTransport::init() { QTest::failOnWarning(); }
+void tst_SshTransport::init() {
+  QTest::failOnWarning();
+  QVERIFY(setGitHome(m_emptyFolder.path()));
+}
 
 std::optional<QString> tst_SshTransport::remoteUrl() const {
   if (!m_server) {
@@ -424,7 +450,8 @@ void tst_SshTransport::unknownHostAsksTheUser() {
   QCOMPARE(sync.questions().size(), 1);
   QCOMPARE(sync.questions().constFirst().host, m_server->knownHost());
   QVERIFY(contentOf(sync.knownHostsPath())
-              .startsWith(m_server->knownHost().toUtf8() + " ssh-ed25519 "));
+              .startsWith(m_server->knownHost().toUtf8() + ' ' +
+                          sync.questions().constFirst().type.toLatin1() + ' '));
 }
 
 void tst_SshTransport::trustedHostIsNotAskedAgain() {
@@ -458,13 +485,66 @@ void tst_SshTransport::changedHostKeyStopsTheSync() {
       QByteArray(testkeys::ed25519OpenSsh.publicLine.latin1())
           .chopped(QByteArrayView(" test").size()) +
       '\n';
-  QVERIFY(writeFile(sync.knownHostsPath(), known));
+  QVERIFY(writeKnownHosts(sync.knownHostsPath(), known));
 
   sync.sync();
 
   QTRY_COMPARE(sync.state(), SyncState::Failed);
   QCOMPARE(sync.questions().size(), 0);
   QCOMPARE(contentOf(sync.knownHostsPath()), known);
+}
+
+void tst_SshTransport::knownHostsOfTheUserAreIgnored() {
+  const auto url = remoteUrl();
+  if (!url) {
+    QSKIP("No sshd");
+  }
+  // A known hosts file of the user that names only the ECDSA key of the
+  // server, so libgit2 asks the server for that type if it reads the file.
+  const QTemporaryDir home;
+  QVERIFY(home.isValid());
+  QVERIFY(writeKnownHosts(home.filePath(u".ssh/known_hosts"_s),
+                          m_server->knownHostLine(u"ecdsa"_s)));
+  QVERIFY(setGitHome(home.path()));
+  SshSync sync(*url, testkeys::ed25519Pem);
+  QVERIFY2(sync.error().isEmpty(), qPrintable(sync.error()));
+  QVERIFY(writeKnownHosts(sync.knownHostsPath(),
+                          m_server->knownHostLine(u"ed25519"_s)));
+
+  sync.sync();
+
+  QTRY_VERIFY(sync.state() == SyncState::Idle ||
+              sync.state() == SyncState::Failed);
+  QVERIFY2(sync.syncError().isEmpty(), qPrintable(sync.syncError()));
+  QCOMPARE(sync.state(), SyncState::Idle);
+  QCOMPARE(sync.questions().size(), 0);
+}
+
+void tst_SshTransport::keyOfANewTypeForAKnownHostAsksTheUser() {
+  const QTemporaryDir data;
+  QVERIFY(data.isValid());
+  const QString path = QDir(data.path()).filePath(AppPaths::knownHosts());
+  const QByteArray ecdsaLine =
+      "host " +
+      QByteArray(testkeys::ecdsaPem.publicLine.latin1())
+          .chopped(QByteArrayView(" test").size()) +
+      '\n';
+  QVERIFY(writeKnownHosts(path, ecdsaLine));
+  const QList<QByteArray> ed25519 =
+      QByteArray(testkeys::ed25519OpenSsh.publicLine.latin1()).split(' ');
+  int questions = 0;
+
+  const auto checked =
+      KnownHosts(AppPaths(data.path()))
+          .check(hostKeyOf(u"host"_s, QByteArray::fromBase64(ed25519.at(1))),
+                 [&questions](const HostKey &) {
+                   ++questions;
+                   return true;
+                 });
+
+  QVERIFY2(checked, errorOf(checked).constData());
+  QCOMPARE(questions, 1);
+  QVERIFY(contentOf(path).startsWith(ecdsaLine + "host ssh-ed25519 "));
 }
 
 QTEST_GUILESS_MAIN(tst_SshTransport)

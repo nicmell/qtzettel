@@ -37,6 +37,10 @@ std::expected<QByteArray, QString> readKnownHosts(const AppPaths &paths) {
 std::expected<void, QString> writeKnownHosts(const AppPaths &paths,
                                              const QByteArray &bytes) {
   StorageKit::Dir data(paths.baseUrl());
+  if (const auto made = makeFolders(data, parentOf(AppPaths::knownHosts()));
+      !made) {
+    return made;
+  }
   const auto written = safeWrite(data, AppPaths::knownHosts(), bytes);
   if (!written) {
     return std::unexpected(written.error());
@@ -135,7 +139,12 @@ KnownHosts::check(const HostKey &key, const HostKeyQuestion &question) {
     if (known->contains(key)) {
       return {};
     }
-    if (std::ranges::contains(*known, key.host, &HostKey::host)) {
+    // As OpenSSH does, a key of a type with no key on file is a question.
+    const bool changed =
+        std::ranges::any_of(*known, [&key](const HostKey &other) {
+          return other.host == key.host && other.type == key.type;
+        });
+    if (changed) {
       return std::unexpected(
           tr("The host key of %1 changed. If the server has a new key, remove "
              "the old one on the page of the SSH keys")
