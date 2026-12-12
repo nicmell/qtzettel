@@ -371,6 +371,21 @@ void MarkdownHighlighter::requestRehighlight() {
       Qt::QueuedConnection);
 }
 
+namespace {
+
+// True when a line that `range` touches is a fence of a frontmatter block.
+bool hasFence(const QTextDocument &document, TextRange range) {
+  for (QTextBlock block = document.findBlock(static_cast<int>(range.start));
+       block.isValid() && block.position() <= range.end; block = block.next()) {
+    if (Frontmatter::isFence(block.text())) {
+      return true;
+    }
+  }
+  return false;
+}
+
+} // namespace
+
 void MarkdownHighlighter::watch(QTextDocument *document) {
   if (document == m_watched) {
     return;
@@ -379,23 +394,30 @@ void MarkdownHighlighter::watch(QTextDocument *document) {
   m_watched = document;
   m_frontmatter = {};
   if (m_watched) {
-    m_watching = connect(m_watched, &QTextDocument::contentsChange, this,
-                         [this](int position) { takeChange(position); });
+    m_watching =
+        connect(m_watched, &QTextDocument::contentsChange, this,
+                // The order of QTextDocument::contentsChange.
+                // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+                [this](int position, int /*removed*/, int added) {
+                  takeChange({.start = position, .end = position + added});
+                });
   }
 }
 
-void MarkdownHighlighter::takeChange(int position) {
+void MarkdownHighlighter::takeChange(TextRange changed) {
   const QTextDocument *document = this->document();
   if (document == nullptr) {
     return;
   }
-  // Below the block, a change keeps it, unless line 0 opens a block that no
-  // line closes.
-  const bool unclosed = m_frontmatter.count == 0 && m_frontmatter.errorLine;
+  // Below the block, a change keeps it, unless it adds a line that closes a
+  // block that line 0 opens and no line closes.
   const QTextBlock after =
       document->findBlockByNumber(std::max(m_frontmatter.count, 1));
-  if (!unclosed && after.isValid() && position >= after.position()) {
-    return;
+  if (after.isValid() && changed.start >= after.position()) {
+    const bool unclosed = m_frontmatter.count == 0 && m_frontmatter.errorLine;
+    if (!unclosed || !hasFence(*document, changed)) {
+      return;
+    }
   }
   findFrontmatter();
 }

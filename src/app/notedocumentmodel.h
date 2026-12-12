@@ -32,6 +32,9 @@ class NoteDocumentModel : public QAbstractListModel {
                  workspaceChanged REQUIRED FINAL)
   Q_PROPERTY(AppConfiguration *configuration READ configuration WRITE
                  setConfiguration NOTIFY configurationChanged REQUIRED FINAL)
+  // False while the view of the rows is hidden: a change of the note then
+  // rebuilds the rows when the view shows again.
+  Q_PROPERTY(bool shown READ shown WRITE setShown NOTIFY shownChanged FINAL)
   Q_PROPERTY(QColor linkColor READ linkColor WRITE setLinkColor NOTIFY
                  colorsChanged FINAL)
   // LINK-11
@@ -116,6 +119,8 @@ public:
   void setWorkspace(Workspace *workspace);
   [[nodiscard]] AppConfiguration *configuration() const;
   void setConfiguration(AppConfiguration *configuration);
+  [[nodiscard]] bool shown() const;
+  void setShown(bool shown);
   [[nodiscard]] QColor linkColor() const;
   void setLinkColor(const QColor &color);
   [[nodiscard]] QColor invalidLinkColor() const;
@@ -165,6 +170,7 @@ public:
 Q_SIGNALS:
   void workspaceChanged();
   void configurationChanged();
+  void shownChanged();
   void colorsChanged();
   // The rows are new, after the view took the reset. `sameNote` is false
   // after an open or a close, and true after a read again or a move of the
@@ -251,6 +257,9 @@ private:
   QPointer<AppConfiguration> m_configuration;
   // The Workspace::noteLoad() of the rows.
   int m_noteLoad = -1;
+  bool m_shown = true;
+  // True when the rows wait for the view to show.
+  bool m_stale = false;
   RichTextContext m_context;
   QList<NoteHeading> m_headings;
   std::vector<Row> m_rows;

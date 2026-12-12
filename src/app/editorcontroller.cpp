@@ -252,7 +252,10 @@ void EditorController::save() {
   m_autoSave.stop();
   const HeldNote &target = saveTarget();
   const QString current = text();
+  // From here, a change of the document marks it modified again.
+  m_document->setModified(false);
   if (current == (m_saving > 0 ? m_sentText : target.savedText)) {
+    updateState();
     return;
   }
   ++m_saving;
@@ -550,6 +553,7 @@ void EditorController::putText(const QString &text) {
     const QScopedValueRollback loading(m_loading, true);
     m_document->setPlainText(text);
   }
+  m_document->setModified(false);
   m_exact = this->text() == text;
 }
 
@@ -573,6 +577,9 @@ void EditorController::takeResult(
   if (!result) {
     m_failed = true;
     Q_EMIT failed(result.error());
+    if (m_saving == 0 && m_document) {
+      m_document->setModified(true);
+    }
   } else if (copy != nullptr) {
     takeConflictCopy(edit, *copy);
   } else {
@@ -616,7 +623,7 @@ void EditorController::documentChanged() {
   if (m_loading || m_note.path.isEmpty()) {
     return;
   }
-  const bool changed = differsFrom(m_note.savedText);
+  const bool changed = m_document->isModified();
   if (changed && m_configuration && m_configuration->autoSave()) {
     m_autoSave.start(
         std::chrono::milliseconds(m_configuration->autoSavePause()));
@@ -801,5 +808,6 @@ const EditorController::HeldNote &EditorController::saveTarget() const {
 }
 
 void EditorController::updateState() {
-  setState(stateFor(!m_note.path.isEmpty() && differsFrom(m_note.savedText)));
+  setState(stateFor(!m_note.path.isEmpty() && m_document != nullptr &&
+                    m_document->isModified()));
 }

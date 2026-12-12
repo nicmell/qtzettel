@@ -394,12 +394,12 @@ Item {
 
                     ActionItem {
                         actionId: EditorActions.Action.Cut
-                        enabled: sourceText.selectedText !== "" && !controller.readOnly
+                        enabled: sourceText.selectionStart !== sourceText.selectionEnd && !controller.readOnly
                     }
 
                     ActionItem {
                         actionId: EditorActions.Action.Copy
-                        enabled: sourceText.selectedText !== ""
+                        enabled: sourceText.selectionStart !== sourceText.selectionEnd
                     }
 
                     ActionItem {
