@@ -36,6 +36,7 @@ private Q_SLOTS:
   void emptyPatternHidesNothing();
   void bracketInAPatternIsLiteral_data();
   void bracketInAPatternIsLiteral();
+  void excludedTagMatchesAnotherUnicodeForm();
 };
 
 void tst_RepositoryConfig::init() { QTest::failOnWarning(); }
@@ -190,6 +191,13 @@ void tst_RepositoryConfig::bracketInAPatternIsLiteral() {
   config.setExcludedPaths({pattern});
 
   QVERIFY(config.isExcluded(path));
+}
+
+void tst_RepositoryConfig::excludedTagMatchesAnotherUnicodeForm() {
+  RepositoryConfig config;
+  config.setExcludedTags({u"Caf\u00e9"_s});
+
+  QVERIFY(config.isExcludedTag(u"cafe\u0301"));
 }
 
 QTEST_GUILESS_MAIN(tst_RepositoryConfig)

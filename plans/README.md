@@ -168,8 +168,9 @@ Never add a library version that is less than 7 days old.
 
 - Walk text by code point with `QStringIterator`, or by grapheme with `QTextBoundaryFinder`. Never
   walk it by `QChar`: half of a surrogate pair, such as half of an emoji, is not a character.
-- Compare names and tags in Unicode form C with `toCaseFolded()`. Put form C into the search index
-  too. Never change the form of the text of a file.
+- Compare names, titles and tags with `comparisonKey()` of `src/core/textkey.h`: Unicode form C,
+  with letter case folded. Put form C into the search index too. Never change the form of the
+  text of a file.
 - Sort text that the user sees with `QCollator`.
 - In QML, a `Text` that shows a file name or a text of the user sets `textFormat: Text.PlainText`.
 - Emoji are text like any other character. The app has no emoji picker: the picker of the system

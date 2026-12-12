@@ -1,6 +1,7 @@
 #include "repositoryconfig.h"
 
 #include "fileoperations.h"
+#include "textkey.h"
 
 #include <StorageKit/Dir.h>
 
@@ -75,6 +76,15 @@ QList<QRegularExpression> pathRegexes(const QStringList &patterns) {
   return regexes;
 }
 
+QSet<QString> keysOf(const QStringList &texts) {
+  QSet<QString> keys;
+  keys.reserve(texts.size());
+  for (const QString &text : texts) {
+    keys.insert(comparisonKey(text));
+  }
+  return keys;
+}
+
 QRegularExpression uidRegexOf(const QString &pattern) {
   return QRegularExpression(pattern,
                             QRegularExpression::UseUnicodePropertiesOption);
@@ -114,7 +124,8 @@ RepositoryConfig::RepositoryConfig(const QJsonObject &object)
       m_uidRegex(uidRegexOf(object.value(uidRegexKey).toString())),
       m_excludedPaths(textsOf(object.value(excludedPathsKey))),
       m_pathPatterns(pathRegexes(m_excludedPaths)),
-      m_excludedTags(textsOf(object.value(excludedTagsKey))) {}
+      m_excludedTags(textsOf(object.value(excludedTagsKey))),
+      m_excludedTagKeys(keysOf(m_excludedTags)) {}
 
 std::expected<RepositoryConfig, QString>
 RepositoryConfig::load(const QUrl &root) {
@@ -172,6 +183,7 @@ QStringList RepositoryConfig::excludedTags() const { return m_excludedTags; }
 
 void RepositoryConfig::setExcludedTags(const QStringList &tags) {
   m_excludedTags = tags;
+  m_excludedTagKeys = keysOf(tags);
   m_changes.insert(excludedTagsKey, QJsonArray::fromStringList(tags));
 }
 
@@ -185,9 +197,7 @@ bool RepositoryConfig::isExcluded(QStringView path) const {
 }
 
 bool RepositoryConfig::isExcludedTag(QStringView tag) const {
-  return std::ranges::any_of(m_excludedTags, [tag](const QString &excluded) {
-    return tag.compare(excluded, Qt::CaseInsensitive) == 0;
-  });
+  return m_excludedTagKeys.contains(comparisonKey(tag));
 }
 
 QString RepositoryConfig::noteId(QStringView fileName) const {

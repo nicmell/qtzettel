@@ -9,6 +9,7 @@ qt_add_library(qtzettel_core STATIC
     repository.h
     repositoryconfig.cpp repositoryconfig.h
     repositoryregistry.cpp repositoryregistry.h
+    textkey.h
     textvariables.cpp textvariables.h
 )
 target_include_directories(qtzettel_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

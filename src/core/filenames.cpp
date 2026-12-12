@@ -1,6 +1,7 @@
 #include "filenames.h"
 
 #include "fileoperations.h"
+#include "textkey.h"
 
 #include <algorithm>
 #include <array>
@@ -35,18 +36,12 @@ QStringView extensionOf(QStringView name) {
   return suffix.isEmpty() ? suffix : suffix.sliced(1);
 }
 
-QString key(QStringView name) {
-  return name.toString()
-      .normalized(QString::NormalizationForm_C)
-      .toCaseFolded();
-}
-
 } // namespace
 
 FileNames::FileNames(const QStringList &names) {
   m_keys.reserve(names.size());
   for (const QString &name : names) {
-    m_keys.insert(key(name));
+    m_keys.insert(comparisonKey(name));
   }
 }
 
@@ -66,7 +61,7 @@ FileNames::inFolder(const StorageKit::Dir &root, const QString &folder) {
 }
 
 bool FileNames::contains(QStringView name) const {
-  return m_keys.contains(key(name));
+  return m_keys.contains(comparisonKey(name));
 }
 
 QString FileNames::takeFileName(QStringView name) {
@@ -86,7 +81,7 @@ QString FileNames::take(QStringView base, QStringView suffix) {
   for (int number = 2; contains(name); ++number) {
     name = fittedName(base, u' ' + QString::number(number) + suffix);
   }
-  m_keys.insert(key(name));
+  m_keys.insert(comparisonKey(name));
   return name;
 }
 

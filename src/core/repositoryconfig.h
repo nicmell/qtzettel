@@ -4,6 +4,7 @@
 #include <QJsonObject>
 #include <QList>
 #include <QRegularExpression>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QStringView>
@@ -42,7 +43,7 @@ public:
   // REPO-17: true when a pattern of excluded_paths matches `path`, relative to
   // the root of the repository.
   [[nodiscard]] bool isExcluded(QStringView path) const;
-  // REPO-19, with no regard to letter case.
+  // REPO-19, with no regard to letter case and Unicode form.
   [[nodiscard]] bool isExcludedTag(QStringView tag) const;
   // REPO-14: the match of uid_regex in `fileName`. Empty with no match, and for
   // a uid_regex that does not compile.
@@ -58,4 +59,5 @@ private:
   QStringList m_excludedPaths;
   QList<QRegularExpression> m_pathPatterns;
   QStringList m_excludedTags;
+  QSet<QString> m_excludedTagKeys;
 };

@@ -31,6 +31,7 @@ class tst_RepositoryRegistry : public QObject {
 
 private Q_SLOTS:
   void init();
+  void createRefusesATitleThatExists_data();
   void createRefusesATitleThatExists();
   void orderAndHiddenFlagSurviveAReload();
   void createAtOnceGivesAFreeTitle();
@@ -48,16 +49,25 @@ private Q_SLOTS:
 
 void tst_RepositoryRegistry::init() { QTest::failOnWarning(); }
 
+void tst_RepositoryRegistry::createRefusesATitleThatExists_data() {
+  QTest::addColumn<QString>("existing");
+  QTest::addColumn<QString>("typed");
+  QTest::newRow("other letter case") << u"Work"_s << u"work"_s;
+  QTest::newRow("other Unicode form") << u"Caf\u00e9"_s << u"Cafe\u0301"_s;
+}
+
 void tst_RepositoryRegistry::createRefusesATitleThatExists() {
+  QFETCH(QString, existing);
+  QFETCH(QString, typed);
   const QTemporaryDir data;
   QVERIFY(data.isValid());
   auto registry = RepositoryRegistry::load(AppPaths(data.path()));
   QVERIFY2(registry, errorOf(registry).constData());
-  const auto work = registry->create(u"Work"_s);
-  QVERIFY2(work, errorOf(work).constData());
+  const auto first = registry->create(existing);
+  QVERIFY2(first, errorOf(first).constData());
 
-  QVERIFY(!registry->create(u"work"_s));
-  QCOMPARE(titles(*registry), QStringList{u"Work"_s});
+  QVERIFY(!registry->create(typed));
+  QCOMPARE(titles(*registry), QStringList{existing});
 }
 
 void tst_RepositoryRegistry::orderAndHiddenFlagSurviveAReload() {
