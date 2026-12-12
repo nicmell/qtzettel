@@ -154,6 +154,7 @@ Item {
         boundsBehavior: Flickable.StopAtBounds
 
         Label {
+            objectName: list.objectName + "Empty"
             anchors.centerIn: parent
             visible: list.count === 0
             text: list.emptyText

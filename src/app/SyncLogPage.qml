@@ -3,12 +3,14 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import QtUiLib
+import QtUiLib.Theme
 
 // SYNC-10: the lines of the sync log, newest first.
 Page {
     id: page
 
     required property SyncController sync
+    readonly property MapTokens maps: Theme.maps as MapTokens
 
     signal closeRequested
 
@@ -35,10 +37,21 @@ Page {
     }
 
     ListView {
+        id: log
+
         objectName: "syncLog"
         anchors.fill: parent
         clip: true
         model: page.sync.logLines
+
+        Label {
+            objectName: "syncLogEmpty"
+            anchors.centerIn: parent
+            visible: log.count === 0
+            text: qsTr("No sync yet")
+            textFormat: Text.PlainText
+            color: page.maps.colors.text.colorTextSecondary
+        }
 
         delegate: Label {
             required property string modelData

@@ -55,7 +55,7 @@ starts.
 - [x] Phase 9: SSH (`plans/phase-9-ssh.md`)
   - [x] Step 26: `KeyManager`
   - [x] Step 27: SSH transport and interface
-- [ ] Phase 10: closing (`plans/phase-10-closing.md`)
-  - [ ] Step 31a: fixes of QtUiLib
-  - [ ] Step 32: small screens
-  - [ ] Step 33: measures
+- [x] Phase 10: closing (`plans/phase-10-closing.md`)
+  - [x] Step 31a: fixes of QtUiLib
+  - [x] Step 32: small screens
+  - [x] Step 33: measures

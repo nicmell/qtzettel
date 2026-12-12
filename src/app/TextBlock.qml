@@ -27,6 +27,9 @@ Item {
     readonly property bool footnote: block.kind === NoteDocumentModel.Kind.Footnote
     readonly property real step: Math.round(block.maps.size.scale.sizeLG * block.zoom)
     readonly property real indent: (block.listDepth + block.quoteDepth + (block.footnote ? 1 : 0)) * block.step
+    readonly property real boxGap: block.maps.spacing.margin.marginXXS * block.zoom
+    // The box of a task at the first level is wider than the indent.
+    readonly property real textIndent: block.task === NoteDocumentModel.Task.None ? block.indent : Math.max(block.indent, taskBox.width + block.boxGap)
     readonly property list<real> headingSizes: [block.maps.typography.heading.fontSizeHeading1, block.maps.typography.heading.fontSizeHeading2, block.maps.typography.heading.fontSizeHeading3, block.maps.typography.heading.fontSizeHeading4, block.maps.typography.heading.fontSizeHeading5, block.maps.typography.text.fontSizeLG]
     readonly property real fontSize: block.heading ? block.headingSizes[block.level - 1] : block.footnote ? block.maps.typography.text.fontSize : block.maps.typography.text.fontSizeLG
     readonly property real topGap: block.heading ? block.maps.spacing.margin.marginSM * block.zoom : 0
@@ -88,9 +91,11 @@ Item {
     }
 
     CheckBox {
+        id: taskBox
+
         objectName: "taskBox"
         visible: block.task !== NoteDocumentModel.Task.None
-        x: block.columnX + block.indent - width - block.maps.spacing.margin.marginXXS * block.zoom
+        x: block.columnX + block.textIndent - width - block.boxGap
         y: block.topGap + Math.max(0, (content.lineHeight - height) / 2)
         padding: 0
         checkable: false
@@ -102,9 +107,9 @@ Item {
         id: content
 
         objectName: "rowText"
-        x: block.columnX + block.indent + block.padding
+        x: block.columnX + block.textIndent + block.padding
         y: block.topGap + block.padding
-        width: block.columnWidth - block.indent - 2 * block.padding
+        width: block.columnWidth - block.textIndent - 2 * block.padding
         variant: block.heading ? Math.min(block.level - 1, Label.BodyLarge) : block.footnote ? Label.Body : Label.BodyLarge
         font.pixelSize: Math.round(block.fontSize * block.zoom)
         font.weight: block.heading ? block.maps.typography.fontWeightStrong : Font.Normal

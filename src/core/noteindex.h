@@ -64,6 +64,10 @@ struct TagCount {
 inline constexpr QChar snippetMatchStart = u'\u0002';
 inline constexpr QChar snippetMatchEnd = u'\u0003';
 
+// The number of the first rows of a search, in its order, that get a snippet.
+// "Measures" in README.md says why.
+inline constexpr qsizetype searchSnippetRows = 200;
+
 struct SearchResult {
   IndexedNote note;
   // A part of the text of the note with a match, from the FTS5 function
@@ -133,6 +137,8 @@ private:
   std::expected<void, QString> writeNote(const QString &path, const Note &note,
                                          const RepositoryConfig &config);
   std::expected<void, QString> finishScan(const QString &fingerprint);
+  [[nodiscard]] std::expected<void, QString>
+  addSnippets(const SearchQuery &query, QList<SearchResult> &results) const;
 
   SqlConnection m_connection;
   QUrl m_root;

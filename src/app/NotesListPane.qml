@@ -183,7 +183,7 @@ Page {
             }
 
             Label {
-                text: qsTr("%n selected", "", notes.selectionCount)
+                text: pane.Window.width < 600 ? String(notes.selectionCount) : qsTr("%n selected", "", notes.selectionCount)
                 elide: Text.ElideRight
                 Layout.fillWidth: true
             }
