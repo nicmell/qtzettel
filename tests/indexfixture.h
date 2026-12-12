@@ -60,10 +60,12 @@ public:
   openIndex(TitleSource titleSource = TitleSource::Default) const {
     RepositoryProperties properties;
     properties.titleSource = titleSource;
-    return NoteIndex::open(AppPaths(m_data.path()), {.id = m_repository,
-                                                     .title = {},
-                                                     .hidden = false,
-                                                     .properties = properties});
+    return NoteIndex::open(AppPaths(m_data.path()),
+                           {.id = m_repository,
+                            .title = {},
+                            .hidden = false,
+                            .properties = properties},
+                           [] { return thursdayMorning(); });
   }
 
   // The index after one scan.

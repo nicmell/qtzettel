@@ -57,6 +57,7 @@ QSqlDatabase SqlConnection::database() const {
 std::expected<QSqlQuery, QString>
 SqlConnection::run(const QString &sql, const QVariantList &values) const {
   QSqlQuery query(database());
+  query.setForwardOnly(true);
   if (!query.prepare(sql)) {
     return std::unexpected(query.lastError().text());
   }

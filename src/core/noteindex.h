@@ -1,6 +1,7 @@
 #pragma once
 
 #include "apppaths.h"
+#include "clock.h"
 #include "linkresolver.h"
 #include "localstate.h"
 #include "notemetadata.h"
@@ -77,9 +78,10 @@ class NoteIndex {
   Q_DECLARE_TR_FUNCTIONS(NoteIndex)
 
 public:
-  // Makes the file when it is missing.
-  static std::expected<NoteIndex, QString> open(const AppPaths &paths,
-                                                const Repository &repository);
+  // Makes the file when it is missing. `clock` gives the time to the store of
+  // the notes.
+  static std::expected<NoteIndex, QString>
+  open(const AppPaths &paths, const Repository &repository, Clock clock);
 
   // Reads each note that is new or changed since the last scan, and removes
   // the notes that are gone or excluded. A failure keeps the index as it was.
@@ -117,8 +119,8 @@ public:
   [[nodiscard]] std::expected<LinkResolver, QString> linkResolver() const;
 
 private:
-  NoteIndex(SqlConnection connection, const QUrl &root,
-            const RepositoryProperties &properties);
+  NoteIndex(SqlConnection connection, NoteStore store, QUrl root,
+            TitleSource titleSource);
 
   std::expected<QStringList, QString> scanIn(const RepositoryConfig &config);
   std::expected<void, QString> updateIn(const QString &path,

@@ -77,6 +77,8 @@ constexpr auto detailDeletions = std::to_array<QStringView>({
     u"DELETE FROM notes_fts WHERE rowid = ?",
 });
 
+constexpr int maximumSnippetTokens = 12;
+
 constexpr QStringView noteColumns =
     u"path, file_name, title, note_id, created, modified, words, characters, "
     u"preview, pinned, bookmarked";
@@ -598,8 +600,9 @@ QString snippetMatchOf(const SearchQuery &query) {
 
 } // namespace
 
-std::expected<NoteIndex, QString>
-NoteIndex::open(const AppPaths &paths, const Repository &repository) {
+std::expected<NoteIndex, QString> NoteIndex::open(const AppPaths &paths,
+                                                  const Repository &repository,
+                                                  Clock clock) {
   const QString base = paths.baseUrl().toLocalFile() + u'/';
   const QString path = base + AppPaths::index(repository.id);
   if (const auto removed = removeIfNotADatabase(path); !removed) {
@@ -614,17 +617,17 @@ NoteIndex::open(const AppPaths &paths, const Repository &repository) {
       !made) {
     return std::unexpected(made.error());
   }
-  return NoteIndex(
-      std::move(*connection),
-      QUrl::fromLocalFile(base + AppPaths::repository(repository.id)),
-      repository.properties);
+  const QUrl root =
+      QUrl::fromLocalFile(base + AppPaths::repository(repository.id));
+  return NoteIndex(std::move(*connection),
+                   NoteStore(root, repository.properties, std::move(clock)),
+                   root, repository.properties.titleSource);
 }
 
-NoteIndex::NoteIndex(SqlConnection connection, const QUrl &root,
-                     const RepositoryProperties &properties)
-    : m_connection(std::move(connection)), m_root(root),
-      m_store(root, properties, [] { return QDateTime::currentDateTime(); }),
-      m_titleSource(properties.titleSource) {}
+NoteIndex::NoteIndex(SqlConnection connection, NoteStore store, QUrl root,
+                     TitleSource titleSource)
+    : m_connection(std::move(connection)), m_root(std::move(root)),
+      m_store(std::move(store)), m_titleSource(titleSource) {}
 
 std::expected<QStringList, QString> NoteIndex::scan() {
   const auto config = RepositoryConfig::load(m_root);
@@ -876,9 +879,11 @@ NoteIndex::search(const SearchQuery &query, const QString &folder,
   QVariantList values;
   QString snippet = u"''"_s;
   if (!match.isEmpty()) {
-    snippet = u"(SELECT snippet(notes_fts, -1, char(2), char(3), "
-              "'\u2026', 12) FROM notes_fts WHERE notes_fts MATCH ? AND rowid "
-              "= notes.id)"_s;
+    snippet = u"(SELECT snippet(notes_fts, -1, ?, ?, '\u2026', ?) FROM "
+              "notes_fts WHERE notes_fts MATCH ? AND rowid = notes.id)"_s;
+    values.append(QString(snippetMatchStart));
+    values.append(QString(snippetMatchEnd));
+    values.append(maximumSnippetTokens);
     values.append(match);
   }
   QStringList conditions;
