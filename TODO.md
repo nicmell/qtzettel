@@ -24,7 +24,7 @@ starts.
   - [x] Notes in UTF-16 and UTF-32
 - [ ] Phase 2: Markdown and index (`plans/phase-2-markdown-and-index.md`)
   - [x] Step 7: `MarkdownParser` and `Frontmatter`
-  - [ ] Step 8: `NoteMetadata`
+  - [x] Step 8: `NoteMetadata`
   - [ ] Step 9: `NoteIndex` and `LocalState`
   - [ ] Step 10: `LinkResolver` and backlinks
   - [ ] Step 11: `SearchQuery`

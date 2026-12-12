@@ -21,7 +21,7 @@ constexpr std::array namedEntities{
     std::pair{QStringView(u"gt"), QStringView(u">")},
     std::pair{QStringView(u"quot"), QStringView(u"\"")},
     std::pair{QStringView(u"apos"), QStringView(u"'")},
-    std::pair{QStringView(u"nbsp"), QStringView(u" ")},
+    std::pair{QStringView(u"nbsp"), QStringView(u"\u00a0")},
 };
 
 // The character of a numeric entity. One that names no character gives U+FFFD,

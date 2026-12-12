@@ -267,7 +267,7 @@ void tst_MarkdownParser::entityInTextIsDecoded() {
   const MarkdownDocument document =
       MarkdownParser::parse(u"A &amp; B &#233;t&#xE9; &copy;\n"_s);
 
-  QCOMPARE(textOf(document), u"A & B été &copy;"_s);
+  QCOMPARE(textOf(document), u"A & B \u00e9t\u00e9 &copy;"_s);
 }
 
 void tst_MarkdownParser::blockLinesMatchTheSource_data() {

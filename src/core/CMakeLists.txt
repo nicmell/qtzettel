@@ -8,6 +8,7 @@ qt_add_library(qtzettel_core STATIC
     htmlentities.cpp htmlentities.h
     markdowndocument.h
     markdownparser.cpp markdownparser.h
+    notemetadata.cpp notemetadata.h
     notestore.cpp notestore.h
     recyclebin.cpp recyclebin.h
     repository.h
