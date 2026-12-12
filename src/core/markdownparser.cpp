@@ -1,6 +1,7 @@
 #include "markdownparser.h"
 
 #include "htmlentities.h"
+#include "textkey.h"
 
 #include <md4c.h>
 
@@ -164,17 +165,6 @@ qsizetype runEnd(QStringView text, qsizetype start, bool (*accepts)(char32_t)) {
     end += next.size;
   }
   return end;
-}
-
-bool hasLetterOrNumber(QStringView text) {
-  for (qsizetype index = 0; index < text.size();) {
-    const CodePoint next = codePointAt(text, index);
-    if (QChar::isLetterOrNumber(next.value)) {
-      return true;
-    }
-    index += next.size;
-  }
-  return false;
 }
 
 bool isColor(QStringView name) {

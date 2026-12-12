@@ -153,12 +153,6 @@ QString bodyTextOf(const QList<const MarkdownBlock *> &blocks) {
   return lines.join(u'\n');
 }
 
-bool hasLetterOrNumber(QStringView text) {
-  return std::ranges::any_of(text.toUcs4(), [](char32_t character) {
-    return QChar::isLetterOrNumber(character);
-  });
-}
-
 // The end of each word of `text`: a segment of QTextBoundaryFinder::Word with a
 // letter or a digit.
 QList<qsizetype> wordEndsOf(const QString &text) {

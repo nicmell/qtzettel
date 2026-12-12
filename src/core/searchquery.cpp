@@ -2,7 +2,6 @@
 
 #include "textkey.h"
 
-#include <QChar>
 #include <QRegularExpression>
 #include <QStringList>
 
@@ -13,47 +12,6 @@
 using namespace Qt::StringLiterals;
 
 namespace {
-
-// A word of the query, and whether an OR joins it to the word before it.
-struct QueryWord {
-  QString text;
-  bool joined = false;
-};
-
-bool isOperator(const QStringList &words, qsizetype index) {
-  const auto isTerm = [&words](qsizetype other) {
-    return other >= 0 && other < words.size() && words.at(other) != u"OR" &&
-           !words.at(other).startsWith(u'-');
-  };
-  return words.at(index) == u"OR" && isTerm(index - 1) && isTerm(index + 1);
-}
-
-// The words of `text`. An OR between two terms joins them, and each other OR
-// is a word.
-QList<QueryWord> wordsOf(QStringView text) {
-  static const QRegularExpression spaces(uR"(\s+)"_s);
-  const QStringList words = text.toString()
-                                .normalized(QString::NormalizationForm_C)
-                                .split(spaces, Qt::SkipEmptyParts);
-  QList<QueryWord> queryWords;
-  queryWords.reserve(words.size());
-  bool joined = false;
-  for (qsizetype index = 0; index < words.size(); ++index) {
-    if (isOperator(words, index)) {
-      joined = true;
-      continue;
-    }
-    queryWords.append({.text = words.at(index), .joined = joined});
-    joined = false;
-  }
-  return queryWords;
-}
-
-bool hasLetterOrNumber(QStringView text) {
-  return std::ranges::any_of(text.toUcs4(), [](char32_t character) {
-    return QChar::isLetterOrNumber(character);
-  });
-}
 
 // The term of a word, or none for a word with nothing to search for.
 std::optional<SearchTerm> termOf(QStringView word) {
@@ -75,6 +33,44 @@ std::optional<SearchTerm> termOf(QStringView word) {
                     .text = text.toString()};
 }
 
+bool isExcluded(QStringView word) {
+  return word.size() > 1 && word.startsWith(u'-');
+}
+
+// A word with a term to search for, which is not excluded.
+bool isSearched(QStringView word) {
+  return word != u"OR" && !isExcluded(word) && termOf(word).has_value();
+}
+
+// A word of the query, and whether an OR joins it to the word before it.
+struct QueryWord {
+  QString text;
+  bool joined = false;
+};
+
+// The words of `text`. An OR joins two words that are searched for, and each
+// other OR goes.
+QList<QueryWord> wordsOf(QStringView text) {
+  static const QRegularExpression spaces(uR"(\s+)"_s);
+  const QStringList words = text.toString()
+                                .normalized(QString::NormalizationForm_C)
+                                .split(spaces, Qt::SkipEmptyParts);
+  QList<QueryWord> queryWords;
+  queryWords.reserve(words.size());
+  bool joined = false;
+  for (qsizetype index = 0; index < words.size(); ++index) {
+    if (words.at(index) == u"OR") {
+      joined = index > 0 && index + 1 < words.size() &&
+               isSearched(words.at(index - 1)) &&
+               isSearched(words.at(index + 1));
+      continue;
+    }
+    queryWords.append({.text = words.at(index), .joined = joined});
+    joined = false;
+  }
+  return queryWords;
+}
+
 bool hasIncludedClause(const QList<SearchClause> &clauses) {
   return std::ranges::any_of(
       clauses, [](const SearchClause &clause) { return !clause.excluded; });
@@ -86,7 +82,7 @@ std::expected<SearchQuery, QString> SearchQuery::parse(QStringView text) {
   QList<SearchClause> clauses;
   const QList<QueryWord> words = wordsOf(text);
   for (const QueryWord &word : words) {
-    const bool excluded = word.text.size() > 1 && word.text.startsWith(u'-');
+    const bool excluded = isExcluded(word.text);
     const std::optional<SearchTerm> term =
         termOf(excluded ? QStringView(word.text).sliced(1) : word.text);
     if (!term) {

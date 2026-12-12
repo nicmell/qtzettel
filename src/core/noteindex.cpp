@@ -65,6 +65,9 @@ constexpr auto schema = std::to_array<QStringView>({
     u"NOT NULL)",
     u"CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5 (title, body, "
     u"tokenize = 'porter unicode61 remove_diacritics 2')",
+    u"CREATE VIRTUAL TABLE IF NOT EXISTS words_fts USING fts5 (title, body, "
+    u"content = '', contentless_delete = 1, tokenize = 'unicode61 "
+    u"remove_diacritics 2')",
 });
 
 // The rows of one note in the tables other than notes.
@@ -75,6 +78,7 @@ constexpr auto detailDeletions = std::to_array<QStringView>({
     u"DELETE FROM links WHERE source = ?",
     u"DELETE FROM headings WHERE note = ?",
     u"DELETE FROM notes_fts WHERE rowid = ?",
+    u"DELETE FROM words_fts WHERE rowid = ?",
 });
 
 constexpr int maximumSnippetTokens = 12;
@@ -88,7 +92,7 @@ QString failure(const QString &error) {
 }
 
 // A change of the schema makes each scan read every note again.
-constexpr int schemaVersion = 1;
+constexpr int schemaVersion = 2;
 constexpr QByteArrayView sqliteHeaderStart = "SQLite format 3";
 constexpr qsizetype sqliteHeaderSize = 16;
 
@@ -313,10 +317,13 @@ std::expected<void, QString> writeDetails(const SqlConnection &connection,
                     heading.line});
   }
   // The search reads text in Unicode form C.
+  const QVariantList text{
+      id, metadata.title.normalized(QString::NormalizationForm_C),
+      metadata.plainText.normalized(QString::NormalizationForm_C)};
   statements.run(
-      u"INSERT INTO notes_fts (rowid, title, body) VALUES (?, ?, ?)"_s,
-      {id, metadata.title.normalized(QString::NormalizationForm_C),
-       metadata.plainText.normalized(QString::NormalizationForm_C)});
+      u"INSERT INTO notes_fts (rowid, title, body) VALUES (?, ?, ?)"_s, text);
+  statements.run(
+      u"INSERT INTO words_fts (rowid, title, body) VALUES (?, ?, ?)"_s, text);
   return statements.result();
 }
 
@@ -543,9 +550,14 @@ struct SqlCondition {
 SqlCondition conditionOf(const SearchTerm &term) {
   switch (term.kind) {
   case SearchTerm::Kind::Word:
-  case SearchTerm::Kind::Prefix:
     return {
         .sql = u"id IN (SELECT rowid FROM notes_fts WHERE notes_fts MATCH ?)"_s,
+        .values = {ftsPhraseOf(term)}};
+  case SearchTerm::Kind::Prefix:
+    // The porter table holds stems, and `organiz*` finds no stem of
+    // "organization". The words table holds each word as written.
+    return {
+        .sql = u"id IN (SELECT rowid FROM words_fts WHERE words_fts MATCH ?)"_s,
         .values = {ftsPhraseOf(term)}};
   case SearchTerm::Kind::Tag: {
     const QString below = term.text + u'/';

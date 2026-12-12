@@ -63,6 +63,10 @@ private Q_SLOTS:
   void quoteInATermDoesNotBreakTheQuery();
   void indexFindsTheTextRightAfterASave();
   void snippetMarksTheMatchedWord();
+  void prefixFindsAWordLongerThanItsStem_data();
+  void prefixFindsAWordLongerThanItsStem();
+  void orJoinsOnlyTwoSearchedTerms_data();
+  void orJoinsOnlyTwoSearchedTerms();
 };
 
 void tst_SearchQuery::init() { QTest::failOnWarning(); }
@@ -237,6 +241,53 @@ void tst_SearchQuery::snippetMarksTheMatchedWord() {
   QCOMPARE(results->value(0).snippet, u"The "_s + snippetMatchStart +
                                           u"alpha"_s + snippetMatchEnd +
                                           u" test"_s);
+}
+
+void tst_SearchQuery::prefixFindsAWordLongerThanItsStem_data() {
+  QTest::addColumn<QString>("query");
+  QTest::newRow("organization") << u"organiz*"_s;
+  QTest::newRow("meeting") << u"meeti*"_s;
+  QTest::newRow("running") << u"runn*"_s;
+}
+
+void tst_SearchQuery::prefixFindsAWordLongerThanItsStem() {
+  QFETCH(QString, query);
+  const IndexFixture fixture;
+  QVERIFY(fixture.isValid());
+  QVERIFY(fixture.put(u"a.md"_s, "An organization meeting about running\n"));
+  const auto index = fixture.scannedIndex();
+  QVERIFY2(index, errorOf(index).constData());
+
+  const auto paths = found(*index, query);
+
+  QVERIFY2(paths, errorOf(paths).constData());
+  QCOMPARE(*paths, QStringList{u"a.md"_s});
+}
+
+void tst_SearchQuery::orJoinsOnlyTwoSearchedTerms_data() {
+  QTest::addColumn<QString>("query");
+  QTest::addColumn<QStringList>("paths");
+  QTest::newRow("after an excluded term")
+      << u"x -draft & OR idea"_s << QStringList{u"x-idea.md"_s};
+  QTest::newRow("after a word with nothing to search")
+      << u"alpha & OR beta"_s << QStringList{u"ab.md"_s};
+  QTest::newRow("before an excluded term")
+      << u"alpha OR -beta"_s << QStringList{u"a.md"_s};
+}
+
+void tst_SearchQuery::orJoinsOnlyTwoSearchedTerms() {
+  QFETCH(QString, query);
+  QFETCH(QStringList, paths);
+  const IndexFixture fixture;
+  QVERIFY(fixture.put(u"x-idea.md"_s, "x and an idea\n"));
+  QVERIFY(fixture.put(u"x-draft.md"_s, "x and a draft\n"));
+  const auto index = alphaAndBeta(fixture);
+  QVERIFY2(index, errorOf(index).constData());
+
+  const auto result = found(*index, query);
+
+  QVERIFY2(result, errorOf(result).constData());
+  QCOMPARE(*result, paths);
 }
 
 QTEST_GUILESS_MAIN(tst_SearchQuery)
