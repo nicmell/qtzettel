@@ -20,7 +20,8 @@ qtzettel_checks(tst_gitrepository)
 qtzettel_add_test(tst_gitrepository)
 
 qt_add_executable(tst_gitcredentials tst_gitcredentials.cpp)
-target_link_libraries(tst_gitcredentials PRIVATE qtzettel_core git2 Qt6::Network Qt6::Test)
+# On Android, a program that links Qt Network and no Qt Gui gets no platform plugin in its APK.
+target_link_libraries(tst_gitcredentials PRIVATE qtzettel_core git2 Qt6::Gui Qt6::Network Qt6::Test)
 qtzettel_checks(tst_gitcredentials)
 qtzettel_add_test(tst_gitcredentials)
 

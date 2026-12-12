@@ -10,9 +10,13 @@ AdaptiveDialog {
     id: dialog
 
     required property SyncController sync
+    // True from ask() until the plan or its failure arrives. The plan of
+    // another dialog does not open this one.
+    property bool asking
 
     // Lists the files first, and opens when the list is there.
     function ask() {
+        dialog.asking = true;
         actions.planReset();
     }
 
@@ -32,7 +36,14 @@ AdaptiveDialog {
         target: dialog.sync
 
         function onResetPlanned() {
+            if (!dialog.asking)
+                return;
+            dialog.asking = false;
             dialog.open();
+        }
+
+        function onFailed() {
+            dialog.asking = false;
         }
     }
 

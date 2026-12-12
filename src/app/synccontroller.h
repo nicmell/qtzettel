@@ -108,7 +108,8 @@ public:
   // Sets the remote of the open repository, and starts its first sync.
   void connectRemote(const QVariantMap &setup);
   // REPO-01: makes the repository `title`, a clone of the remote of `setup`.
-  // A failure leaves no repository.
+  // The repository and its secret appear after the clone, so a failure, a
+  // cancel or a quit leaves neither.
   void clone(const QString &title, const QVariantMap &setup);
   // A clone whose title and setup arrive with `prepared`, such as a
   // repository that GitHub makes first. A cancel before they arrive stops it.
@@ -135,24 +136,28 @@ private:
   [[nodiscard]] QUuid current() const;
   [[nodiscard]] SyncSettings settings() const;
   void saveSettings(const SyncSettings &sync);
-  // Adds the repository `title`, and clones the remote of `setup` into it.
-  void addClone(const QString &title, const QVariantMap &setup);
-  // Ends a clone that made no repository.
-  void endClone(const QString &message);
-  // The login of the clone of `repository` with `sync`. Keeps `password`
-  // in the SecretStore.
-  QFuture<std::expected<GitLogin, QString>>
-  loginFor(QUuid repository, const SyncSettings &sync, const QString &password);
-  void startClone(QUuid repository, const SyncSettings &sync,
+  // Marks a clone as running, and gives its repository.
+  QUuid beginClone();
+  // Clones the remote of `setup` as the repository `title` of the clone that
+  // runs.
+  void runClone(const QString &title, const QVariantMap &setup);
+  // Clones with `login`, then adds the repository and its secret.
+  void startClone(const QString &title, const SyncSettings &sync,
                   const GitLogin &login);
-  // Removes the repository of a failed clone, and its secret.
-  void dropClone(QUuid repository, const QString &message);
+  // The login of a clone with `sync`.
+  QFuture<std::expected<GitLogin, QString>> loginFor(const SyncSettings &sync,
+                                                     const QString &password);
+  // Ends the clone that runs, with `message` as its failure if it has one.
+  void endClone(const QString &message);
 
   QPointer<Workspace> m_workspace;
   QPointer<SyncService> m_service;
   SecretStore *m_secrets;
   std::optional<GitResetPlan> m_resetPlan;
-  std::shared_ptr<std::atomic_bool> m_cloneCancel;
+  // The repository of the clone that runs, or null.
+  QUuid m_clone;
+  // The user cancelled the clone that runs.
+  bool m_cloneCancelled = false;
 };
 
 // The actions of a SyncController, for a QML file that declares it.

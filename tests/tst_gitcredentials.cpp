@@ -5,7 +5,9 @@
 #include "repository.h"
 #include "repositoryregistry.h"
 #include "secretstore.h"
+#include "syncservice.h"
 #include "testhelpers.h"
+#include "timer.h"
 
 #include <QByteArray>
 #include <QDir>
@@ -36,6 +38,19 @@ GitSyncOptions syncOptions() {
           .committer = {.name = u"Tester"_s, .email = u"tester@example.com"_s},
           .now = thursdayMorning()};
 }
+
+// A host with no editor to save.
+class ReadyHost final : public SyncHost {
+public:
+  ReadyHost() = default;
+  ~ReadyHost() override = default;
+  Q_DISABLE_COPY_MOVE(ReadyHost)
+
+  QFuture<void> beforeSync(QUuid) override {
+    return QtFuture::makeReadyVoidFuture();
+  }
+  void afterSync(QUuid, const QStringList &) override {}
+};
 
 // The files under `folder` whose bytes hold `secret`.
 QStringList filesWith(const QString &folder, QByteArrayView secret) {
@@ -133,7 +148,7 @@ private Q_SLOTS:
   void init();
   void tokenIsInNoFileOfTheApp();
   void secondRequestOfOneKindFails();
-  void removeOfARepositoryRemovesItsSecrets();
+  void urlWithAPasswordIsRefused_data();
   void urlWithAPasswordIsRefused();
 
 private:
@@ -173,16 +188,21 @@ void tst_GitCredentials::tokenIsInNoFileOfTheApp() {
   auto git = GitRepository::init(
       folder, {.url = settings.remoteUrl, .branch = settings.branch});
   QVERIFY2(git, errorOf(git).constData());
-  const auto password = secrets.read(key).result();
-  QVERIFY(password);
-  const auto synced = git->sync(
-      syncOptions(),
-      {.progress = {},
-       .cancel = nullptr,
-       .login = {.userName = settings.userName, .password = *password}});
+  ReadyHost host;
+  SyncService service({.dataFolder = data.path(),
+                       .host = &host,
+                       .secrets = &secrets,
+                       .clock = thursdayMorning,
+                       .timers = makeQtTimer,
+                       .progress = {}});
+  service.setRepositories(registry->repositories());
 
-  QVERIFY(!synced);
+  service.request(repository->id, SyncTrigger::Button);
+
+  QTRY_COMPARE(service.state(repository->id), SyncState::Failed);
   QCOMPARE(remote.authorizedRequests(), 1);
+  QVERIFY(
+      QFile::exists(QDir(data.path()).filePath(AppPaths::log(repository->id))));
   QCOMPARE(filesWith(data.path(), token), QStringList());
 }
 
@@ -206,17 +226,15 @@ void tst_GitCredentials::secondRequestOfOneKindFails() {
   QCOMPARE(remote.authorizedRequests(), 1);
 }
 
-void tst_GitCredentials::removeOfARepositoryRemovesItsSecrets() {
-  MemoryStore secrets;
-  const QUuid removed = QUuid::createUuid();
-  const QUuid kept = QUuid::createUuid();
-  QVERIFY(secrets.write(passwordKey(removed), u"one"_s).result());
-  QVERIFY(secrets.write(passwordKey(kept), u"two"_s).result());
-
-  QVERIFY(removeSecretsOf(secrets, removed).result());
-
-  QCOMPARE(secrets.read(passwordKey(removed)).result(), QString());
-  QCOMPARE(secrets.read(passwordKey(kept)).result(), u"two"_s);
+void tst_GitCredentials::urlWithAPasswordIsRefused_data() {
+  QTest::addColumn<QString>("url");
+  const QString secret = QString::fromUtf8(token);
+  QTest::newRow("password")
+      << u"https://me:"_s + secret + u"@example.com/notes.git"_s;
+  QTest::newRow("token as the user")
+      << u"https://"_s + secret + u"@github.com/me/notes.git"_s;
+  QTest::newRow("plain HTTP to another host")
+      << u"http://example.com/"_s + secret + u".git"_s;
 }
 
 void tst_GitCredentials::urlWithAPasswordIsRefused() {
@@ -226,8 +244,7 @@ void tst_GitCredentials::urlWithAPasswordIsRefused() {
   QVERIFY2(registry, errorOf(registry).constData());
   const auto repository = registry->create(u"Notes"_s);
   QVERIFY2(repository, errorOf(repository).constData());
-  const QString url =
-      u"https://me:"_s + QString::fromUtf8(token) + u"@example.com/notes.git"_s;
+  QFETCH(const QString, url);
   SyncSettings settings;
   settings.remoteUrl = url;
 

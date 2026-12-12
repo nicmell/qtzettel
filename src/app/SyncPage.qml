@@ -51,6 +51,7 @@ Page {
     }
 
     Flickable {
+        objectName: "syncFields"
         anchors.fill: parent
         clip: true
         contentHeight: fields.implicitHeight + 2 * page.maps.spacing.padding.paddingLG
@@ -190,6 +191,14 @@ Page {
         }
 
         ScrollBar.vertical: ScrollBar {}
+    }
+
+    Connections {
+        target: page.sync
+
+        function onConnected() {
+            setupForm.clearSecret();
+        }
     }
 
     ResetDialog {

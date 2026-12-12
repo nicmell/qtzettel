@@ -26,6 +26,7 @@
 #include <expected>
 #include <memory>
 #include <optional>
+#include <tuple>
 #include <utility>
 
 using namespace Qt::StringLiterals;
@@ -107,7 +108,7 @@ public:
     }
     const auto synced = repository->sync(syncOptions(), {});
     if (!synced) {
-      return std::unexpected(synced.error());
+      return std::unexpected(synced.error().message);
     }
     return *std::move(repository);
   }
@@ -229,6 +230,8 @@ private Q_SLOTS:
   void syncWithNoCommitterCommits();
   void noChangeMakesNoCommit();
   void ignoredFilesStayLocal();
+  void mergeKeepsAnIgnoredLocalFile();
+  void urlWithSpacesReachesTheRemote();
   void temporaryFileOfASaveStaysLocal();
   void cloneCreatesNoSymbolicLink();
   void resetGoesBackToTheRemoteState();
@@ -386,7 +389,7 @@ void tst_GitRepository::refusedPushKeepsTheLocalCommit() {
   QVERIFY(writeFile(remote.device(u"b/y.md"_s), "y"));
 
   // The second device pushes after the fetch of the first one.
-  std::optional<std::expected<GitSyncResult, QString>> moved;
+  std::optional<std::expected<GitSyncResult, GitSyncError>> moved;
   const GitTransfer transfer{
       .progress =
           [&moved, &second](const GitProgress &progress) {
@@ -485,6 +488,42 @@ void tst_GitRepository::ignoredFilesStayLocal() {
   QCOMPARE(remote.remoteFiles(), (QStringList{u".gitignore"_s, u"a.md"_s}));
 }
 
+void tst_GitRepository::mergeKeepsAnIgnoredLocalFile() {
+  const Remote remote;
+  QVERIFY(remote.isValid() && remote.make());
+  QVERIFY(QDir().mkpath(remote.device(u"a"_s)));
+  QVERIFY(writeFile(remote.device(u"a/.gitignore"_s), "x.md\n"));
+  auto first = remote.firstDevice();
+  QVERIFY2(first, errorOf(first).constData());
+  auto second = remote.cloneInto(u"b"_s);
+  QVERIFY2(second, errorOf(second).constData());
+  QVERIFY(writeFile(remote.device(u"b/x.md"_s), "mine"));
+  QVERIFY(writeFile(remote.device(u"a/.gitignore"_s), ""));
+  QVERIFY(writeFile(remote.device(u"a/x.md"_s), "theirs"));
+  const auto pushed = first->sync(syncOptions(), {});
+  QVERIFY2(pushed, errorOf(pushed).constData());
+
+  std::ignore = second->sync(syncOptions(), {});
+
+  QCOMPARE(contentOf(remote.device(u"b/x.md"_s)), "mine");
+}
+
+void tst_GitRepository::urlWithSpacesReachesTheRemote() {
+  const Remote remote;
+  QVERIFY(remote.isValid() && remote.make());
+  QVERIFY(QDir().mkpath(remote.device(u"a"_s)));
+  QVERIFY(writeFile(remote.device(u"a/a.md"_s), "a"));
+  auto first = GitRepository::init(
+      remote.device(u"a"_s),
+      {.url = u"  "_s + remote.url() + u" \n"_s, .branch = u"main"_s});
+  QVERIFY2(first, errorOf(first).constData());
+
+  const auto synced = first->sync(syncOptions(), {});
+
+  QVERIFY2(synced, errorOf(synced).constData());
+  QCOMPARE(remote.remoteFiles(), QStringList{u"a.md"_s});
+}
+
 void tst_GitRepository::temporaryFileOfASaveStaysLocal() {
   const Remote remote;
   QVERIFY(remote.isValid() && remote.make());
@@ -580,6 +619,8 @@ void tst_GitRepository::cancelOfACloneLeavesNoFolder() {
                                  },
                              .cancel = &cancel,
                              .login = {}};
+  // The app clones into a folder that it made, which libgit2 leaves.
+  QVERIFY(QDir().mkpath(remote.device(u"b"_s)));
 
   const auto cloned = GitRepository::clone({.url = remote.url(), .branch = {}},
                                            remote.device(u"b"_s), transfer);

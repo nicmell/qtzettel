@@ -257,12 +257,12 @@ std::optional<QUuid> RepositoryRegistry::startRepository() const {
 }
 
 std::expected<Repository, QString>
-RepositoryRegistry::create(const QString &title) {
+RepositoryRegistry::create(const QString &title, QUuid id) {
   const auto checked = checkedTitle(title, QUuid());
   if (!checked) {
     return std::unexpected(checked.error());
   }
-  Repository repository{.id = QUuid::createUuid(),
+  Repository repository{.id = id.isNull() ? QUuid::createUuid() : id,
                         .title = *checked,
                         .hidden = false,
                         .properties = {},

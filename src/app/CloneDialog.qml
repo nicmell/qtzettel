@@ -12,27 +12,21 @@ AdaptiveDialog {
     required property SyncController sync
     required property GitHubController github
     property string repositoryTitle
-    // The clone came from the picker of GitHub, and has no setup here.
-    property bool fromGitHub
+    // The clone that runs came from the setup of this dialog, and not from
+    // the picker of GitHub.
+    property bool startedHere
 
     // A clone from the picker of GitHub failed.
     signal gitHubCloneFailed(message: string)
-
-    // Shows the progress of a clone that another dialog started.
-    function showProgress() {
-        dialog.fromGitHub = true;
-        progressDialog.open();
-    }
 
     objectName: "cloneDialog"
     title: qsTr("Clone a Git repository")
     acceptText: qsTr("Clone")
     acceptEnabled: setupForm.complete && dialog.repositoryTitle.trim() !== "" && !dialog.sync.cloning
     onAccepted: {
-        dialog.fromGitHub = false;
+        dialog.startedHere = true;
         errorLabel.text = "";
         actions.clone(dialog.repositoryTitle, setupForm.setup());
-        progressDialog.open();
     }
 
     SyncActions {
@@ -60,13 +54,23 @@ AdaptiveDialog {
     Connections {
         target: dialog.sync
 
+        // A URL that the controller refuses fails before the clone starts.
+        function onCloningChanged() {
+            if (dialog.sync.cloning)
+                progressDialog.open();
+            else
+                progressDialog.close();
+        }
+
         function onCloned() {
-            progressDialog.close();
+            dialog.startedHere = false;
+            setupForm.clearSecret();
         }
 
         function onCloneFailed(message: string) {
-            progressDialog.close();
-            if (dialog.fromGitHub) {
+            const startedHere = dialog.startedHere;
+            dialog.startedHere = false;
+            if (!startedHere) {
                 dialog.gitHubCloneFailed(message);
                 return;
             }

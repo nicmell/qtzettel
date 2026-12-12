@@ -36,11 +36,30 @@ QString logLine(const QDateTime &time, const QString &action,
   return time.toString(Qt::ISODate) + u'\t' + action + u'\t' + detail;
 }
 
+QStringList changeLines(const QDateTime &time,
+                        const QList<GitFileChange> &committed,
+                        const QList<GitFileChange> &received) {
+  QStringList lines;
+  lines.reserve(committed.size() + received.size());
+  for (const GitFileChange &change : committed) {
+    lines.append(
+        logLine(time, u"commit "_s + kindText(change.kind), change.path));
+  }
+  for (const GitFileChange &change : received) {
+    lines.append(
+        logLine(time, u"receive "_s + kindText(change.kind), change.path));
+  }
+  return lines;
+}
+
 // SYNC-10: one line for each action of the sync, with its path.
-QStringList logLinesOf(const QDateTime &time,
-                       const std::expected<GitSyncResult, QString> &result) {
+QStringList
+logLinesOf(const QDateTime &time,
+           const std::expected<GitSyncResult, GitSyncError> &result) {
   if (!result) {
-    return {logLine(time, u"failed"_s, result.error())};
+    return changeLines(time, result.error().committed,
+                       result.error().received) +
+           QStringList{logLine(time, u"failed"_s, result.error().message)};
   }
   if (result->blocked) {
     return {logLine(time, u"blocked"_s,
@@ -48,18 +67,8 @@ QStringList logLinesOf(const QDateTime &time,
                         QString::number(result->guard.missing),
                         QString::number(result->guard.tracked)))};
   }
-  QStringList lines;
-  lines.reserve(result->committed.size() + result->received.size() + 1);
-  for (const GitFileChange &change : result->committed) {
-    lines.append(
-        logLine(time, u"commit "_s + kindText(change.kind), change.path));
-  }
-  for (const GitFileChange &change : result->received) {
-    lines.append(
-        logLine(time, u"receive "_s + kindText(change.kind), change.path));
-  }
-  lines.append(logLine(time, u"synced"_s, {}));
-  return lines;
+  return changeLines(time, result->committed, result->received) +
+         QStringList{logLine(time, u"synced"_s, {})};
 }
 
 // Appends `lines` to the log at `current`. A log of maxLogSize or more
@@ -98,12 +107,15 @@ struct SyncJob {
   std::function<void(const GitProgress &)> progress;
 };
 
-std::expected<GitSyncResult, QString> run(const SyncJob &job) {
+std::expected<GitSyncResult, GitSyncError> run(const SyncJob &job) {
   const GitTransfer transfer{
       .progress = job.progress, .cancel = job.cancel.get(), .login = job.login};
   auto repository = GitRepository::open(job.folder);
-  auto result = repository ? repository->sync(job.options, transfer)
-                           : std::unexpected(repository.error());
+  auto result =
+      repository ? repository->sync(job.options, transfer)
+                 : std::unexpected(GitSyncError{.message = repository.error(),
+                                                .committed = {},
+                                                .received = {}});
   if (!job.cancel->load()) {
     appendLog(job.log, job.oldLog, logLinesOf(job.options.now, result));
   }
@@ -133,6 +145,10 @@ SyncService::SyncService(SyncContext context, QObject *parent)
     : QObject(parent), m_context(std::move(context)) {}
 
 SyncService::~SyncService() {
+  for (const std::shared_ptr<std::atomic_bool> &stop :
+       std::as_const(m_clones)) {
+    stop->store(true);
+  }
   for (const std::shared_ptr<Slot> &slot : std::as_const(m_slots)) {
     slot->cancel->store(true);
     slot->saveTimer->stop();
@@ -283,14 +299,20 @@ void SyncService::start(QUuid repository) {
   m_context.host->beforeSync(repository).then(this, [this, repository] {
     const std::shared_ptr<Slot> current = m_slots.value(repository);
     if (!current || current->removed) {
-      finish(repository, std::unexpected(tr("The repository is gone")));
+      finish(repository, std::unexpected(GitSyncError{
+                             .message = tr("The repository is gone"),
+                             .committed = {},
+                             .received = {}}));
       return;
     }
     loginOf(*current).then(
         this,
         [this, repository](const std::expected<GitLogin, QString> &login) {
           if (!login) {
-            finish(repository, std::unexpected(login.error()));
+            finish(repository,
+                   std::unexpected(GitSyncError{.message = login.error(),
+                                                .committed = {},
+                                                .received = {}}));
             return;
           }
           run(repository, *login);
@@ -322,14 +344,16 @@ void SyncService::run(QUuid repository, const GitLogin &login) {
           },
   };
   QtConcurrent::run(&m_pool, [job] { return ::run(job); })
-      .then(this, [this, repository](
-                      const std::expected<GitSyncResult, QString> &result) {
-        finish(repository, result);
-      });
+      .then(this,
+            [this, repository](
+                const std::expected<GitSyncResult, GitSyncError> &result) {
+              finish(repository, result);
+            });
 }
 
-void SyncService::finish(QUuid repository,
-                         const std::expected<GitSyncResult, QString> &result) {
+void SyncService::finish(
+    QUuid repository,
+    const std::expected<GitSyncResult, GitSyncError> &result) {
   const std::shared_ptr<Slot> slot = m_slots.value(repository);
   if (!slot) {
     return;
@@ -339,21 +363,24 @@ void SyncService::finish(QUuid repository,
     m_slots.remove(repository);
     return;
   }
+  // A failed sync can have changed the folder before its failure.
+  const QList<GitFileChange> &received =
+      result ? result->received : result.error().received;
+  QStringList changed;
+  changed.reserve(received.size());
+  for (const GitFileChange &change : received) {
+    changed.append(change.path);
+  }
+  if (!changed.isEmpty()) {
+    m_context.host->afterSync(repository, changed);
+  }
   if (!result) {
-    slot->error = result.error();
+    slot->error = result.error().message;
     setState(*slot, SyncState::Failed);
   } else if (result->blocked) {
     slot->guard = result->guard;
     setState(*slot, SyncState::Blocked);
   } else {
-    QStringList changed;
-    changed.reserve(result->received.size());
-    for (const GitFileChange &change : result->received) {
-      changed.append(change.path);
-    }
-    if (!changed.isEmpty()) {
-      m_context.host->afterSync(repository, changed);
-    }
     setState(*slot, SyncState::Idle);
   }
   if (const std::optional<SyncTrigger> again = std::exchange(slot->again, {})) {
@@ -371,24 +398,35 @@ SyncService::connectRemote(QUuid repository, const GitRemote &remote) {
 
 QFuture<std::expected<void, QString>>
 SyncService::clone(QUuid repository, const GitRemote &remote,
-                   const GitLogin &login,
-                   std::shared_ptr<std::atomic_bool> cancel) {
-  return QtConcurrent::run(&m_pool, [folder = folderOf(repository), remote,
-                                     login, stop = std::move(cancel),
-                                     progress = m_context.progress,
-                                     repository] {
-    const GitTransfer transfer{
-        .progress =
-            [&progress, repository](const GitProgress &step) {
-              if (progress) {
-                progress(repository, step);
-              }
-            },
-        .cancel = stop.get(),
-        .login = login};
-    return GitRepository::clone(remote, folder, transfer)
-        .transform([](const GitRepository &) {});
-  });
+                   const GitLogin &login) {
+  auto stop = std::make_shared<std::atomic_bool>(false);
+  m_clones.insert(repository, stop);
+  return QtConcurrent::run(
+             &m_pool,
+             [folder = folderOf(repository), remote, login, stop,
+              progress = m_context.progress, repository] {
+               const GitTransfer transfer{
+                   .progress =
+                       [&progress, repository](const GitProgress &step) {
+                         if (progress) {
+                           progress(repository, step);
+                         }
+                       },
+                   .cancel = stop.get(),
+                   .login = login};
+               return GitRepository::clone(remote, folder, transfer)
+                   .transform([](const GitRepository &) {});
+             })
+      .then(this, [this, repository](std::expected<void, QString> done) {
+        m_clones.remove(repository);
+        return done;
+      });
+}
+
+void SyncService::cancelClone(QUuid repository) {
+  if (const auto stop = m_clones.value(repository)) {
+    stop->store(true);
+  }
 }
 
 QFuture<std::expected<GitResetPlan, QString>>

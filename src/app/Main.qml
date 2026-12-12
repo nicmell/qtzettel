@@ -246,7 +246,6 @@ ApplicationWindow {
 
         github: window.github
         onSignInRequested: window.showPage(gitHubAccountPage)
-        onAccepted: cloneDialog.showProgress()
     }
 
     Component {

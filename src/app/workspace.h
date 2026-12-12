@@ -277,11 +277,10 @@ public:
   saveRepository(const RepositorySettings &settings);
   // NAV-24: SearchController answers it.
   void requestSearch(const AttributeValue &value);
-  // Makes a repository with `title` and no other change. Gives its ID.
-  [[nodiscard]] QFuture<std::expected<QUuid, QString>>
-  addRepository(const QString &title);
-  // Removes the repository with its folder and its other data.
-  QFuture<std::expected<void, QString>> removeRepository(QUuid id);
+  // Adds the repository `title` with the folder of `id`, which a clone made.
+  // A failure removes the folder.
+  QFuture<std::expected<void, QString>> addRepository(const QString &title,
+                                                      QUuid id);
   QFuture<std::expected<void, QString>> saveSync(QUuid id,
                                                  const SyncSettings &sync);
   // For tests: runs `task` on the worker thread, after the work before it.

@@ -3,6 +3,7 @@
 #include <QFuture>
 #include <QHash>
 #include <QString>
+#include <QStringList>
 #include <QUuid>
 #include <QtClassHelperMacros>
 
@@ -27,10 +28,6 @@ public:
   // A key with no secret is no error.
   virtual QFuture<std::expected<void, QString>> remove(const QString &key) = 0;
 };
-
-// Removes each secret of `repository`.
-QFuture<std::expected<void, QString>> removeSecretsOf(SecretStore &store,
-                                                      QUuid repository);
 
 // The keychain of the system, through QtKeychain.
 class KeychainStore final : public SecretStore {
@@ -62,6 +59,9 @@ public:
   QFuture<std::expected<void, QString>> write(const QString &key,
                                               const QString &secret) override;
   QFuture<std::expected<void, QString>> remove(const QString &key) override;
+
+  // The keys that hold a secret.
+  [[nodiscard]] QStringList keys() const;
 
 private:
   QHash<QString, QString> m_secrets;

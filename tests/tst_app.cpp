@@ -95,6 +95,7 @@ public:
   AppConfiguration &configuration() { return m_configuration; }
   SyncController &sync() { return m_sync; }
   GitHubController &github() { return m_github; }
+  [[nodiscard]] const MemoryStore &secrets() const { return m_secrets; }
 
   QQuickWindow *load(QSize size) {
     m_engine.setInitialProperties(
@@ -191,6 +192,16 @@ QQuickItem *viewOfNote(App &app, const QQuickWindow *window,
     return nullptr;
   }
   return window->findChild<QQuickItem *>(u"markdownView"_s);
+}
+
+// Scrolls the Flickable `view` as far as it goes toward `item`, as a user
+// does.
+void scrollTo(QQuickItem *view, const QQuickItem *item) {
+  auto *content = view->property("contentItem").value<QQuickItem *>();
+  const qreal top = item->mapToItem(content, QPointF()).y();
+  const qreal bottom =
+      view->property("contentHeight").toReal() - view->height();
+  view->setProperty("contentY", std::clamp(top, 0.0, std::max(bottom, 0.0)));
 }
 
 // The row of the viewer `view` at the top of its area.
@@ -519,8 +530,11 @@ private Q_SLOTS:
   void clearIndicatorClearsTheSearchedText();
   void networkErrorEndsTheRunningState();
   void failedCloneLeavesNoRepository();
+  void refusedCloneUrlOpensNoProgress();
   void syncButtonIsDisabledWithNoRemote();
+  void connectClearsTheToken();
   void resetShowsItsFilesFirst();
+  void resetButtonOpensOneDialog();
   void pullOnTheListStartsASyncWithItsTriggerOn();
   void cancelledCloneLeavesNoRepository();
   void pickerAsksForATokenWithNoAccount();
@@ -2463,6 +2477,16 @@ void tst_App::clearIndicatorClearsTheSearchedText() {
 
 namespace {
 
+// The reset dialog of `window` that is open, or null.
+QQuickItem *openResetDialog(const QQuickWindow *window) {
+  const QList<QQuickItem *> dialogs =
+      window->findChildren<QQuickItem *>(u"resetDialog"_s);
+  const auto open = std::ranges::find_if(dialogs, [](const QQuickItem *item) {
+    return item->property("opened").toBool();
+  });
+  return open == dialogs.end() ? nullptr : *open;
+}
+
 // A repository of `data` with the note a.md, synced with a bare remote at
 // `remote` with `sync` as its settings.
 std::expected<Repository, QString> syncedRepository(const AppData &data,
@@ -2495,7 +2519,7 @@ std::expected<Repository, QString> syncedRepository(const AppData &data,
                                  .now = thursdayMorning()},
                                 {});
   if (!synced) {
-    return std::unexpected(synced.error());
+    return std::unexpected(synced.error().message);
   }
   repository->sync = sync;
   return *std::move(repository);
@@ -2595,11 +2619,38 @@ void tst_App::failedCloneLeavesNoRepository() {
                     {u"password"_s, u"token"_s}});
 
   QVERIFY(failed.wait());
+  QCOMPARE(app.secrets().keys(), QStringList());
   QTRY_COMPARE(app.workspace().repositories().size(), 1);
   QCOMPARE(QDir(data.path() + u"/repositories"_s)
                .entryList(QDir::Dirs | QDir::NoDotAndDotDot)
                .size(),
            1);
+}
+
+void tst_App::refusedCloneUrlOpensNoProgress() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto notes = data.addRepository(u"Notes"_s);
+  QVERIFY2(notes, errorOf(notes).constData());
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *dialog = window->findChild<QQuickItem *>(u"cloneDialog"_s);
+  auto *progress = window->findChild<QQuickItem *>(u"cloneProgress"_s);
+  auto *url = window->findChild<QQuickItem *>(u"remoteUrlField"_s);
+  QVERIFY(dialog);
+  QVERIFY(progress);
+  QVERIFY(url);
+  QVERIFY(dialog->setProperty("repositoryTitle", u"Cloned"_s));
+  QVERIFY(url->setProperty("text", u"https://me:tok@host/x.git"_s));
+  QSignalSpy failed(&app.sync(), &SyncController::cloneFailed);
+
+  QVERIFY(QMetaObject::invokeMethod(dialog, "accept"));
+
+  QCOMPARE(failed.size(), 1);
+  QVERIFY(!QTest::qWaitFor(
+      [progress] { return progress->property("opened").toBool(); }, 1000));
 }
 
 void tst_App::syncButtonIsDisabledWithNoRemote() {
@@ -2624,6 +2675,49 @@ void tst_App::syncButtonIsDisabledWithNoRemote() {
 
   QVERIFY(connected.wait());
   QTRY_VERIFY(button->isEnabled());
+}
+
+void tst_App::connectClearsTheToken() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto notes = data.addRepository(u"Notes"_s);
+  QVERIFY2(notes, errorOf(notes).constData());
+  const QString remote = QDir(data.path()).filePath(u"remote"_s);
+  QVERIFY(makeBareRemote(remote));
+  App app(data);
+  // The connect button lies below the bottom of the window, as with the
+  // touch size of Android.
+  QQuickWindow *window = app.load({1280, 480});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+  auto *pages = window->findChild<QQuickItem *>(u"pages"_s);
+  auto *entry = window->findChild<QQuickItem *>(u"syncEntry"_s);
+  QVERIFY(pages);
+  QVERIFY(entry);
+  click(window, entry);
+  QTRY_COMPARE(pages->property("depth").toInt(), 2);
+  QTRY_VERIFY(!pages->property("busy").toBool());
+  auto *page = window->findChild<QQuickItem *>(u"syncPage"_s);
+  QVERIFY(page);
+  const QList<QQuickItem *> urls = itemsNamed(page, u"remoteUrlField"_s);
+  const QList<QQuickItem *> passwords = itemsNamed(page, u"passwordField"_s);
+  auto *connect = window->findChild<QQuickItem *>(u"connectButton"_s);
+  QCOMPARE(urls.size(), 1);
+  QCOMPARE(passwords.size(), 1);
+  QVERIFY(connect);
+  QVERIFY(urls.constFirst()->setProperty("text", remote));
+  QVERIFY(passwords.constFirst()->setProperty("text", u"token"_s));
+  auto *fields = window->findChild<QQuickItem *>(u"syncFields"_s);
+  QVERIFY(fields);
+  scrollTo(fields, connect);
+  QTRY_VERIFY(QRectF(QPointF(), window->size()).contains(sceneRect(connect)));
+  QSignalSpy connected(&app.sync(), &SyncController::connected);
+
+  click(window, connect);
+
+  QVERIFY(connected.wait());
+  QCOMPARE(passwords.constFirst()->property("text").toString(), QString());
 }
 
 void tst_App::resetShowsItsFilesFirst() {
@@ -2651,13 +2745,50 @@ void tst_App::resetShowsItsFilesFirst() {
 
   click(window, resetButton);
 
-  auto *dialog = window->findChild<QQuickItem *>(u"resetDialog"_s);
-  QVERIFY(dialog);
-  QTRY_VERIFY(dialog->property("opened").toBool());
+  QTRY_VERIFY(openResetDialog(window) != nullptr);
+  QQuickItem *dialog = openResetDialog(window);
   QTRY_COMPARE(app.sync().resetFiles(), QStringList{u"a.md"_s});
   QCOMPARE(contentOf(note), "local\n"_ba);
   QVERIFY(QMetaObject::invokeMethod(dialog, "accept"));
   QTRY_COMPARE(contentOf(note), "# A\n"_ba);
+}
+
+void tst_App::resetButtonOpensOneDialog() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository =
+      syncedRepository(data, QDir(data.path()).filePath(u"remote"_s), {});
+  QVERIFY2(repository, errorOf(repository).constData());
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *pages = window->findChild<QQuickItem *>(u"pages"_s);
+  auto *entry = window->findChild<QQuickItem *>(u"syncEntry"_s);
+  QVERIFY(pages);
+  QVERIFY(entry);
+  QTRY_VERIFY(app.sync().isConfigured());
+  click(window, entry);
+  QTRY_COMPARE(pages->property("depth").toInt(), 2);
+  QTRY_VERIFY(!pages->property("busy").toBool());
+  auto *resetButton = window->findChild<QQuickItem *>(u"resetButton"_s);
+  QVERIFY(resetButton);
+  QSignalSpy planned(&app.sync(), &SyncController::resetPlanned);
+
+  click(window, resetButton);
+
+  QVERIFY(planned.wait());
+  const QList<QQuickItem *> dialogs =
+      window->findChildren<QQuickItem *>(u"resetDialog"_s);
+  QCOMPARE(dialogs.size(), 2);
+  QTRY_VERIFY(std::ranges::any_of(dialogs, [](const QQuickItem *dialog) {
+    return dialog->property("opened").toBool();
+  }));
+  QCOMPARE(std::ranges::count_if(dialogs,
+                                 [](const QQuickItem *dialog) {
+                                   return dialog->property("opened").toBool();
+                                 }),
+           1);
 }
 
 void tst_App::pullOnTheListStartsASyncWithItsTriggerOn() {

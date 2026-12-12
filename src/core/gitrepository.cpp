@@ -596,7 +596,9 @@ moveTo(git_repository *repository, const std::optional<git_oid> &current,
     return failure();
   }
   const OwnedObject targetOwner(target);
-  const git_checkout_options options = checkoutOptions(GIT_CHECKOUT_SAFE);
+  // A file that .gitignore names is a file of the user too.
+  const git_checkout_options options =
+      checkoutOptions(GIT_CHECKOUT_SAFE | GIT_CHECKOUT_DONT_OVERWRITE_IGNORED);
   if (git_checkout_tree(repository, target, &options) != 0) {
     return failure();
   }
@@ -792,14 +794,15 @@ GitRepository::~GitRepository() = default;
 
 std::expected<GitRepository, QString>
 GitRepository::init(const QString &folder, const GitRemote &remote) {
-  if (const auto url = RemoteUrl::parse(remote.url); !url) {
+  const auto url = RemoteUrl::parse(remote.url);
+  if (!url) {
     return std::unexpected(url.error());
   }
   auto repository = initialized(folder, remote.branch.toUtf8());
   if (!repository) {
     return std::unexpected(repository.error());
   }
-  const QByteArray address = remote.url.toUtf8();
+  const QByteArray address = url->text().toUtf8();
   git_remote *origin = nullptr;
   if (git_remote_lookup(&origin, repository->get(), remoteName) == 0) {
     git_remote_free(origin);
@@ -819,7 +822,8 @@ GitRepository::init(const QString &folder, const GitRemote &remote) {
 std::expected<GitRepository, QString>
 GitRepository::clone(const GitRemote &remote, const QString &folder,
                      const GitTransfer &transfer) {
-  if (const auto url = RemoteUrl::parse(remote.url); !url) {
+  const auto url = RemoteUrl::parse(remote.url);
+  if (!url) {
     return std::unexpected(url.error());
   }
   if (!QDir(folder).isEmpty(QDir::AllEntries | QDir::NoDotAndDotDot |
@@ -835,7 +839,7 @@ GitRepository::clone(const GitRemote &remote, const QString &folder,
   options.repository_cb = createForClone;
   options.fetch_opts.callbacks = callbacksFor(connection);
   git_repository *cloned = nullptr;
-  const int error = git_clone(&cloned, remote.url.toUtf8().constData(),
+  const int error = git_clone(&cloned, url->text().toUtf8().constData(),
                               QFile::encodeName(folder).constData(), &options);
   OwnedRepository repository(cloned);
   if (error != 0 || isCancelled(transfer)) {
@@ -862,13 +866,14 @@ std::expected<QString, QString> GitRepository::branch() const {
   return localBranch(m_repository.get());
 }
 
-std::expected<GitSyncResult, QString>
+std::expected<GitSyncResult, GitSyncError>
 GitRepository::sync(const GitSyncOptions &options,
                     const GitTransfer &transfer) {
   git_repository *repository = m_repository.get();
   const auto guard = guardOf(repository, m_folder);
   if (!guard) {
-    return std::unexpected(guard.error());
+    return std::unexpected(GitSyncError{
+        .message = guard.error(), .committed = {}, .received = {}});
   }
   GitSyncResult result{.blocked = blocks(*guard),
                        .guard = *guard,
@@ -879,24 +884,30 @@ GitRepository::sync(const GitSyncOptions &options,
   }
   auto committed = commitChanges(repository, options);
   if (!committed) {
-    return std::unexpected(committed.error());
+    return std::unexpected(GitSyncError{
+        .message = committed.error(), .committed = {}, .received = {}});
   }
   result.committed = *std::move(committed);
   Exchange exchange;
+  const auto failed = [&result, &exchange](const QString &message) {
+    return std::unexpected(GitSyncError{.message = message,
+                                        .committed = result.committed,
+                                        .received = exchange.received});
+  };
   for (int retry = 0; retry <= maxPushRetries; ++retry) {
     if (isCancelled(transfer)) {
-      return std::unexpected(cancelled());
+      return failed(cancelled());
     }
     const auto done = exchangeOnce(repository, options, transfer, exchange);
     if (!done) {
-      return std::unexpected(done.error());
+      return failed(done.error());
     }
     if (*done) {
       result.received = std::move(exchange.received);
       return result;
     }
   }
-  return std::unexpected(exchange.refusal);
+  return failed(exchange.refusal);
 }
 
 std::expected<GitResetPlan, QString>

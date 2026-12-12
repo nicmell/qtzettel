@@ -38,6 +38,12 @@ ColumnLayout {
             committerEmailField.text = form.github.email;
     }
 
+    // After a success. A failure keeps the token, so the user does not type
+    // it again.
+    function clearSecret() {
+        passwordField.clear();
+    }
+
     spacing: form.maps.spacing.margin.marginXS
 
     Component.onCompleted: form.fillCommitter()
@@ -90,6 +96,8 @@ ColumnLayout {
 
     TextField {
         id: passwordField
+
+        objectName: "passwordField"
 
         echoMode: TextInput.Password
         Layout.fillWidth: true

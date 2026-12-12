@@ -6,14 +6,17 @@
 #include "gitrepository.h"
 #include "gittesting.h"
 #include "secretstore.h"
+#include "synccontroller.h"
 #include "syncservice.h"
 #include "testhelpers.h"
 #include "timer.h"
 #include "workspace.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
+#include <QFileDevice>
 #include <QFuture>
 #include <QMetaObject>
 #include <QPromise>
@@ -230,7 +233,7 @@ public:
     }
     const auto synced = git->sync(syncOptions(), {});
     if (!synced) {
-      return std::unexpected(synced.error());
+      return std::unexpected(synced.error().message);
     }
     return {};
   }
@@ -274,6 +277,33 @@ private:
   QTemporaryDir m_folder;
   AppData m_data;
   Repository m_repository;
+};
+
+// The folders under `root` and `root` itself, read-only until the end of the
+// scope, as a remote that refuses each push.
+class ReadOnlyTree {
+public:
+  explicit ReadOnlyTree(const QString &root) {
+    makeReadOnly(root);
+    QDirIterator it(root, QDir::Dirs | QDir::NoDotAndDotDot,
+                    QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+      makeReadOnly(it.next());
+    }
+  }
+
+  [[nodiscard]] bool isSet() const {
+    return std::ranges::all_of(
+        m_changes, [](const auto &change) { return change->isSet(); });
+  }
+
+private:
+  void makeReadOnly(const QString &folder) {
+    m_changes.push_back(std::make_unique<PermissionChange>(
+        folder, QFileDevice::ReadOwner | QFileDevice::ExeOwner));
+  }
+
+  std::vector<std::unique_ptr<PermissionChange>> m_changes;
 };
 
 // A sync service on the data folder of `remote`, with timers of the test.
@@ -332,6 +362,18 @@ private:
   EditorController m_controller;
 };
 
+// Waits until the worker did each task that came before this call, and the
+// main thread took their answers.
+bool workerIsIdle(Workspace &workspace) {
+  const auto done = std::make_shared<bool>(false);
+  workspace.runOnWorker([done] {
+    QMetaObject::invokeMethod(
+        QCoreApplication::instance(), [done] { *done = true; },
+        Qt::QueuedConnection);
+  });
+  return QTest::qWaitFor([&done] { return *done; });
+}
+
 // The titles of the notes at the root of the open repository.
 QStringList titlesAtTheRoot(Workspace &workspace) {
   auto listed = workspace.listFolder({}, {});
@@ -366,7 +408,10 @@ private Q_SLOTS:
   void scheduleStartsASyncAtItsInterval();
   void blockedRepositoryWaitsForTheUser();
   void logHasOneLineForEachChangedPath();
+  void failedPushKeepsTheReceivedNotes();
   void quitDuringASyncStopsItCleanly();
+  void quitDuringACloneLeavesNoRepository();
+  void timerStartedByItsActionFiresAgain();
 
 private:
   GitLibrary m_gitLibrary;
@@ -572,6 +617,33 @@ void tst_SyncService::logHasOneLineForEachChangedPath() {
   QCOMPARE(host.changed(), received);
 }
 
+void tst_SyncService::failedPushKeepsTheReceivedNotes() {
+  Remote remote;
+  QVERIFY(remote.isValid());
+  const auto made = remote.make({u"note.md"_s});
+  QVERIFY2(made, errorOf(made).constData());
+  auto other = remote.device(u"other"_s);
+  QVERIFY2(other, errorOf(other).constData());
+  QVERIFY(writeFile(remote.deviceFile(u"other"_s, u"note.md"_s), "# New\n"));
+  const auto pushed = other->sync(syncOptions(), {});
+  QVERIFY2(pushed, errorOf(pushed).constData());
+  QVERIFY(remote.data().put(remote.repository(), u"b.md"_s, "# B\n"));
+  const ReadOnlyTree refusing(remote.url());
+  QVERIFY(refusing.isSet());
+  CountingHost host;
+  const Service service(remote, host);
+  const QUuid id = remote.repository().id;
+
+  service->request(id, SyncTrigger::Button);
+
+  QTRY_VERIFY(!isBusy(service->state(id)));
+  QCOMPARE(service->state(id), SyncState::Failed);
+  QCOMPARE(host.changed(), QStringList{u"note.md"_s});
+  const QString log = service->logLines(id).join(u'\n');
+  QVERIFY(log.contains(u"receive modified\tnote.md"_s));
+  QVERIFY(log.contains(u"commit added\tb.md"_s));
+}
+
 void tst_SyncService::quitDuringASyncStopsItCleanly() {
   Remote remote;
   QVERIFY(remote.isValid());
@@ -608,6 +680,60 @@ void tst_SyncService::quitDuringASyncStopsItCleanly() {
   const auto synced = git->sync(syncOptions(), {});
   QVERIFY2(synced, errorOf(synced).constData());
   QCOMPARE(remote.remoteFiles(), (QStringList{u"a.md"_s, u"b.md"_s}));
+}
+
+void tst_SyncService::quitDuringACloneLeavesNoRepository() {
+  Remote remote;
+  QVERIFY(remote.isValid());
+  const auto made = remote.make(numberedNotes(20));
+  QVERIFY2(made, errorOf(made).constData());
+  Workspace workspace(remote.data().path(), thursdayMorning);
+  QTRY_VERIFY(!workspace.repositoryId().isEmpty());
+  MemoryStore secrets;
+  QSemaphore cloning;
+  std::atomic_bool quitting = false;
+  auto service = std::make_unique<SyncService>(SyncContext{
+      .dataFolder = remote.data().path(),
+      .host = &workspace,
+      .secrets = &secrets,
+      .clock = thursdayMorning,
+      .timers = makeQtTimer,
+      .progress = [&cloning, &quitting](QUuid, const GitProgress &) {
+        cloning.release();
+        while (!quitting.load()) {
+          QThread::msleep(1);
+        }
+        // The quit cancels the clone while it waits here.
+        QThread::msleep(100);
+      }});
+  auto controller =
+      std::make_unique<SyncController>(&workspace, service.get(), &secrets);
+  controller->clone(u"Cloned"_s, {{u"url"_s, remote.url()}});
+  QVERIFY(QTest::qWaitFor([&cloning] { return cloning.tryAcquire(); }));
+
+  quitting = true;
+  controller = nullptr;
+  service.reset();
+
+  QVERIFY(workerIsIdle(workspace));
+  QCOMPARE(workspace.repositories().size(), 1);
+  QCOMPARE(QDir(remote.data().path() + u"/repositories"_s)
+               .entryList(QDir::Dirs | QDir::NoDotAndDotDot),
+           QStringList{remote.repository().id.toString(QUuid::WithoutBraces)});
+}
+
+void tst_SyncService::timerStartedByItsActionFiresAgain() {
+  const std::unique_ptr<Timer> timer = makeQtTimer();
+  qsizetype fired = 0;
+  const QString label = u"schedule"_s;
+  // As the schedule does, the action starts its timer again, and then reads
+  // what it holds.
+  timer->start(1ms, [&timer, &fired, label] {
+    timer->start(1ms, [&fired] { ++fired; });
+    fired += label.size();
+  });
+
+  QTRY_COMPARE(fired, label.size() + 1);
 }
 
 QTEST_MAIN(tst_SyncService)

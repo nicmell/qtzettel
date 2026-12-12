@@ -11,8 +11,11 @@ public:
   QtTimer() {
     m_timer.setSingleShot(true);
     QObject::connect(&m_timer, &QTimer::timeout, &m_timer, [this] {
-      if (m_action) {
-        m_action();
+      // The action can start the timer again, which replaces m_action while
+      // the action runs.
+      const std::function<void()> action = std::exchange(m_action, {});
+      if (action) {
+        action();
       }
     });
   }
