@@ -2467,7 +2467,7 @@ std::expected<Repository, QString> syncedRepository(const AppData &data,
                                  .now = thursdayMorning()},
                                 {});
   if (!synced) {
-    return std::unexpected(synced.error());
+    return std::unexpected(synced.error().message);
   }
   repository->sync = sync;
   return *std::move(repository);

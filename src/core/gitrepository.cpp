@@ -862,13 +862,14 @@ std::expected<QString, QString> GitRepository::branch() const {
   return localBranch(m_repository.get());
 }
 
-std::expected<GitSyncResult, QString>
+std::expected<GitSyncResult, GitSyncError>
 GitRepository::sync(const GitSyncOptions &options,
                     const GitTransfer &transfer) {
   git_repository *repository = m_repository.get();
   const auto guard = guardOf(repository, m_folder);
   if (!guard) {
-    return std::unexpected(guard.error());
+    return std::unexpected(GitSyncError{
+        .message = guard.error(), .committed = {}, .received = {}});
   }
   GitSyncResult result{.blocked = blocks(*guard),
                        .guard = *guard,
@@ -879,24 +880,30 @@ GitRepository::sync(const GitSyncOptions &options,
   }
   auto committed = commitChanges(repository, options);
   if (!committed) {
-    return std::unexpected(committed.error());
+    return std::unexpected(GitSyncError{
+        .message = committed.error(), .committed = {}, .received = {}});
   }
   result.committed = *std::move(committed);
   Exchange exchange;
+  const auto failed = [&result, &exchange](const QString &message) {
+    return std::unexpected(GitSyncError{.message = message,
+                                        .committed = result.committed,
+                                        .received = exchange.received});
+  };
   for (int retry = 0; retry <= maxPushRetries; ++retry) {
     if (isCancelled(transfer)) {
-      return std::unexpected(cancelled());
+      return failed(cancelled());
     }
     const auto done = exchangeOnce(repository, options, transfer, exchange);
     if (!done) {
-      return std::unexpected(done.error());
+      return failed(done.error());
     }
     if (*done) {
       result.received = std::move(exchange.received);
       return result;
     }
   }
-  return std::unexpected(exchange.refusal);
+  return failed(exchange.refusal);
 }
 
 std::expected<GitResetPlan, QString>

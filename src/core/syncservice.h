@@ -125,7 +125,7 @@ private:
   void start(QUuid repository);
   void run(QUuid repository, const GitLogin &login);
   void finish(QUuid repository,
-              const std::expected<GitSyncResult, QString> &result);
+              const std::expected<GitSyncResult, GitSyncError> &result);
   void setState(Slot &slot, SyncState state);
   // The secret of the remote of `slot`, from the store.
   QFuture<std::expected<GitLogin, QString>> loginOf(const Slot &slot);

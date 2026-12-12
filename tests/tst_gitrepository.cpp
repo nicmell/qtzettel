@@ -107,7 +107,7 @@ public:
     }
     const auto synced = repository->sync(syncOptions(), {});
     if (!synced) {
-      return std::unexpected(synced.error());
+      return std::unexpected(synced.error().message);
     }
     return *std::move(repository);
   }
@@ -386,7 +386,7 @@ void tst_GitRepository::refusedPushKeepsTheLocalCommit() {
   QVERIFY(writeFile(remote.device(u"b/y.md"_s), "y"));
 
   // The second device pushes after the fetch of the first one.
-  std::optional<std::expected<GitSyncResult, QString>> moved;
+  std::optional<std::expected<GitSyncResult, GitSyncError>> moved;
   const GitTransfer transfer{
       .progress =
           [&moved, &second](const GitProgress &progress) {

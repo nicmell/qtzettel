@@ -93,6 +93,15 @@ struct GitSyncResult {
   QList<GitFileChange> received;
 };
 
+// A sync that failed, with what it did before the failure.
+struct GitSyncError {
+  QString message;
+  // The files of the commit of the local changes, which stays.
+  QList<GitFileChange> committed;
+  // The files that the changes of the remote changed in the folder.
+  QList<GitFileChange> received;
+};
+
 // Q-26: what a reset to the remote branch changes.
 struct GitResetPlan {
   // The commit of the remote branch at the fetch of the plan.
@@ -129,8 +138,8 @@ public:
   // GIT-07 to GIT-09: commits the local changes, merges the remote branch and
   // pushes. A remote branch that moves before the push makes the sync fetch
   // and merge again.
-  std::expected<GitSyncResult, QString> sync(const GitSyncOptions &options,
-                                             const GitTransfer &transfer);
+  std::expected<GitSyncResult, GitSyncError> sync(const GitSyncOptions &options,
+                                                  const GitTransfer &transfer);
   // Fetches the remote branch, and lists what reset() changes. An empty
   // `branch` is the one of GitSyncOptions::branch.
   std::expected<GitResetPlan, QString> resetPlan(const QString &branch,

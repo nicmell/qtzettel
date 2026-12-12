@@ -14,6 +14,7 @@
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
+#include <QFileDevice>
 #include <QFuture>
 #include <QMetaObject>
 #include <QPromise>
@@ -230,7 +231,7 @@ public:
     }
     const auto synced = git->sync(syncOptions(), {});
     if (!synced) {
-      return std::unexpected(synced.error());
+      return std::unexpected(synced.error().message);
     }
     return {};
   }
@@ -274,6 +275,33 @@ private:
   QTemporaryDir m_folder;
   AppData m_data;
   Repository m_repository;
+};
+
+// The folders under `root` and `root` itself, read-only until the end of the
+// scope, as a remote that refuses each push.
+class ReadOnlyTree {
+public:
+  explicit ReadOnlyTree(const QString &root) {
+    makeReadOnly(root);
+    QDirIterator it(root, QDir::Dirs | QDir::NoDotAndDotDot,
+                    QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+      makeReadOnly(it.next());
+    }
+  }
+
+  [[nodiscard]] bool isSet() const {
+    return std::ranges::all_of(
+        m_changes, [](const auto &change) { return change->isSet(); });
+  }
+
+private:
+  void makeReadOnly(const QString &folder) {
+    m_changes.push_back(std::make_unique<PermissionChange>(
+        folder, QFileDevice::ReadOwner | QFileDevice::ExeOwner));
+  }
+
+  std::vector<std::unique_ptr<PermissionChange>> m_changes;
 };
 
 // A sync service on the data folder of `remote`, with timers of the test.
@@ -366,6 +394,7 @@ private Q_SLOTS:
   void scheduleStartsASyncAtItsInterval();
   void blockedRepositoryWaitsForTheUser();
   void logHasOneLineForEachChangedPath();
+  void failedPushKeepsTheReceivedNotes();
   void quitDuringASyncStopsItCleanly();
 
 private:
@@ -570,6 +599,33 @@ void tst_SyncService::logHasOneLineForEachChangedPath() {
     QCOMPARE(withPath, 1);
   }
   QCOMPARE(host.changed(), received);
+}
+
+void tst_SyncService::failedPushKeepsTheReceivedNotes() {
+  Remote remote;
+  QVERIFY(remote.isValid());
+  const auto made = remote.make({u"note.md"_s});
+  QVERIFY2(made, errorOf(made).constData());
+  auto other = remote.device(u"other"_s);
+  QVERIFY2(other, errorOf(other).constData());
+  QVERIFY(writeFile(remote.deviceFile(u"other"_s, u"note.md"_s), "# New\n"));
+  const auto pushed = other->sync(syncOptions(), {});
+  QVERIFY2(pushed, errorOf(pushed).constData());
+  QVERIFY(remote.data().put(remote.repository(), u"b.md"_s, "# B\n"));
+  const ReadOnlyTree refusing(remote.url());
+  QVERIFY(refusing.isSet());
+  CountingHost host;
+  const Service service(remote, host);
+  const QUuid id = remote.repository().id;
+
+  service->request(id, SyncTrigger::Button);
+
+  QTRY_VERIFY(!isBusy(service->state(id)));
+  QCOMPARE(service->state(id), SyncState::Failed);
+  QCOMPARE(host.changed(), QStringList{u"note.md"_s});
+  const QString log = service->logLines(id).join(u'\n');
+  QVERIFY(log.contains(u"receive modified\tnote.md"_s));
+  QVERIFY(log.contains(u"commit added\tb.md"_s));
 }
 
 void tst_SyncService::quitDuringASyncStopsItCleanly() {

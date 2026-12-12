@@ -16,10 +16,16 @@
 #include <sys/resource.h>
 #include <tuple>
 
+inline QString messageOf(const QString &error) { return error; }
+// The message of an error type with a `message` field.
+template <typename Error> QString messageOf(const Error &error) {
+  return error.message;
+}
+
 // The text of the error of `result`, or an empty text.
-template <typename T>
-QByteArray errorOf(const std::expected<T, QString> &result) {
-  return result ? QByteArray() : result.error().toUtf8();
+template <typename T, typename Error>
+QByteArray errorOf(const std::expected<T, Error> &result) {
+  return result ? QByteArray() : messageOf(result.error()).toUtf8();
 }
 
 // A Thursday.
