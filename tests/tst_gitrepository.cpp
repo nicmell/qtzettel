@@ -1,3 +1,4 @@
+#include "gitisolation.h"
 #include "gitlibrary.h"
 #include "gitrepository.h"
 #include "testhelpers.h"
@@ -15,9 +16,6 @@
 
 #include <git2/blob.h>
 #include <git2/commit.h>
-#include <git2/common.h>
-#include <git2/config.h>
-#include <git2/errors.h>
 #include <git2/oid.h>
 #include <git2/refs.h>
 #include <git2/repository.h>
@@ -41,11 +39,6 @@ template <typename T, void (*Release)(T *)>
 using Owned = std::unique_ptr<T, Releaser<T, Release>>;
 
 using OwnedRepository = Owned<git_repository, git_repository_free>;
-
-QByteArray lastGitError() {
-  const git_error *error = git_error_last();
-  return error != nullptr ? QByteArray(error->message) : QByteArray();
-}
 
 GitSyncOptions syncOptions() {
   return {.branch = {},
@@ -260,14 +253,7 @@ private:
 
 void tst_GitRepository::initTestCase() {
   QVERIFY(m_emptyConfiguration.isValid());
-  const QByteArray empty = QFile::encodeName(m_emptyConfiguration.path());
-  for (const int level : {GIT_CONFIG_LEVEL_PROGRAMDATA, GIT_CONFIG_LEVEL_SYSTEM,
-                          GIT_CONFIG_LEVEL_XDG, GIT_CONFIG_LEVEL_GLOBAL}) {
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
-    QVERIFY2(git_libgit2_opts(GIT_OPT_SET_SEARCH_PATH, level,
-                              empty.constData()) == 0,
-             lastGitError().constData());
-  }
+  QVERIFY(isolateGitConfiguration(m_emptyConfiguration.path()));
 }
 
 void tst_GitRepository::init() { QTest::failOnWarning(); }
@@ -418,7 +404,8 @@ void tst_GitRepository::refusedPushKeepsTheLocalCommit() {
               moved = second->sync(syncOptions(), {});
             }
           },
-      .cancel = nullptr};
+      .cancel = nullptr,
+      .login = {}};
   const auto synced = first->sync(syncOptions(), transfer);
   QVERIFY2(synced, errorOf(synced).constData());
 
@@ -586,7 +573,8 @@ void tst_GitRepository::cancelOfACloneLeavesNoFolder() {
                                    ++reports;
                                    cancel = true;
                                  },
-                             .cancel = &cancel};
+                             .cancel = &cancel,
+                             .login = {}};
 
   const auto cloned = GitRepository::clone({.url = remote.url(), .branch = {}},
                                            remote.device(u"b"_s), transfer);

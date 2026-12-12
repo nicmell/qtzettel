@@ -1,5 +1,6 @@
 #include "gitrepository.h"
 
+#include "remoteurl.h"
 #include "textvariables.h"
 
 #include <QByteArray>
@@ -112,9 +113,24 @@ void report(const GitTransfer &transfer, const GitProgress &progress) {
 // The payload of the callbacks of one connection to the remote.
 struct Connection {
   const GitTransfer *transfer;
+  GitCredentials credentials;
   // The status of a reference that the remote refused in a push.
   QString refusal;
 };
+
+Connection connectionFor(const GitTransfer &transfer) {
+  return {.transfer = &transfer,
+          .credentials = GitCredentials(transfer.login),
+          .refusal = {}};
+}
+
+// The parameters are the ones of git_credential_acquire_cb.
+// NOLINTNEXTLINE(readability-function-size)
+int onCredential(git_credential **out, const char *, const char *userName,
+                 unsigned int allowedTypes, void *payload) {
+  return static_cast<Connection *>(payload)->credentials.answer(out, userName,
+                                                                allowedTypes);
+}
 
 int onFetchProgress(const git_indexer_progress *stats, void *payload) {
   const auto &connection = *static_cast<Connection *>(payload);
@@ -146,6 +162,7 @@ int onPushUpdate(const char *, const char *status, void *payload) {
 git_remote_callbacks callbacksFor(Connection &connection) {
   auto callbacks =
       gitOptions(git_remote_init_callbacks, GIT_REMOTE_CALLBACKS_VERSION);
+  callbacks.credentials = onCredential;
   callbacks.sideband_progress = onSideband;
   callbacks.transfer_progress = onFetchProgress;
   callbacks.push_transfer_progress = onPushProgress;
@@ -525,7 +542,7 @@ std::expected<FetchedBranch, QString> fetch(git_repository *repository,
   if (!remote) {
     return std::unexpected(remote.error());
   }
-  Connection connection{.transfer = &transfer, .refusal = {}};
+  Connection connection = connectionFor(transfer);
   const git_remote_callbacks callbacks = callbacksFor(connection);
   auto options = gitOptions(git_fetch_options_init, GIT_FETCH_OPTIONS_VERSION);
   options.callbacks = callbacks;
@@ -703,7 +720,7 @@ std::expected<PushResult, QString> push(git_repository *repository,
   if (!local || !remote) {
     return std::unexpected(!local ? local.error() : remote.error());
   }
-  Connection connection{.transfer = &transfer, .refusal = {}};
+  Connection connection = connectionFor(transfer);
   auto options = gitOptions(git_push_options_init, GIT_PUSH_OPTIONS_VERSION);
   options.callbacks = callbacksFor(connection);
   QByteArray refspec =
@@ -769,6 +786,9 @@ GitRepository::~GitRepository() = default;
 
 std::expected<GitRepository, QString>
 GitRepository::init(const QString &folder, const GitRemote &remote) {
+  if (const auto url = RemoteUrl::parse(remote.url); !url) {
+    return std::unexpected(url.error());
+  }
   auto repository = initialized(folder, remote.branch.toUtf8());
   if (!repository) {
     return std::unexpected(repository.error());
@@ -793,12 +813,15 @@ GitRepository::init(const QString &folder, const GitRemote &remote) {
 std::expected<GitRepository, QString>
 GitRepository::clone(const GitRemote &remote, const QString &folder,
                      const GitTransfer &transfer) {
+  if (const auto url = RemoteUrl::parse(remote.url); !url) {
+    return std::unexpected(url.error());
+  }
   if (!QDir(folder).isEmpty(QDir::AllEntries | QDir::NoDotAndDotDot |
                             QDir::Hidden | QDir::System)) {
     return std::unexpected(
         tr("The folder %1 is not empty").arg(QDir::toNativeSeparators(folder)));
   }
-  Connection connection{.transfer = &transfer, .refusal = {}};
+  Connection connection = connectionFor(transfer);
   auto options = gitOptions(git_clone_options_init, GIT_CLONE_OPTIONS_VERSION);
   const QByteArray branch = remote.branch.toUtf8();
   options.checkout_branch = branch.isEmpty() ? nullptr : branch.constData();

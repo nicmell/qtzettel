@@ -1,5 +1,7 @@
 #pragma once
 
+#include "gitcredentials.h"
+
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QList>
@@ -56,6 +58,7 @@ struct GitTransfer {
   std::function<void(const GitProgress &)> progress;
   // The call stops with an error soon after it turns true.
   const std::atomic_bool *cancel = nullptr;
+  GitLogin login;
 };
 
 enum class GitChangeKind {
@@ -105,11 +108,12 @@ class GitRepository {
 public:
   // Makes a repository of the files of `folder`, with `remote` as origin. The
   // branch of `remote` names the first local branch. Empty: the default of
-  // libgit2. A folder with a repository keeps it, and gets the new URL.
+  // libgit2. A folder with a repository keeps it, and gets the new URL. A URL
+  // that RemoteUrl refuses makes no repository.
   static std::expected<GitRepository, QString> init(const QString &folder,
                                                     const GitRemote &remote);
   // REPO-01: `folder` must be empty or missing. A failure or a cancel
-  // removes it.
+  // removes it. A URL that RemoteUrl refuses makes no folder.
   static std::expected<GitRepository, QString>
   clone(const GitRemote &remote, const QString &folder,
         const GitTransfer &transfer);

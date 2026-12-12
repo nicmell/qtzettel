@@ -64,7 +64,8 @@ public:
                            {.id = m_repository,
                             .title = {},
                             .hidden = false,
-                            .properties = properties},
+                            .properties = properties,
+                            .sync = {}},
                            [] { return thursdayMorning(); });
   }
 

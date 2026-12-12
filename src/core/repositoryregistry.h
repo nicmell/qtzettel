@@ -39,6 +39,8 @@ public:
   std::expected<void, QString> reorder(const QList<QUuid> &order);
   std::expected<void, QString>
   setProperties(QUuid id, const RepositoryProperties &properties);
+  // Refuses a remote URL that holds a password.
+  std::expected<void, QString> setSync(QUuid id, const SyncSettings &sync);
   std::expected<void, QString>
   setStartRepository(const std::optional<QUuid> &id);
   // Removes the repository with its folder, its bin and its other data.
