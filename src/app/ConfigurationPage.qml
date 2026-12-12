@@ -12,6 +12,8 @@ Page {
     required property Workspace workspace
     required property AppConfiguration configuration
     readonly property MapTokens maps: Theme.maps as MapTokens
+    // Under 600 px each label goes above its control.
+    readonly property int columns: page.width < 600 ? 1 : 2
 
     signal closeRequested
     // SNIP-03
@@ -68,7 +70,7 @@ Page {
             x: page.maps.spacing.padding.paddingLG
             y: page.maps.spacing.padding.paddingLG
             width: Math.min(parent.width - 2 * x, 640)
-            columns: 2
+            columns: page.columns
             columnSpacing: page.maps.spacing.margin.marginBase
             rowSpacing: page.maps.spacing.margin.marginSM
 
@@ -438,7 +440,7 @@ Page {
 
                     required property string modelData
 
-                    Layout.columnSpan: 2
+                    Layout.columnSpan: page.columns
                     Layout.fillWidth: true
 
                     Label {
@@ -458,7 +460,7 @@ Page {
             }
 
             RowLayout {
-                Layout.columnSpan: 2
+                Layout.columnSpan: page.columns
                 Layout.fillWidth: true
 
                 TextField {
@@ -516,14 +518,14 @@ Page {
 
     component SectionTitle: Label {
         variant: Label.Heading5
-        Layout.columnSpan: 2
+        Layout.columnSpan: page.columns
         Layout.topMargin: page.maps.spacing.margin.marginSM
     }
 
     component StartChoice: RadioButton {
         id: choice
 
-        Layout.columnSpan: 2
+        Layout.columnSpan: page.columns
 
         contentItem: Label {
             leftPadding: choice.mirrored ? 0 : choice.indicator.width + choice.spacing

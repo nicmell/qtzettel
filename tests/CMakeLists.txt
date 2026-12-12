@@ -9,6 +9,17 @@ qtzettel_checks(tst_app)
 qtzettel_add_test(tst_app)
 set_tests_properties(tst_app PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 
+qt_add_executable(tst_screens tst_screens.cpp)
+set_target_properties(tst_screens PROPERTIES MACOSX_BUNDLE FALSE)
+target_link_libraries(tst_screens PRIVATE
+    qtzettel_ui qtzettel_uiplugin
+    QtUiLibplugin StorageKit::StorageKit StorageKitplugin
+    Qt6::QuickControls2 Qt6::QuickTest Qt6::Sql Qt6::Widgets Qt6::Test git2
+)
+qtzettel_checks(tst_screens)
+qtzettel_add_test(tst_screens)
+set_tests_properties(tst_screens PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+
 qt_add_executable(tst_libraries tst_libraries.cpp)
 target_link_libraries(tst_libraries PRIVATE qtzettel_core git2 md4c Qt6::Test)
 qtzettel_checks(tst_libraries)
@@ -38,6 +49,7 @@ qtzettel_add_test(tst_githubclient)
 
 if(QTZETTEL_LINT)
     qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/appdata.h)
+    qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/appwindow.h)
     qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/githubtesting.h)
     qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/gittesting.h)
     qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/indexfixture.h)

@@ -18,6 +18,8 @@ Page {
     property int editorLine: -1
     // EDIT-14
     readonly property alias focusMode: editor.focusMode
+    // Under 600 px, find and note information move into the menu of the bar.
+    readonly property bool narrow: pane.Window.width < 600
 
     signal backRequested
     signal rightPanelRequested
@@ -127,9 +129,11 @@ Page {
                 onClicked: pane.setEditing(!editor.active)
             }
 
+            // Edit mode has its own find, in the toolbar of the editor.
             BarButton {
                 objectName: "findButton"
-                enabled: pane.workspace.notePath !== "" && !editor.active
+                visible: !editor.active && !pane.narrow
+                enabled: pane.workspace.notePath !== ""
                 text: qsTr("Find in the note")
                 icon.source: "icons/magnifying-glass.svg"
                 onClicked: pane.openFind()
@@ -137,6 +141,7 @@ Page {
 
             BarButton {
                 objectName: "infoButton"
+                visible: !pane.narrow
                 enabled: pane.workspace.notePath !== ""
                 text: qsTr("Note information")
                 icon.source: "icons/info.svg"
@@ -162,6 +167,22 @@ Page {
                     id: noteMenu
 
                     y: parent.height
+
+                    MenuItem {
+                        objectName: "findMenuItem"
+                        visible: pane.narrow && !editor.active
+                        height: visible ? implicitHeight : 0
+                        text: qsTr("Find in the note")
+                        onTriggered: pane.openFind()
+                    }
+
+                    MenuItem {
+                        objectName: "infoMenuItem"
+                        visible: pane.narrow
+                        height: visible ? implicitHeight : 0
+                        text: qsTr("Note information")
+                        onTriggered: infoDialog.open()
+                    }
 
                     // D2
                     MenuItem {
@@ -274,10 +295,16 @@ Page {
                 }
 
                 // The replace of edit mode, with regular expressions and an
-                // empty replacement.
-                RowLayout {
+                // empty replacement. Under 600 px it takes three lines.
+                GridLayout {
+                    id: replaceGrid
+
+                    readonly property bool narrow: findBar.width < 600
+
                     visible: editor.active
-                    spacing: pane.maps.spacing.margin.marginXXS
+                    columns: replaceGrid.narrow ? 2 : 4
+                    columnSpacing: pane.maps.spacing.margin.marginXXS
+                    rowSpacing: pane.maps.spacing.margin.marginXXS
                     Layout.fillWidth: true
 
                     TextField {
@@ -286,6 +313,7 @@ Page {
                         objectName: "replaceField"
                         placeholderText: qsTr("Replace with")
                         Layout.fillWidth: true
+                        Layout.columnSpan: replaceGrid.narrow ? 2 : 1
                         Keys.onEscapePressed: pane.closeFind()
                     }
 
@@ -294,12 +322,15 @@ Page {
 
                         objectName: "regexSwitch"
                         text: qsTr("Regular expression")
+                        Layout.columnSpan: replaceGrid.narrow ? 2 : 1
                     }
 
                     Button {
                         objectName: "replaceButton"
                         enabled: findField.text !== ""
                         text: qsTr("Replace")
+                        Layout.fillWidth: replaceGrid.narrow
+                        Layout.preferredWidth: replaceGrid.narrow ? 1 : -1
                         onClicked: editor.replace(findField.text, replaceField.text, regexSwitch.checked)
                     }
 
@@ -307,6 +338,8 @@ Page {
                         objectName: "replaceAllButton"
                         enabled: findField.text !== ""
                         text: qsTr("Replace all")
+                        Layout.fillWidth: replaceGrid.narrow
+                        Layout.preferredWidth: replaceGrid.narrow ? 1 : -1
                         onClicked: editor.replaceAll(findField.text, replaceField.text, regexSwitch.checked)
                     }
                 }

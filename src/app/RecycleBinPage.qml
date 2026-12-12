@@ -46,25 +46,36 @@ Page {
         spacing: 0
 
         // BIN-02
-        RowLayout {
-            spacing: page.maps.spacing.margin.marginXS
+        ColumnLayout {
+            spacing: page.maps.spacing.margin.marginXXS
             Layout.margins: page.maps.spacing.padding.paddingBase
+            Layout.fillWidth: true
 
-            Label {
-                text: qsTr("Delete items after")
+            RowLayout {
+                spacing: page.maps.spacing.margin.marginXS
+
+                Label {
+                    text: qsTr("Delete items after")
+                }
+
+                SpinBox {
+                    objectName: "binExpiry"
+                    from: 0
+                    to: page.workspace.maxBinExpiryDays
+                    value: page.workspace.binExpiryDays
+                    onValueModified: page.workspace.binExpiryDays = value
+                }
+
+                Label {
+                    text: qsTr("days")
+                }
             }
 
-            SpinBox {
-                objectName: "binExpiry"
-                from: 0
-                to: page.workspace.maxBinExpiryDays
-                value: page.workspace.binExpiryDays
-                onValueModified: page.workspace.binExpiryDays = value
-            }
-
             Label {
-                text: qsTr("days. With 0, the bin keeps them.")
+                variant: Label.BodySmall
+                text: qsTr("With 0, the bin keeps them.")
                 wrapMode: Text.Wrap
+                color: page.maps.colors.text.colorTextSecondary
                 Layout.fillWidth: true
             }
         }

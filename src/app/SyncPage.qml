@@ -154,9 +154,11 @@ Page {
                 Layout.fillWidth: true
             }
 
-            RowLayout {
+            // The buttons wrap under 600 px.
+            Flow {
                 visible: page.sync.configured
                 spacing: page.maps.spacing.margin.marginXS
+                Layout.fillWidth: true
 
                 Button {
                     role: Button.Accent

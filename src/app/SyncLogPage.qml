@@ -35,10 +35,19 @@ Page {
     }
 
     ListView {
+        id: log
+
         objectName: "syncLog"
         anchors.fill: parent
         clip: true
         model: page.sync.logLines
+
+        Label {
+            anchors.centerIn: parent
+            visible: log.count === 0
+            text: qsTr("No sync yet")
+            textFormat: Text.PlainText
+        }
 
         delegate: Label {
             required property string modelData

@@ -1,6 +1,7 @@
 #include "appconfiguration.h"
 #include "appdata.h"
 #include "apppaths.h"
+#include "appwindow.h"
 #include "editoractions.h"
 #include "githubcontroller.h"
 #include "githubtesting.h"
@@ -38,11 +39,7 @@
 #include <QList>
 #include <QMetaMethod>
 #include <QMetaObject>
-#include <QNetworkAccessManager>
-#include <QPainter>
-#include <QPdfWriter>
 #include <QPointingDevice>
-#include <QQmlApplicationEngine>
 #include <QQmlComponent>
 #include <QQuickItem>
 #include <QQuickStyle>
@@ -72,71 +69,6 @@ using namespace Qt::StringLiterals;
 
 namespace {
 
-// The objects of the main window, on a data folder of the test.
-class App {
-public:
-  // `gitHub` is the base URL of the API of GitHub.
-  explicit App(const AppData &data,
-               const QUrl &gitHub = QUrl(u"http://127.0.0.1:1"_s))
-      : m_workspace(data.path(), thursdayMorning),
-        m_configuration(data.configurationPath()),
-        m_service(SyncContext{.dataFolder = data.path(),
-                              .host = &m_workspace,
-                              .secrets = &m_secrets,
-                              .clock = thursdayMorning,
-                              .timers = makeQtTimer,
-                              .progress = {}}),
-        m_sync(&m_workspace, &m_service, &m_secrets),
-        m_github({.workspace = &m_workspace,
-                  .service = &m_service,
-                  .sync = &m_sync,
-                  .secrets = &m_secrets,
-                  .configuration = &m_configuration,
-                  .client = GitHubClient(&m_network, gitHub)}) {}
-
-  Workspace &workspace() { return m_workspace; }
-  AppConfiguration &configuration() { return m_configuration; }
-  SyncController &sync() { return m_sync; }
-  SyncService &service() { return m_service; }
-  GitHubController &github() { return m_github; }
-  [[nodiscard]] const MemoryStore &secrets() const { return m_secrets; }
-
-  QQuickWindow *load(QSize size) {
-    m_engine.setInitialProperties(
-        {{u"width"_s, size.width()},
-         {u"height"_s, size.height()},
-         {u"workspace"_s, QVariant::fromValue(&m_workspace)},
-         {u"configuration"_s, QVariant::fromValue(&m_configuration)},
-         {u"sync"_s, QVariant::fromValue(&m_sync)},
-         {u"github"_s, QVariant::fromValue(&m_github)}});
-    m_engine.loadFromModule(u"QtZettel"_s, u"Main"_s);
-    if (m_engine.rootObjects().size() != 1) {
-      return nullptr;
-    }
-    return qobject_cast<QQuickWindow *>(m_engine.rootObjects().constFirst());
-  }
-
-private:
-  Workspace m_workspace;
-  AppConfiguration m_configuration;
-  MemoryStore m_secrets;
-  SyncService m_service;
-  SyncController m_sync;
-  QNetworkAccessManager m_network;
-  GitHubController m_github;
-  // The window goes before the objects that it shows.
-  QQmlApplicationEngine m_engine;
-};
-
-QRectF sceneRect(const QQuickItem *item) {
-  return item->mapRectToScene(item->boundingRect());
-}
-
-void click(QQuickWindow *window, const QQuickItem *item) {
-  QTest::mouseClick(window, Qt::LeftButton, {},
-                    item->mapToScene(item->boundingRect().center()).toPoint());
-}
-
 // The delegate of row `index` of the view `list`, once the view made it, or
 // null. A view makes its delegates when it lays out, after a change of its
 // count.
@@ -149,20 +81,6 @@ QQuickItem *rowAt(QQuickItem *list, int index) {
     return row != nullptr;
   });
   return row;
-}
-
-// The visible items of `root` and below it.
-QList<QQuickItem *> visibleTree(QQuickItem *root) {
-  QList<QQuickItem *> items{root};
-  for (qsizetype next = 0; next < items.size(); ++next) {
-    const QList<QQuickItem *> children = items.at(next)->childItems();
-    for (QQuickItem *child : children) {
-      if (child->isVisible()) {
-        items.append(child);
-      }
-    }
-  }
-  return items;
 }
 
 // The visible items of `root` and below it, without the content of an item
@@ -365,67 +283,12 @@ bool clickLink(QQuickWindow *window, QQuickItem *text) {
   return point.has_value();
 }
 
-// Writes the note `Viewer/dialect.md` with each element of the dialect, and
-// the image and the PDF file that it shows.
-bool writeDialect(const AppData &data, const Repository &repository) {
-  QImage picture(240, 120, QImage::Format_ARGB32);
-  picture.fill(QColor(u"#3A7BD5"_s));
-  if (!data.put(repository, u"Viewer/dialect.md"_s,
-                "---\ntags: [demo, viewer]\n---\n# The dialect\n\n[TOC]\n\n"
-                "Text with **bold**, *italic*, ~~struck~~, ^raised^, "
-                "~lowered~, ==marked==, ||hidden||, `code`, $x^2$, "
-                "#3A7BD5, #tag, @author, ${tags}$ and a footnote[^1].\n"
-                "Links: [[Plan]], [[Missing note]], [web](https://example.com) "
-                "and [heading](#lists).\n\n"
-                "## Lists\n\n- one\n  - nested\n- two\n\n1. first\n"
-                "2. second\n\n- [ ] open task\n- [x] done task\n\n"
-                "> A quote with *style*.\n\n"
-                "```cpp\nint main() { return 0; } // a long line of code "
-                "that is wider than the column of the viewer\n```\n\n"
-                "$$\nE = mc^2\n$$\n\n"
-                "| Name | Value | Note |\n|---|---:|:---:|\n"
-                "| alpha | 1 | first row of the table |\n"
-                "| beta | 22 | second |\n\n"
-                "![A blue picture](picture.png)\n\n![A PDF page](page.pdf)\n\n"
-                "---\n\n[^1]: The text of the footnote.\n")) {
-    return false;
-  }
-  if (!picture.save(data.filePath(repository, u"Viewer/picture.png"_s))) {
-    return false;
-  }
-  QPdfWriter pdf(data.filePath(repository, u"Viewer/page.pdf"_s));
-  QPainter painter(&pdf);
-  QFont font = painter.font();
-  font.setPointSize(48);
-  painter.setFont(font);
-  painter.drawText(QRect(0, 0, pdf.width(), pdf.height() / 4), Qt::AlignCenter,
-                   u"A page of a PDF file"_s);
-  return painter.end();
-}
-
 // The results of the search of the notes list of `window`.
 SearchResultModel *searchResultsOf(const QQuickWindow *window) {
   const auto *search = window->findChild<QObject *>(u"search"_s);
   return search == nullptr
              ? nullptr
              : search->property("results").value<SearchResultModel *>();
-}
-
-// Clicks the search button of the notes list, and types `text` in the field.
-bool typeSearch(QQuickWindow *window, QLatin1StringView text) {
-  auto *button = window->findChild<QQuickItem *>(u"searchButton"_s);
-  auto *field = window->findChild<QQuickItem *>(u"searchField"_s);
-  if (button == nullptr || field == nullptr) {
-    return false;
-  }
-  click(window, button);
-  if (!QTest::qWaitFor([field] { return field->hasActiveFocus(); })) {
-    return false;
-  }
-  for (const char character : text) {
-    QTest::keyClick(window, character);
-  }
-  return true;
 }
 
 // The indicator item `name` of the search field of `window`.
@@ -555,8 +418,6 @@ private Q_SLOTS:
   void secondHostKeyQuestionWaitsForItsAnswer();
   void importDialogForgetsTheKey();
   void removeTakesTheKeyThatTheDialogNamed();
-  void saveShots_data();
-  void saveShots();
 
 private:
   GitLibrary m_gitLibrary;
@@ -3299,124 +3160,6 @@ void tst_App::removeTakesTheKeyThatTheDialogNamed() {
   QTRY_COMPARE(keys->rowCount(), 1);
   QCOMPARE(keys->data(keys->index(0), KeyListModel::NameRole).toString(),
            u"C"_s);
-}
-
-void tst_App::saveShots_data() {
-  QTest::addColumn<QSize>("size");
-  QTest::addColumn<QString>("state");
-  const QSize wide(1280, 800);
-  const QSize phone(390, 844);
-  QTest::newRow("1280") << wide << u"note"_s;
-  QTest::newRow("1280-new-note") << wide << u"new note"_s;
-  QTest::newRow("1280-bin") << wide << u"bin"_s;
-  QTest::newRow("1280-repositories") << wide << u"repositories"_s;
-  QTest::newRow("1280-settings") << wide << u"settings"_s;
-  QTest::newRow("390-repository-form") << phone << u"form"_s;
-  QTest::newRow("390") << phone << u"list"_s;
-  QTest::newRow("390-sidebar") << phone << u"sidebar"_s;
-  QTest::newRow("390-selection") << phone << u"selection"_s;
-  QTest::newRow("390-new-note") << phone << u"new note"_s;
-  QTest::newRow("1280-viewer") << wide << u"viewer"_s;
-  QTest::newRow("390-viewer") << phone << u"viewer"_s;
-}
-
-// Not a test: with QTZETTEL_SHOTS set to a folder, saves the main window there
-// as PNG files, to compare it with the mockups.
-void tst_App::saveShots() {
-  QFETCH(QSize, size);
-  QFETCH(QString, state);
-  const QString folder = qEnvironmentVariable("QTZETTEL_SHOTS");
-  if (folder.isEmpty()) {
-    QSKIP("QTZETTEL_SHOTS names no folder");
-  }
-  const AppData data;
-  QVERIFY(data.isValid());
-  const auto repository = data.addRepository(u"Notes"_s);
-  QVERIFY2(repository, errorOf(repository).constData());
-  const QDateTime start = thursdayMorning();
-  QVERIFY(data.put(*repository, u"Projects/plan.md"_s, "# Plan\n"));
-  QVERIFY(data.put(*repository, u"Journal/today.md"_s, "# Today\n"));
-  QVERIFY(data.put(*repository, u"budget.md"_s,
-                   "---\npin: true\ntags: [money]\n---\n# Budget 2026\n\n"
-                   "Rent, food and the trip to Lisbon in May.\n",
-                   start));
-  QVERIFY(data.put(*repository, u"reading.md"_s,
-                   "# Reading list\n\nThe books of this year, with a line "
-                   "about each one. #books\n",
-                   start.addDays(-3)));
-  QVERIFY(data.put(*repository, u"ideas.md"_s,
-                   "# Ideas\n\nA garden in the yard, and a shelf for the "
-                   "hall.\n",
-                   start.addDays(-9)));
-  App app(data);
-  QQuickWindow *window = app.load(size);
-  QVERIFY(window);
-  QVERIFY(QTest::qWaitForWindowExposed(window));
-  auto *list = window->findChild<QQuickItem *>(u"noteList"_s);
-  QVERIFY(list);
-  QTRY_COMPARE(list->property("count").toInt(), 5);
-  auto *notes = list->property("model").value<NoteListModel *>();
-  QVERIFY(notes);
-
-  if (state == u"note"_s) {
-    app.workspace().setNotePath(u"budget.md"_s);
-    QTRY_COMPARE(app.workspace().notePath(), u"budget.md"_s);
-  } else if (state == u"sidebar"_s) {
-    auto *shell = window->findChild<QObject *>(u"shell"_s);
-    auto *drawer = window->findChild<QObject *>(u"sidebarDrawer"_s);
-    QVERIFY(shell);
-    QVERIFY(drawer);
-    QVERIFY(shell->setProperty("sidebarOpen", true));
-    QTRY_VERIFY(drawer->property("opened").toBool());
-  } else if (state == u"selection"_s) {
-    notes->toggleSelected(2);
-    notes->toggleSelected(3);
-  } else if (state == u"new note"_s) {
-    auto *dialog = window->findChild<QQuickItem *>(u"newNoteDialog"_s);
-    QVERIFY(dialog);
-    QVERIFY(QMetaObject::invokeMethod(dialog, "open"));
-    QTRY_VERIFY(dialog->property("opened").toBool());
-    for (const char key : {'T', 'r', 'i', 'p', '?'}) {
-      QTest::keyClick(window, key);
-    }
-  } else if (state == u"repositories"_s || state == u"form"_s) {
-    auto *sidebar = window->findChild<QQuickItem *>(u"sidebar"_s);
-    QVERIFY(sidebar);
-    QVERIFY(QMetaObject::invokeMethod(sidebar, "repositoriesRequested"));
-    QTRY_VERIFY(window->findChild<QQuickItem *>(u"repositoriesPage"_s));
-    if (state == u"form"_s) {
-      auto *page = window->findChild<QQuickItem *>(u"repositoriesPage"_s);
-      QVERIFY(QMetaObject::invokeMethod(
-          page, "formRequested",
-          Q_ARG(QString, app.workspace().repositoryId())));
-      QTRY_VERIFY(window->findChild<QQuickItem *>(u"repositoryForm"_s));
-    }
-  } else if (state == u"settings"_s) {
-    auto *sidebar = window->findChild<QQuickItem *>(u"sidebar"_s);
-    QVERIFY(sidebar);
-    QVERIFY(QMetaObject::invokeMethod(sidebar, "settingsRequested"));
-    QTRY_VERIFY(window->findChild<QQuickItem *>(u"configurationPage"_s));
-  } else if (state == u"viewer"_s) {
-    QVERIFY(writeDialect(data, *repository));
-    app.workspace().setNotePath(u"Viewer/dialect.md"_s);
-    QTRY_COMPARE(app.workspace().notePath(), u"Viewer/dialect.md"_s);
-  } else if (state == u"bin"_s) {
-    notes->moveToBin({u"ideas.md"_s, u"Journal"_s});
-    QTRY_COMPARE(list->property("count").toInt(), 3);
-    auto *sidebar = window->findChild<QQuickItem *>(u"sidebar"_s);
-    QVERIFY(sidebar);
-    QVERIFY(QMetaObject::invokeMethod(sidebar, "binRequested"));
-    QTRY_VERIFY(window->findChild<QQuickItem *>(u"binItems"_s));
-    auto *items = window->findChild<QQuickItem *>(u"binItems"_s);
-    QTRY_COMPARE(items->property("count").toInt(), 2);
-  }
-  // Transitions of popups and pages end.
-  QTest::qWait(500);
-
-  const QImage image = window->grabWindow();
-  QVERIFY(!image.isNull());
-  QVERIFY(image.save(QDir(folder).filePath(
-      u"main-%1.png"_s.arg(QString::fromLatin1(QTest::currentDataTag())))));
 }
 
 QTEST_MAIN(tst_App)

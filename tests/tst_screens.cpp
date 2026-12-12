@@ -1,0 +1,823 @@
+#include "appdata.h"
+#include "apppaths.h"
+#include "appwindow.h"
+#include "gitlibrary.h"
+#include "gittesting.h"
+#include "knownhosts.h"
+#include "notelistmodel.h"
+#include "repository.h"
+#include "repositoryregistry.h"
+#include "sshkeys.h"
+#include "syncservice.h"
+#include "testhelpers.h"
+#include "workspace.h"
+
+#include <QByteArray>
+#include <QDir>
+#include <QFuture>
+#include <QList>
+#include <QMetaObject>
+#include <QObject>
+#include <QQmlContext>
+#include <QQmlEngine>
+#include <QQmlProperty>
+#include <QQuickItem>
+#include <QQuickStyle>
+#include <QQuickWindow>
+#include <QRegularExpression>
+#include <QSize>
+#include <QString>
+#include <QStringList>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QtQuickTest/quicktest.h>
+
+#include <algorithm>
+#include <array>
+#include <expected>
+#include <optional>
+#include <tuple>
+#include <utility>
+
+using namespace Qt::StringLiterals;
+
+namespace {
+
+// ControlSize.Touch of QtUiLib.
+constexpr int touchSize = 4;
+constexpr QSize phone(360, 640);
+
+// The look of a window: its size, the size of its controls and its scheme.
+struct Look {
+  const char *name = nullptr;
+  QSize size;
+  bool touch = false;
+  bool dark = false;
+};
+
+constexpr std::array looks{
+    Look{.name = "360-light", .size = {360, 640}, .touch = true, .dark = false},
+    Look{.name = "360-dark", .size = {360, 640}, .touch = true, .dark = true},
+    Look{
+        .name = "800-light", .size = {800, 600}, .touch = false, .dark = false},
+    Look{.name = "1280-light",
+         .size = {1280, 800},
+         .touch = false,
+         .dark = false},
+    Look{
+        .name = "1280-dark", .size = {1280, 800}, .touch = false, .dark = true},
+};
+
+// A data folder with one repository: folders, 30 notes with tags and links,
+// and the note `Viewer/dialect.md` with each element of the dialect.
+class Fixture {
+public:
+  // With `synced`, the repository syncs with a bare remote.
+  explicit Fixture(bool synced) {
+    auto repository = m_data.addRepository(u"Notes"_s);
+    if (!repository || !writeNotes(*repository) ||
+        !writeDialect(m_data, *repository) ||
+        (synced && !setRemote(*repository))) {
+      return;
+    }
+    m_repository = *std::move(repository);
+  }
+
+  [[nodiscard]] bool isValid() const { return m_repository.has_value(); }
+  [[nodiscard]] const AppData &data() const { return m_data; }
+  [[nodiscard]] const Repository &repository() const { return *m_repository; }
+
+private:
+  bool writeNotes(const Repository &repository) {
+    static constexpr std::array folders{"Projects", "Journal", "Reading",
+                                        "Archive/2025", ""};
+    static constexpr std::array tags{"work", "home", "books", "ideas",
+                                     "travel"};
+    for (int number = 1; number <= 30; ++number) {
+      const QString folder = QString::fromLatin1(
+          folders.at(static_cast<size_t>(number) % folders.size()));
+      const QString name = u"Note %1.md"_s.arg(number);
+      const QByteArray tag = tags.at(static_cast<size_t>(number) % tags.size());
+      const QByteArray text =
+          "---\ntags: [" + tag + "]\n---\n# Note " +
+          QByteArray::number(number) +
+          "\n\nA few lines about this and that, with a link to [[Note " +
+          QByteArray::number((number % 30) + 1) +
+          "]] and one to [[dialect]]. #" + tag + "\n";
+      if (!m_data.put(repository,
+                      folder.isEmpty() ? name : folder + u'/' + name, text,
+                      thursdayMorning().addDays(-number))) {
+        return false;
+      }
+    }
+    return m_data.put(repository, u"Projects/Plan.md"_s,
+                      "# Plan\n\nThe steps, see [[dialect]].\n");
+  }
+
+  bool setRemote(const Repository &repository) {
+    const QString remote = m_remote.filePath(u"remote.git"_s);
+    if (!m_remote.isValid() || !makeBareRemote(remote)) {
+      return false;
+    }
+    auto registry = RepositoryRegistry::load(AppPaths(m_data.path()));
+    SyncSettings sync;
+    sync.remoteUrl = remote;
+    sync.branch = u"main"_s;
+    return registry && registry->setSync(repository.id, sync).has_value();
+  }
+
+  AppData m_data;
+  QTemporaryDir m_remote;
+  std::optional<Repository> m_repository;
+};
+
+// The window of a screen, and the objects that a screen needs.
+struct Screen {
+  App *app;
+  QQuickWindow *window;
+};
+
+template <typename T = QQuickItem>
+T *named(Screen screen, const QString &name) {
+  return screen.window->findChild<T *>(name);
+}
+
+// The pages of the sidebar end their transitions.
+bool pagesSettle(Screen screen) {
+  auto *pages = named(screen, u"pages"_s);
+  return pages != nullptr &&
+         QTest::qWaitFor([pages] { return !pages->property("busy").toBool(); });
+}
+
+bool openNote(Screen screen, const QString &path) {
+  Workspace &workspace = screen.app->workspace();
+  if (!QTest::qWaitFor(
+          [&workspace] { return !workspace.repositoryId().isEmpty(); })) {
+    return false;
+  }
+  workspace.setNotePath(path);
+  auto *view = named(screen, u"markdownView"_s);
+  return view != nullptr && QTest::qWaitFor([&workspace, view, &path] {
+           return workspace.notePath() == path &&
+                  view->property("count").toInt() > 0;
+         });
+}
+
+bool openDialect(Screen screen) {
+  return openNote(screen, u"Viewer/dialect.md"_s);
+}
+
+// Emits the signal `request` of the sidebar, and waits for the page named
+// `page`.
+bool openPage(Screen screen, const char *request, const QString &page) {
+  auto *sidebar = named(screen, u"sidebar"_s);
+  return sidebar != nullptr && QMetaObject::invokeMethod(sidebar, request) &&
+         QTest::qWaitFor(
+             [&screen, &page] { return named(screen, page) != nullptr; }) &&
+         pagesSettle(screen);
+}
+
+bool waitOpened(const QObject *popup) {
+  return popup != nullptr && QTest::qWaitFor([popup] {
+           return popup->property("opened").toBool();
+         });
+}
+
+bool openDialog(Screen screen, const QString &name) {
+  auto *dialog = named<QObject>(screen, name);
+  return dialog != nullptr && QMetaObject::invokeMethod(dialog, "open") &&
+         waitOpened(dialog);
+}
+
+bool openSidebar(Screen screen) {
+  auto *shell = named<QObject>(screen, u"shell"_s);
+  return shell != nullptr && shell->setProperty("sidebarOpen", true) &&
+         waitOpened(named<QObject>(screen, u"sidebarDrawer"_s));
+}
+
+// Shows tab `tab` of the right panel, in its drawer under 1200 px.
+bool openRightPanel(Screen screen, int tab) {
+  if (!openDialect(screen)) {
+    return false;
+  }
+  if (screen.window->width() < 1200) {
+    auto *shell = named<QObject>(screen, u"shell"_s);
+    if (shell == nullptr || !shell->setProperty("rightPanelOpen", true) ||
+        !waitOpened(named<QObject>(screen, u"rightDrawer"_s))) {
+      return false;
+    }
+  }
+  auto *tabs = named(screen, u"rightPanelTabs"_s);
+  return tabs != nullptr && tabs->setProperty("currentIndex", tab);
+}
+
+bool openEditor(Screen screen) {
+  auto *pane = named(screen, u"notePane"_s);
+  auto *text = named(screen, u"editorText"_s);
+  return openDialect(screen) && pane != nullptr && text != nullptr &&
+         QMetaObject::invokeMethod(pane, "setEditing", Q_ARG(bool, true)) &&
+         QTest::qWaitFor([text] { return text->hasActiveFocus(); });
+}
+
+bool openPicker(Screen screen) {
+  if (!openEditor(screen)) {
+    return false;
+  }
+  for (const char key : {'[', '[', 'N', 'o'}) {
+    QTest::keyClick(screen.window, key);
+  }
+  return waitOpened(named<QObject>(screen, u"picker"_s));
+}
+
+bool openEditorFind(Screen screen) {
+  auto *pane = named(screen, u"notePane"_s);
+  return openEditor(screen) && QMetaObject::invokeMethod(pane, "openFind");
+}
+
+bool openFocusMode(Screen screen) {
+  auto *editor = named(screen, u"noteEditor"_s);
+  return openEditor(screen) && editor->setProperty("focusMode", true);
+}
+
+// The editor saves over a change of another app, and keeps its text in a
+// conflict copy.
+bool makeConflict(Screen screen, const Fixture &fixture) {
+  screen.app->configuration().setAutoSavePause(50);
+  if (!openEditor(screen)) {
+    return false;
+  }
+  if (!fixture.data().put(fixture.repository(), u"Viewer/dialect.md"_s,
+                          "# Theirs\n", thursdayMorning().addDays(1))) {
+    return false;
+  }
+  screen.app->workspace().refresh();
+  QTest::keyClick(screen.window, 'x');
+  auto *banner = named(screen, u"conflictBanner"_s);
+  return banner != nullptr &&
+         QTest::qWaitFor([banner] { return banner->isVisible(); });
+}
+
+bool openSearch(Screen screen) {
+  if (!typeSearch(screen.window, "note"_L1)) {
+    return false;
+  }
+  QTest::keyClick(screen.window, Qt::Key_Return);
+  auto *results = named(screen, u"searchResults"_s);
+  return results != nullptr && QTest::qWaitFor([results] {
+           return results->property("count").toInt() > 0;
+         });
+}
+
+bool openRepositoryForm(Screen screen) {
+  if (!openPage(screen, "repositoriesRequested", u"repositoriesPage"_s)) {
+    return false;
+  }
+  auto *page = named(screen, u"repositoriesPage"_s);
+  return QMetaObject::invokeMethod(
+             page, "formRequested",
+             Q_ARG(QString, screen.app->workspace().repositoryId())) &&
+         QTest::qWaitFor([&screen] {
+           return named(screen, u"repositoryForm"_s) != nullptr;
+         }) &&
+         pagesSettle(screen);
+}
+
+bool openBin(Screen screen) {
+  auto *list = named(screen, u"noteList"_s);
+  auto *notes = list == nullptr
+                    ? nullptr
+                    : list->property("model").value<NoteListModel *>();
+  if (notes == nullptr || !QTest::qWaitFor([list] {
+        return list->property("count").toInt() > 0;
+      })) {
+    return false;
+  }
+  // A reset of the list while it makes the rows of its buffer prints
+  // "DelegateModel::cancel: index out range" (Qt 6.12).
+  if (!QTest::qWaitFor([list] {
+        QQuickItem *last = nullptr;
+        QMetaObject::invokeMethod(
+            list, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, last),
+            Q_ARG(int, list->property("count").toInt() - 1));
+        return last != nullptr;
+      })) {
+    return false;
+  }
+  notes->moveToBin({u"Note 4.md"_s, u"Reading"_s});
+  if (!openPage(screen, "binRequested", u"recycleBinPage"_s)) {
+    return false;
+  }
+  auto *items = named(screen, u"binItems"_s);
+  return items != nullptr && QTest::qWaitFor([items] {
+           return items->property("count").toInt() == 2;
+         });
+}
+
+// Opens the page `page` of the sidebar, then emits its signal `request` and
+// waits for the page named `child`.
+bool openChildPage(Screen screen, const char *request, const QString &child) {
+  const auto [sidebarRequest, page] =
+      child == u"syncLogPage"_s
+          ? std::pair("syncRequested", u"syncPage"_s)
+          : std::pair("settingsRequested", u"configurationPage"_s);
+  if (!openPage(screen, sidebarRequest, page)) {
+    return false;
+  }
+  return QMetaObject::invokeMethod(named(screen, page), request) &&
+         QTest::qWaitFor(
+             [&screen, &child] { return named(screen, child) != nullptr; }) &&
+         pagesSettle(screen);
+}
+
+bool askHostKey(Screen screen) {
+  const QList<QByteArray> line =
+      QByteArray(testkeys::ed25519OpenSsh.publicLine.latin1()).split(' ');
+  const HostKey key{.host = u"[git.example.com]:2222"_s,
+                    .type = QString::fromLatin1(line.at(0)),
+                    .key = QByteArray::fromBase64(line.at(1))};
+  std::ignore = screen.app->service().askHostKey(key);
+  return waitOpened(named<QObject>(screen, u"hostKeyDialog"_s));
+}
+
+bool openNoteDialog(Screen screen, const QString &name) {
+  return openDialect(screen) && openDialog(screen, name);
+}
+
+// A screen of the app, and how a test reaches it.
+struct ScreenSpec {
+  const char *name = nullptr;
+  // The object name of the dialog that the screen shows, or null.
+  const char *dialog = nullptr;
+  bool synced = false;
+  bool (*show)(Screen, const Fixture &) = nullptr;
+};
+
+constexpr std::array screens{
+    ScreenSpec{.name = "list",
+               .dialog = nullptr,
+               .synced = false,
+               .show = [](Screen, const Fixture &) { return true; }},
+    ScreenSpec{.name = "list-compact",
+               .dialog = nullptr,
+               .synced = false,
+               .show =
+                   [](Screen screen, const Fixture &) {
+                     screen.app->configuration().setListLayout(
+                         AppConfiguration::ListLayout::Compact);
+                     return true;
+                   }},
+    ScreenSpec{.name = "selection",
+               .dialog = nullptr,
+               .synced = false,
+               .show =
+                   [](Screen screen, const Fixture &) {
+                     auto *list = named(screen, u"noteList"_s);
+                     auto *notes =
+                         list->property("model").value<NoteListModel *>();
+                     if (!QTest::qWaitFor([list] {
+                           return list->property("count").toInt() > 3;
+                         })) {
+                       return false;
+                     }
+                     notes->toggleSelected(1);
+                     notes->toggleSelected(3);
+                     return true;
+                   }},
+    ScreenSpec{.name = "sidebar",
+               .dialog = nullptr,
+               .synced = false,
+               .show =
+                   [](Screen screen, const Fixture &) {
+                     return screen.window->width() >= 900 ||
+                            openSidebar(screen);
+                   }},
+    ScreenSpec{.name = "viewer",
+               .dialog = nullptr,
+               .synced = false,
+               .show = [](Screen screen,
+                          const Fixture &) { return openDialect(screen); }},
+    ScreenSpec{
+        .name = "outline",
+        .dialog = nullptr,
+        .synced = false,
+        .show = [](Screen screen,
+                   const Fixture &) { return openRightPanel(screen, 0); }},
+    ScreenSpec{
+        .name = "backlinks",
+        .dialog = nullptr,
+        .synced = false,
+        .show = [](Screen screen,
+                   const Fixture &) { return openRightPanel(screen, 1); }},
+    ScreenSpec{
+        .name = "tags",
+        .dialog = nullptr,
+        .synced = false,
+        .show = [](Screen screen,
+                   const Fixture &) { return openRightPanel(screen, 2); }},
+    ScreenSpec{.name = "editor",
+               .dialog = nullptr,
+               .synced = false,
+               .show = [](Screen screen,
+                          const Fixture &) { return openEditor(screen); }},
+    ScreenSpec{.name = "picker",
+               .dialog = nullptr,
+               .synced = false,
+               .show = [](Screen screen,
+                          const Fixture &) { return openPicker(screen); }},
+    ScreenSpec{.name = "editor-find",
+               .dialog = nullptr,
+               .synced = false,
+               .show = [](Screen screen,
+                          const Fixture &) { return openEditorFind(screen); }},
+    ScreenSpec{.name = "focus-mode",
+               .dialog = nullptr,
+               .synced = false,
+               .show = [](Screen screen,
+                          const Fixture &) { return openFocusMode(screen); }},
+    ScreenSpec{.name = "conflict-copy",
+               .dialog = nullptr,
+               .synced = false,
+               .show = makeConflict},
+    ScreenSpec{.name = "search",
+               .dialog = nullptr,
+               .synced = false,
+               .show = [](Screen screen,
+                          const Fixture &) { return openSearch(screen); }},
+    ScreenSpec{.name = "repositories",
+               .dialog = nullptr,
+               .synced = false,
+               .show =
+                   [](Screen screen, const Fixture &) {
+                     return openPage(screen, "repositoriesRequested",
+                                     u"repositoriesPage"_s);
+                   }},
+    ScreenSpec{
+        .name = "repository-form",
+        .dialog = nullptr,
+        .synced = false,
+        .show = [](Screen screen,
+                   const Fixture &) { return openRepositoryForm(screen); }},
+    ScreenSpec{.name = "configuration",
+               .dialog = nullptr,
+               .synced = false,
+               .show =
+                   [](Screen screen, const Fixture &) {
+                     return openPage(screen, "settingsRequested",
+                                     u"configurationPage"_s);
+                   }},
+    ScreenSpec{
+        .name = "recycle-bin",
+        .dialog = nullptr,
+        .synced = false,
+        .show = [](Screen screen, const Fixture &) { return openBin(screen); }},
+    ScreenSpec{.name = "git-setup",
+               .dialog = nullptr,
+               .synced = false,
+               .show =
+                   [](Screen screen, const Fixture &) {
+                     return openPage(screen, "syncRequested", u"syncPage"_s);
+                   }},
+    ScreenSpec{.name = "sync",
+               .dialog = nullptr,
+               .synced = true,
+               .show =
+                   [](Screen screen, const Fixture &) {
+                     return openPage(screen, "syncRequested", u"syncPage"_s);
+                   }},
+    ScreenSpec{.name = "sync-log",
+               .dialog = nullptr,
+               .synced = true,
+               .show =
+                   [](Screen screen, const Fixture &) {
+                     return openChildPage(screen, "logRequested",
+                                          u"syncLogPage"_s);
+                   }},
+    ScreenSpec{.name = "key-manager",
+               .dialog = nullptr,
+               .synced = false,
+               .show =
+                   [](Screen screen, const Fixture &) {
+                     return openChildPage(screen, "keysRequested",
+                                          u"keyManagerPage"_s);
+                   }},
+    ScreenSpec{.name = "github-account",
+               .dialog = nullptr,
+               .synced = false,
+               .show =
+                   [](Screen screen, const Fixture &) {
+                     return openChildPage(screen, "gitHubRequested",
+                                          u"gitHubAccountPage"_s);
+                   }},
+    ScreenSpec{.name = "github-picker",
+               .dialog = "gitHubPicker",
+               .synced = false,
+               .show =
+                   [](Screen screen, const Fixture &) {
+                     return openDialog(screen, u"gitHubPicker"_s);
+                   }},
+    ScreenSpec{.name = "new-note",
+               .dialog = "newNoteDialog",
+               .synced = false,
+               .show =
+                   [](Screen screen, const Fixture &) {
+                     return openDialog(screen, u"newNoteDialog"_s);
+                   }},
+    ScreenSpec{.name = "rename",
+               .dialog = "noteRenameDialog",
+               .synced = false,
+               .show =
+                   [](Screen screen, const Fixture &) {
+                     return openNoteDialog(screen, u"noteRenameDialog"_s);
+                   }},
+    ScreenSpec{.name = "delete",
+               .dialog = "noteDeleteDialog",
+               .synced = false,
+               .show =
+                   [](Screen screen, const Fixture &) {
+                     return openNoteDialog(screen, u"noteDeleteDialog"_s);
+                   }},
+    ScreenSpec{.name = "note-info",
+               .dialog = "noteInfoDialog",
+               .synced = false,
+               .show =
+                   [](Screen screen, const Fixture &) {
+                     return openNoteDialog(screen, u"noteInfoDialog"_s);
+                   }},
+    ScreenSpec{.name = "sync-stopped",
+               .dialog = "syncStoppedDialog",
+               .synced = true,
+               .show =
+                   [](Screen screen, const Fixture &) {
+                     return openDialog(screen, u"syncStoppedDialog"_s);
+                   }},
+    ScreenSpec{.name = "host-key",
+               .dialog = "hostKeyDialog",
+               .synced = false,
+               .show = [](Screen screen,
+                          const Fixture &) { return askHostKey(screen); }},
+};
+
+// Gives `window` the size of its controls and its scheme.
+bool applyLook(QQuickWindow *window, const Look &look) {
+  QQmlContext *context = qmlContext(window);
+  return (!look.touch || QQmlProperty(window, u"Theme.componentSize"_s, context)
+                             .write(touchSize)) &&
+         QQmlProperty(window, u"Theme.colorScheme"_s, context)
+             .write(static_cast<int>(look.dark ? Qt::ColorScheme::Dark
+                                               : Qt::ColorScheme::Light));
+}
+
+// Loads the main window of `app` in `look`, and shows the screen `spec` there.
+QQuickWindow *showScreen(App &app, const Fixture &fixture,
+                         const ScreenSpec &spec, const Look &look) {
+  QQuickWindow *window = app.load(look.size);
+  if (window == nullptr || !QTest::qWaitForWindowExposed(window) ||
+      !applyLook(window, look)) {
+    return nullptr;
+  }
+  const Screen screen{.app = &app, .window = window};
+  auto *list = named(screen, u"noteList"_s);
+  if (list == nullptr || !QTest::qWaitFor([list] {
+        return list->property("count").toInt() > 0;
+      })) {
+    return nullptr;
+  }
+  if (!spec.show(screen, fixture) || !pagesSettle(screen) ||
+      !QQuickTest::qWaitForPolish(window)) {
+    return nullptr;
+  }
+  return window;
+}
+
+// Object names of items that scroll sideways on purpose.
+bool scrollsSideways(const QQuickItem *item) {
+  static const QStringList names{u"codeFlickable"_s, u"tableFlickable"_s,
+                                 u"editorToolbar"_s, u"breadcrumb"_s,
+                                 u"searchChips"_s};
+  return names.contains(item->objectName());
+}
+
+// The visible items below the content of `window` that reach past its left or
+// right edge, without the content of an item that scrolls sideways. A page that
+// scrolls up and down clips its content, so the walk goes into clipped items.
+QStringList itemsWiderThan(QQuickWindow *window) {
+  QList<QQuickItem *> items{window->contentItem()};
+  for (qsizetype next = 0; next < items.size(); ++next) {
+    if (scrollsSideways(items.at(next))) {
+      continue;
+    }
+    const QList<QQuickItem *> children = items.at(next)->childItems();
+    for (QQuickItem *child : children) {
+      if (child->isVisible()) {
+        items.append(child);
+      }
+    }
+  }
+  QStringList wide;
+  wide.reserve(items.size());
+  for (const QQuickItem *item : std::as_const(items)) {
+    const QRectF rect = sceneRect(item);
+    if (rect.width() > 0 &&
+        (rect.left() < -0.5 || rect.right() > window->width() + 0.5)) {
+      wide.append(u"%1 %2 from %3 to %4"_s.arg(
+          QString::fromLatin1(item->metaObject()->className()),
+          item->objectName(), QString::number(rect.left()),
+          QString::number(rect.right())));
+    }
+  }
+  return wide;
+}
+
+// The open popups of the dialog `dialog`, as their backgrounds.
+QList<QQuickItem *> openPopupsOf(const QObject *dialog) {
+  const QList<QObject *> children =
+      dialog->findChildren<QObject *>(Qt::FindDirectChildrenOnly);
+  QList<QQuickItem *> backgrounds;
+  backgrounds.reserve(children.size());
+  for (const QObject *child : children) {
+    auto *background = child->property("background").value<QQuickItem *>();
+    if (qobject_cast<const QQuickItem *>(child) == nullptr &&
+        child->property("opened").toBool() && background != nullptr) {
+      backgrounds.append(background);
+    }
+  }
+  return backgrounds;
+}
+
+void addScreenRows(bool dialogsOnly) {
+  QTest::addColumn<int>("screen");
+  for (size_t index = 0; index < screens.size(); ++index) {
+    if (!dialogsOnly || screens.at(index).dialog != nullptr) {
+      QTest::newRow(screens.at(index).name) << static_cast<int>(index);
+    }
+  }
+}
+
+} // namespace
+
+class tst_Screens : public QObject {
+  Q_OBJECT
+
+private Q_SLOTS:
+  void initTestCase();
+  void init();
+  void eachScreenLoadsWithNoWarning_data();
+  void eachScreenLoadsWithNoWarning();
+  void noItemIsWiderThanTheWindowAt360_data();
+  void noItemIsWiderThanTheWindowAt360();
+  void dialogsAreSheetsUnder600_data();
+  void dialogsAreSheetsUnder600();
+  void taskBoxStaysBetweenTheColumnAndItsText();
+  void saveShots_data();
+  void saveShots();
+
+private:
+  GitLibrary m_gitLibrary;
+  QTemporaryDir m_emptyGitConfiguration;
+};
+
+void tst_Screens::initTestCase() {
+  QQuickStyle::setStyle(u"QtUiLib"_s);
+  QVERIFY(m_emptyGitConfiguration.isValid());
+  QVERIFY(isolateGitConfiguration(m_emptyGitConfiguration.path()));
+}
+
+void tst_Screens::init() {
+  // On macOS the offscreen platform has no font family "Sans Serif", and Qt
+  // warns once.
+  QTest::failOnWarning(QRegularExpression(
+      uR"(^(?!Populating font family aliases took \d+ ms\. )"
+      uR"(Replace uses of missing font family "Sans Serif"))"_s));
+}
+
+void tst_Screens::eachScreenLoadsWithNoWarning_data() { addScreenRows(false); }
+
+void tst_Screens::eachScreenLoadsWithNoWarning() {
+  QFETCH(int, screen);
+  const ScreenSpec &spec = screens.at(static_cast<size_t>(screen));
+  const Fixture fixture(spec.synced);
+  QVERIFY(fixture.isValid());
+  App app(fixture.data());
+  QVERIFY(showScreen(app, fixture, spec, looks.front()));
+}
+
+void tst_Screens::noItemIsWiderThanTheWindowAt360_data() {
+  addScreenRows(false);
+}
+
+void tst_Screens::noItemIsWiderThanTheWindowAt360() {
+  QFETCH(int, screen);
+  const ScreenSpec &spec = screens.at(static_cast<size_t>(screen));
+  const Fixture fixture(spec.synced);
+  QVERIFY(fixture.isValid());
+  App app(fixture.data());
+  QQuickWindow *window = showScreen(app, fixture, spec, looks.front());
+  QVERIFY(window);
+  QCOMPARE(window->size(), phone);
+
+  const QStringList wide = itemsWiderThan(window);
+
+  QVERIFY2(wide.isEmpty(), qPrintable(wide.join(u"; "_s)));
+}
+
+void tst_Screens::dialogsAreSheetsUnder600_data() { addScreenRows(true); }
+
+void tst_Screens::dialogsAreSheetsUnder600() {
+  QFETCH(int, screen);
+  const ScreenSpec &spec = screens.at(static_cast<size_t>(screen));
+  const Fixture fixture(spec.synced);
+  QVERIFY(fixture.isValid());
+  App app(fixture.data());
+  QQuickWindow *window = showScreen(app, fixture, spec, looks.front());
+  QVERIFY(window);
+  const auto *dialog =
+      window->findChild<QObject *>(QString::fromLatin1(spec.dialog));
+  QVERIFY(dialog);
+
+  const QList<QQuickItem *> popups = openPopupsOf(dialog);
+
+  QCOMPARE(popups.size(), 1);
+  const QRectF rect = sceneRect(popups.constFirst());
+  QCOMPARE(rect.left(), 0.0);
+  QCOMPARE(rect.right(), static_cast<qreal>(window->width()));
+}
+
+// The box of a task sits between the left edge of the text column and its
+// own text.
+void tst_Screens::taskBoxStaysBetweenTheColumnAndItsText() {
+  const auto *const viewer =
+      std::ranges::find_if(screens, [](const ScreenSpec &spec) {
+        return qstrcmp(spec.name, "viewer") == 0;
+      });
+  const Fixture fixture(false);
+  QVERIFY(fixture.isValid());
+  App app(fixture.data());
+  QQuickWindow *window = showScreen(app, fixture, *viewer, looks.front());
+  QVERIFY(window);
+  QList<QQuickItem *> texts = visibleTree(window->contentItem());
+  QList<QQuickItem *> boxes = texts;
+  texts.removeIf([](const QQuickItem *item) {
+    return item->objectName() != u"rowText"_s;
+  });
+  boxes.removeIf([](const QQuickItem *item) {
+    return item->objectName() != u"taskBox"_s;
+  });
+  QVERIFY(!texts.isEmpty());
+  QCOMPARE(boxes.size(), 2);
+
+  const qreal column =
+      sceneRect(*std::ranges::min_element(texts, {},
+                                          [](const QQuickItem *text) {
+                                            return sceneRect(text).left();
+                                          }))
+          .left();
+
+  for (const QQuickItem *box : std::as_const(boxes)) {
+    const auto *text = box->parentItem()->findChild<QQuickItem *>(u"rowText"_s);
+    QVERIFY(text);
+    QCOMPARE_GE(sceneRect(box).left(), column);
+    QCOMPARE_LE(sceneRect(box).right(), sceneRect(text).left());
+  }
+}
+
+void tst_Screens::saveShots_data() {
+  QTest::addColumn<int>("look");
+  QTest::addColumn<int>("screen");
+  for (size_t look = 0; look < looks.size(); ++look) {
+    for (size_t index = 0; index < screens.size(); ++index) {
+      const QByteArray name =
+          QByteArray(looks.at(look).name) + '-' + screens.at(index).name;
+      QTest::newRow(name.constData())
+          << static_cast<int>(look) << static_cast<int>(index);
+    }
+  }
+}
+
+// Not a test: with QTZETTEL_SHOTS set to a folder, saves each screen there as
+// a PNG file, for the review by eye.
+void tst_Screens::saveShots() {
+  QFETCH(int, look);
+  QFETCH(int, screen);
+  const QString folder = qEnvironmentVariable("QTZETTEL_SHOTS");
+  if (folder.isEmpty()) {
+    QSKIP("QTZETTEL_SHOTS names no folder");
+  }
+  const ScreenSpec &spec = screens.at(static_cast<size_t>(screen));
+  const Fixture fixture(spec.synced);
+  QVERIFY(fixture.isValid());
+  App app(fixture.data());
+  QQuickWindow *window =
+      showScreen(app, fixture, spec, looks.at(static_cast<size_t>(look)));
+  QVERIFY(window);
+  // The fades of popups and toasts end.
+  QTest::qWait(300);
+
+  const QImage image = window->grabWindow();
+
+  QVERIFY(!image.isNull());
+  QVERIFY(image.save(QDir(folder).filePath(
+      QString::fromLatin1(QTest::currentDataTag()) + u".png"_s)));
+}
+
+QTEST_MAIN(tst_Screens)
+#include "tst_screens.moc"

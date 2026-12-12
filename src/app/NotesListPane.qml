@@ -182,8 +182,9 @@ Page {
                 onClicked: notes.clearSelection()
             }
 
+            // Under 600 px the bar has room for the count only.
             Label {
-                text: qsTr("%n selected", "", notes.selectionCount)
+                text: pane.Window.width < 600 ? String(notes.selectionCount) : qsTr("%n selected", "", notes.selectionCount)
                 elide: Text.ElideRight
                 Layout.fillWidth: true
             }
