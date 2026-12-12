@@ -331,7 +331,6 @@ Page {
 
                     TapHandler {
                         acceptedButtons: Qt.RightButton
-                        // Touch taps reach a handler of any button.
                         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                         onTapped: pane.openRowMenu(folderRow.index, folderRow.kind, false, false)
                     }
@@ -363,7 +362,6 @@ Page {
 
                     TapHandler {
                         acceptedButtons: Qt.RightButton
-                        // Touch taps reach a handler of any button.
                         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                         onTapped: pane.openRowMenu(noteRow.index, noteRow.kind, noteRow.pinned, noteRow.bookmarked)
                     }
@@ -414,7 +412,6 @@ Page {
 
         TapHandler {
             acceptedButtons: Qt.RightButton
-            // Touch taps reach a handler of any button.
             acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
             onTapped: addMenu.popup()
         }
