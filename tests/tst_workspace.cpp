@@ -108,6 +108,7 @@ private Q_SLOTS:
   void startSkipsARepositoryWhoseStateCannotOpen();
   void failedSaveShowsWhatTheListHolds();
   void closeDuringAReadKeepsTheNoteClosed();
+  void renameUpdatesTheIndexWhenTheLocalStateFails();
 };
 
 namespace {
@@ -609,6 +610,30 @@ void tst_Workspace::closeDuringAReadKeepsTheNoteClosed() {
 
   QVERIFY(workerIsIdle(session.workspace()));
   QCOMPARE(session.workspace().notePath(), QString());
+}
+
+void tst_Workspace::renameUpdatesTheIndexWhenTheLocalStateFails() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "# Note\n"));
+  Session session(data);
+  QSignalSpy failures(&session.workspace(), &Workspace::failed);
+  QTRY_COMPARE(session.notes().rowCount(), 1);
+  // An open gives the note a row in the local state.
+  session.workspace().setNotePath(u"note.md"_s);
+  QTRY_COMPARE(session.workspace().notePath(), u"note.md"_s);
+  // SQLite cannot write its journal in a folder that is read-only.
+  const PermissionChange readOnly(QDir(data.path()).filePath(u"state"_s),
+                                  QFileDevice::ReadOwner |
+                                      QFileDevice::ExeOwner);
+  QVERIFY(readOnly.isSet());
+
+  session.notes().rename(u"note.md"_s, u"other"_s);
+
+  QTRY_COMPARE(failures.count(), 1);
+  QTRY_COMPARE(pathsOf(session.notes()), QStringList{u"other.md"_s});
 }
 
 QTEST_GUILESS_MAIN(tst_Workspace)

@@ -457,9 +457,7 @@ std::expected<NotesChange, QString> renameOn(WorkerState &state,
     return std::unexpected(renamed.error());
   }
   const PathChange change{.from = renaming.path, .to = *renamed};
-  if (const auto moved = open.state.move(change); !moved) {
-    return std::unexpected(moved.error());
-  }
+  const QString stateError = open.state.move(change).error_or({});
   if (folder) {
     if (const auto scanned = open.index.scan(); !scanned) {
       return std::unexpected(scanned.error());
@@ -470,6 +468,9 @@ std::expected<NotesChange, QString> renameOn(WorkerState &state,
         return std::unexpected(updated.error());
       }
     }
+  }
+  if (!stateError.isEmpty()) {
+    return std::unexpected(stateError);
   }
   return NotesChange{.created = {}, .moved = {change}, .removed = {}};
 }
