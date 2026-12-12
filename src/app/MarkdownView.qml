@@ -25,7 +25,7 @@ ListView {
     // The source line at the top of the view before a reset of the rows.
     property int keptLine: -1
 
-    // NOTE-03: phase 5 opens edit mode.
+    // NOTE-03
     signal editRequested
     signal failed(message: string)
     signal notified(message: string)
@@ -47,6 +47,11 @@ ListView {
 
     function topRow(): int {
         return view.indexAt(1, view.contentY + view.topMargin + 1);
+    }
+
+    // The first source line of the row at the top.
+    function topLine(): int {
+        return document.lineAt(view.topRow());
     }
 
     function zoomBy(factor: real) {

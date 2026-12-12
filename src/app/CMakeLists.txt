@@ -3,7 +3,7 @@ qtuilib_phosphor_icons(phosphor_icons
     archive arrow-bend-up-right arrow-clockwise arrow-counter-clockwise arrow-down arrow-left
     arrow-up arrows-clockwise bookmark-simple books caret-down caret-right caret-up caret-up-down
     copy dots-three-vertical eye eye-slash file file-text folder folder-open folder-plus gear info
-    lightning list magnifying-glass plus push-pin rows sidebar-simple sort-ascending
+    lightning list magnifying-glass pencil-simple plus push-pin rows sidebar-simple sort-ascending
     sort-descending trash x
 )
 set(phosphor_license ${PROJECT_SOURCE_DIR}/external/qtuilib/node_modules/@phosphor-icons/core/LICENSE)
@@ -13,7 +13,7 @@ qt_add_qml_module(qtzettel_ui
     QML_FILES
         AdaptiveDialog.qml Breadcrumb.qml CodeBlock.qml ConfigurationPage.qml ConfirmDialog.qml
         DestinationPicker.qml FolderRow.qml IconButton.qml ImageBlock.qml Main.qml
-        MarkdownView.qml NewNoteDialog.qml NoteInfoDialog.qml NotePane.qml NoteRow.qml
+        MarkdownView.qml NewNoteDialog.qml NoteEditor.qml NoteInfoDialog.qml NotePane.qml NoteRow.qml
         NotesListPane.qml RecycleBinPage.qml RenameDialog.qml RepositoriesPage.qml
         RepositoryForm.qml RightPanel.qml ShellState.qml Sidebar.qml TableBlock.qml TextBlock.qml
     SOURCES
@@ -22,6 +22,7 @@ qt_add_qml_module(qtzettel_ui
         binmodel.cpp binmodel.h
         codefont.cpp codefont.h
         destinationmodel.cpp destinationmodel.h
+        editorcontroller.cpp editorcontroller.h
         linkrouter.cpp linkrouter.h
         notedocumentmodel.cpp notedocumentmodel.h
         notelinkmodels.cpp notelinkmodels.h

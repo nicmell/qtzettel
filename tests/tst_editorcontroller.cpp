@@ -1,0 +1,293 @@
+#include "appconfiguration.h"
+#include "appdata.h"
+#include "editorcontroller.h"
+#include "testhelpers.h"
+#include "workspace.h"
+
+#include <QCoreApplication>
+#include <QDateTime>
+#include <QDir>
+#include <QFileInfo>
+#include <QMetaObject>
+#include <QObject>
+#include <QQmlComponent>
+#include <QQmlEngine>
+#include <QQuickItem>
+#include <QString>
+#include <QStringList>
+#include <QTest>
+#include <QUrl>
+#include <QUuid>
+
+#include <memory>
+
+using namespace Qt::StringLiterals;
+
+namespace {
+
+// A workspace on a data folder, and an editor of its open note in a TextEdit.
+class Editing {
+public:
+  explicit Editing(const AppData &data)
+      : m_workspace(data.path(), thursdayMorning),
+        m_configuration(data.configurationPath()) {
+    m_configuration.setAutoSavePause(20);
+    m_component.setData("import QtQuick\nTextEdit {}"_ba, QUrl());
+    m_text.reset(qobject_cast<QQuickItem *>(m_component.create()));
+    m_controller.setWorkspace(&m_workspace);
+    m_controller.setConfiguration(&m_configuration);
+    m_controller.setEditor(m_text.get());
+  }
+
+  Workspace &workspace() { return m_workspace; }
+  AppConfiguration &configuration() { return m_configuration; }
+  EditorController &controller() { return m_controller; }
+  [[nodiscard]] QQuickItem *text() const { return m_text.get(); }
+
+  // Opens the note at `path` of the open repository in edit mode.
+  [[nodiscard]] bool open(const QString &path) {
+    if (!QTest::qWaitFor(
+            [this] { return !m_workspace.repositoryId().isEmpty(); })) {
+      return false;
+    }
+    m_workspace.setNotePath(path);
+    if (!QTest::qWaitFor(
+            [this, &path] { return m_workspace.notePath() == path; })) {
+      return false;
+    }
+    m_controller.setActive(true);
+    return true;
+  }
+
+  [[nodiscard]] QString shown() const {
+    return m_text ? m_text->property("text").toString() : QString();
+  }
+
+  // Types `text` at `position`, as the user does.
+  bool type(int position, const QString &text) {
+    return QMetaObject::invokeMethod(
+        m_text.get(), "insert", Q_ARG(int, position), Q_ARG(QString, text));
+  }
+
+private:
+  Workspace m_workspace;
+  AppConfiguration m_configuration;
+  QQmlEngine m_engine;
+  QQmlComponent m_component{&m_engine};
+  std::unique_ptr<QQuickItem> m_text;
+  EditorController m_controller;
+};
+
+// Waits until the worker did each task that came before this call, and the
+// main thread took their answers.
+bool workerIsIdle(Workspace &workspace) {
+  const auto done = std::make_shared<bool>(false);
+  workspace.runOnWorker([done] {
+    QMetaObject::invokeMethod(
+        QCoreApplication::instance(), [done] { *done = true; },
+        Qt::QueuedConnection);
+  });
+  return QTest::qWaitFor([&done] { return *done; });
+}
+
+QStringList conflictCopiesIn(const AppData &data,
+                             const Repository &repository) {
+  return QDir(data.filePath(repository, {}))
+      .entryList({u"* (conflict *"_s}, QDir::Files);
+}
+
+} // namespace
+
+class tst_EditorController : public QObject {
+  Q_OBJECT
+
+private Q_SLOTS:
+  void init();
+  void saveAfterASyncChangeMakesAConflictCopy();
+  void cleanEditorLoadsAnOutsideChange();
+  void switchOfRepositoryKeepsUnsavedText();
+  void cursorReturnsToTheLastEditPosition();
+  void lockStateSurvivesAReopen();
+  void autoSaveOffSavesOnLeaveOnly();
+  void saveKeepsTheUndoHistory();
+  void openWithoutAChangeWritesNothing();
+};
+
+void tst_EditorController::init() { QTest::failOnWarning(); }
+
+void tst_EditorController::saveAfterASyncChangeMakesAConflictCopy() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "first\n"));
+  Editing editing(data);
+  editing.configuration().setAutoSave(false);
+  QVERIFY(editing.open(u"note.md"_s));
+  QTRY_COMPARE(editing.shown(), u"first\n"_s);
+  QVERIFY(editing.type(0, u"mine "_s));
+  QVERIFY(data.put(*repository, u"note.md"_s, "theirs\n",
+                   thursdayMorning().addDays(1)));
+  // As a sync does, the workspace reads the note again.
+  editing.workspace().refresh();
+  QTRY_COMPARE(editing.workspace().noteText(), u"theirs\n"_s);
+
+  editing.controller().save();
+
+  QTRY_COMPARE(editing.controller().state(), EditorController::State::Conflict);
+  QCOMPARE(contentOf(data.filePath(*repository, u"note.md"_s)), "theirs\n"_ba);
+  QCOMPARE(conflictCopiesIn(data, *repository),
+           QStringList{editing.controller().conflictCopy()});
+  QCOMPARE(contentOf(
+               data.filePath(*repository, editing.controller().conflictCopy())),
+           "mine first\n"_ba);
+}
+
+void tst_EditorController::cleanEditorLoadsAnOutsideChange() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "first\n"));
+  Editing editing(data);
+  QVERIFY(editing.open(u"note.md"_s));
+  QTRY_COMPARE(editing.shown(), u"first\n"_s);
+  QVERIFY(data.put(*repository, u"note.md"_s, "second\n",
+                   thursdayMorning().addDays(1)));
+
+  editing.workspace().refresh();
+
+  QTRY_COMPARE(editing.shown(), u"second\n"_s);
+  QVERIFY(editing.type(0, u"more "_s));
+  QTRY_COMPARE(contentOf(data.filePath(*repository, u"note.md"_s)),
+               "more second\n"_ba);
+  QVERIFY(conflictCopiesIn(data, *repository).isEmpty());
+}
+
+void tst_EditorController::switchOfRepositoryKeepsUnsavedText() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto notes = data.addRepository(u"Notes"_s);
+  QVERIFY2(notes, errorOf(notes).constData());
+  const auto archive = data.addRepository(u"Archive"_s);
+  QVERIFY2(archive, errorOf(archive).constData());
+  QVERIFY(data.put(*notes, u"note.md"_s, "first\n"));
+  Editing editing(data);
+  editing.configuration().setAutoSave(false);
+  QVERIFY(editing.open(u"note.md"_s));
+  QTRY_COMPARE(editing.shown(), u"first\n"_s);
+  QVERIFY(editing.type(0, u"typed "_s));
+  const QString archiveId = archive->id.toString(QUuid::WithoutBraces);
+
+  editing.workspace().setRepositoryId(archiveId);
+
+  QTRY_COMPARE(editing.workspace().repositoryId(), archiveId);
+  QVERIFY(workerIsIdle(editing.workspace()));
+  QCOMPARE(contentOf(data.filePath(*notes, u"note.md"_s)), "typed first\n"_ba);
+  QVERIFY(!QFileInfo::exists(data.filePath(*archive, u"note.md"_s)));
+}
+
+void tst_EditorController::cursorReturnsToTheLastEditPosition() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "alpha beta\n"));
+  QVERIFY(data.put(*repository, u"b.md"_s, "# B\n"));
+  Editing editing(data);
+  QVERIFY(editing.open(u"a.md"_s));
+  QTRY_COMPARE(editing.shown(), u"alpha beta\n"_s);
+  QVERIFY(editing.text()->setProperty("cursorPosition", 6));
+  QVERIFY(editing.open(u"b.md"_s));
+  QTRY_COMPARE(editing.shown(), u"# B\n"_s);
+
+  QVERIFY(editing.open(u"a.md"_s));
+
+  QTRY_COMPARE(editing.shown(), u"alpha beta\n"_s);
+  QCOMPARE(editing.text()->property("cursorPosition").toInt(), 6);
+}
+
+void tst_EditorController::lockStateSurvivesAReopen() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "# A\n"));
+  QVERIFY(data.put(*repository, u"b.md"_s, "# B\n"));
+  Editing editing(data);
+  QVERIFY(editing.open(u"a.md"_s));
+  QTRY_COMPARE(editing.shown(), u"# A\n"_s);
+  editing.controller().setLocked(true);
+  QVERIFY(editing.open(u"b.md"_s));
+  QTRY_COMPARE(editing.shown(), u"# B\n"_s);
+  QVERIFY(!editing.controller().isLocked());
+
+  QVERIFY(editing.open(u"a.md"_s));
+
+  QTRY_COMPARE(editing.shown(), u"# A\n"_s);
+  QVERIFY(editing.controller().isLocked());
+  QVERIFY(editing.controller().isReadOnly());
+}
+
+void tst_EditorController::autoSaveOffSavesOnLeaveOnly() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "first\n"));
+  Editing editing(data);
+  editing.configuration().setAutoSave(false);
+  QVERIFY(editing.open(u"note.md"_s));
+  QTRY_COMPARE(editing.shown(), u"first\n"_s);
+  QVERIFY(editing.type(0, u"typed "_s));
+  // Ten pauses of the auto-save.
+  QTest::qWait(10 * editing.configuration().autoSavePause());
+  QVERIFY(workerIsIdle(editing.workspace()));
+  QCOMPARE(contentOf(data.filePath(*repository, u"note.md"_s)), "first\n"_ba);
+
+  editing.controller().setActive(false);
+
+  QTRY_COMPARE(contentOf(data.filePath(*repository, u"note.md"_s)),
+               "typed first\n"_ba);
+}
+
+void tst_EditorController::saveKeepsTheUndoHistory() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "first\n"));
+  Editing editing(data);
+  QVERIFY(editing.open(u"note.md"_s));
+  QTRY_COMPARE(editing.shown(), u"first\n"_s);
+  QVERIFY(editing.type(0, u"typed "_s));
+  QTRY_COMPARE(contentOf(data.filePath(*repository, u"note.md"_s)),
+               "typed first\n"_ba);
+  QVERIFY(workerIsIdle(editing.workspace()));
+
+  QVERIFY(QMetaObject::invokeMethod(editing.text(), "undo"));
+
+  QCOMPARE(editing.shown(), u"first\n"_s);
+}
+
+void tst_EditorController::openWithoutAChangeWritesNothing() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  const QDateTime written = thursdayMorning().addDays(-1);
+  QVERIFY(data.put(*repository, u"note.md"_s, "first\n", written));
+  Editing editing(data);
+  QVERIFY(editing.open(u"note.md"_s));
+  QTRY_COMPARE(editing.shown(), u"first\n"_s);
+
+  editing.workspace().setNotePath({});
+
+  QTRY_VERIFY(editing.workspace().notePath().isEmpty());
+  QVERIFY(workerIsIdle(editing.workspace()));
+  QCOMPARE(QFileInfo(data.filePath(*repository, u"note.md"_s)).lastModified(),
+           written);
+}
+
+QTEST_MAIN(tst_EditorController)
+#include "tst_editorcontroller.moc"

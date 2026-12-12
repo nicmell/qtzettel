@@ -45,6 +45,8 @@ ApplicationWindow {
 
     Theme.componentSize: Qt.platform.os === "android" ? ControlSize.Touch : ControlSize.Default // qmllint disable compiler
 
+    // EDIT-04
+    onClosing: notePane.leave()
     onExpandedChanged: {
         if (window.expanded)
             shell.sidebarOpen = false;

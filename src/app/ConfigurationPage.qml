@@ -219,6 +219,98 @@ Page {
             }
 
             SectionTitle {
+                text: qsTr("Editor")
+            }
+
+            // NOTE-02
+            Label {
+                text: qsTr("Open notes in edit mode")
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+
+            Switch {
+                objectName: "editModeSwitch"
+                checked: page.configuration.opensInEditMode
+                onToggled: page.configuration.opensInEditMode = checked
+            }
+
+            // EDIT-03
+            Label {
+                text: qsTr("Save after a pause in typing")
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+
+            RowLayout {
+                spacing: page.maps.spacing.margin.marginSM
+
+                Switch {
+                    objectName: "autoSaveSwitch"
+                    checked: page.configuration.autoSave
+                    onToggled: page.configuration.autoSave = checked
+                }
+
+                SpinBox {
+                    enabled: page.configuration.autoSave
+                    from: 1
+                    to: 60
+                    value: Math.round(page.configuration.autoSavePause / 1000)
+                    onValueModified: page.configuration.autoSavePause = value * 1000
+                }
+
+                Label {
+                    text: qsTr("seconds")
+                }
+            }
+
+            // EDIT-01
+            Label {
+                text: qsTr("Cursor of an opened note")
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+
+            ComboBox {
+                textRole: "text"
+                valueRole: "value"
+                currentIndex: count > 0 ? indexOfValue(page.configuration.firstCursor) : -1
+                model: [
+                    {
+                        value: AppConfiguration.FirstCursor.LastEdit,
+                        text: qsTr("Last edit position")
+                    },
+                    {
+                        value: AppConfiguration.FirstCursor.Start,
+                        text: qsTr("Start of the note")
+                    },
+                    {
+                        value: AppConfiguration.FirstCursor.End,
+                        text: qsTr("End of the note")
+                    },
+                    {
+                        value: AppConfiguration.FirstCursor.None,
+                        text: qsTr("No cursor")
+                    }
+                ]
+                Layout.fillWidth: true
+                onActivated: page.configuration.firstCursor = currentValue
+            }
+
+            // EDIT-06
+            Label {
+                text: qsTr("Wrap long lines")
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+
+            Switch {
+                objectName: "lineWrapSwitch"
+                checked: page.configuration.lineWrap
+                onToggled: page.configuration.lineWrap = checked
+            }
+
+            SectionTitle {
                 text: qsTr("Attributes in the sidebar")
             }
 

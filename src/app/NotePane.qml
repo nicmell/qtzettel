@@ -5,7 +5,7 @@ import QtQuick.Layouts
 import QtUiLib
 import QtUiLib.Theme
 
-// The open note, in view mode.
+// The open note, in view mode or in edit mode.
 Page {
     id: pane
 
@@ -17,8 +17,6 @@ Page {
 
     signal backRequested
     signal rightPanelRequested
-    // NOTE-03: phase 5 opens edit mode.
-    signal editRequested
     signal failed(message: string)
     signal notified(message: string)
 
@@ -35,7 +33,32 @@ Page {
 
     // NAV-27
     function showLine(line: int) {
-        markdown.showLine(line);
+        if (editor.active)
+            editor.showLine(line);
+        else
+            markdown.showLine(line);
+    }
+
+    // NOTE-02 and NOTE-03: a switch of mode keeps the first visible source
+    // line.
+    function setEditing(editing: bool) {
+        if (editing === editor.active)
+            return;
+        if (editing) {
+            const line = markdown.topLine();
+            pane.closeFind();
+            editor.active = true;
+            editor.showLine(line);
+        } else {
+            const line = editor.topLine();
+            editor.active = false;
+            markdown.showLine(line);
+        }
+    }
+
+    // EDIT-04
+    function leave() {
+        editor.leave();
     }
 
     objectName: "notePane"
@@ -65,9 +88,26 @@ Page {
                 Layout.fillWidth: true
             }
 
+            Label {
+                objectName: "saveState"
+                visible: editor.active
+                variant: Label.BodySmall
+                text: editor.saveState
+                color: pane.maps.colors.text.colorTextSecondary
+            }
+
+            // NOTE-02
+            BarButton {
+                objectName: "editButton"
+                enabled: pane.workspace.notePath !== ""
+                text: editor.active ? qsTr("View mode") : qsTr("Edit mode")
+                icon.source: editor.active ? "icons/eye.svg" : "icons/pencil-simple.svg"
+                onClicked: pane.setEditing(!editor.active)
+            }
+
             BarButton {
                 objectName: "findButton"
-                enabled: pane.workspace.notePath !== ""
+                enabled: pane.workspace.notePath !== "" && !editor.active
                 text: qsTr("Find in the note")
                 icon.source: "icons/magnifying-glass.svg"
                 onClicked: pane.openFind()
@@ -148,7 +188,7 @@ Page {
 
     Shortcut {
         sequences: [StandardKey.Find]
-        enabled: pane.workspace.notePath !== ""
+        enabled: pane.workspace.notePath !== "" && !editor.active
         onActivated: pane.openFind()
     }
 
@@ -208,17 +248,29 @@ Page {
             }
         }
 
-        MarkdownView {
-            id: markdown
-
-            workspace: pane.workspace
-            configuration: pane.configuration
-            findText: findBar.visible ? findField.text : ""
+        StackLayout {
+            currentIndex: editor.active ? 1 : 0
             Layout.fillWidth: true
             Layout.fillHeight: true
-            onEditRequested: pane.editRequested()
-            onFailed: message => pane.failed(message)
-            onNotified: message => pane.notified(message)
+
+            MarkdownView {
+                id: markdown
+
+                workspace: pane.workspace
+                configuration: pane.configuration
+                findText: findBar.visible ? findField.text : ""
+                onEditRequested: pane.setEditing(true)
+                onFailed: message => pane.failed(message)
+                onNotified: message => pane.notified(message)
+            }
+
+            NoteEditor {
+                id: editor
+
+                workspace: pane.workspace
+                configuration: pane.configuration
+                onFailed: message => pane.failed(message)
+            }
         }
     }
 

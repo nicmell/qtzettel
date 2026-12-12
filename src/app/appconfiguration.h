@@ -34,6 +34,16 @@ class AppConfiguration : public QObject {
                  NOTIFY attributeKeysChanged FINAL)
   Q_PROPERTY(bool inlineMath READ inlineMath WRITE setInlineMath NOTIFY
                  inlineMathChanged FINAL)
+  Q_PROPERTY(bool opensInEditMode READ opensInEditMode WRITE setOpensInEditMode
+                 NOTIFY editorChanged FINAL)
+  Q_PROPERTY(
+      bool autoSave READ autoSave WRITE setAutoSave NOTIFY editorChanged FINAL)
+  Q_PROPERTY(int autoSavePause READ autoSavePause WRITE setAutoSavePause NOTIFY
+                 editorChanged FINAL)
+  Q_PROPERTY(FirstCursor firstCursor READ firstCursor WRITE setFirstCursor
+                 NOTIFY editorChanged FINAL)
+  Q_PROPERTY(
+      bool lineWrap READ lineWrap WRITE setLineWrap NOTIFY editorChanged FINAL)
 
 public:
   enum class ListLayout { Compact, Normal };
@@ -44,6 +54,10 @@ public:
   // NAV-11
   enum class SortKey { Title, Modified, Created, Words, FileName, OpenCount };
   Q_ENUM(SortKey)
+  // EDIT-01: where the cursor stands when edit mode opens a note. With None,
+  // the editor takes no focus.
+  enum class FirstCursor { Start, End, LastEdit, None };
+  Q_ENUM(FirstCursor)
 
   // `path` is the INI file, which the first change makes.
   explicit AppConfiguration(const QString &path, QObject *parent = nullptr);
@@ -76,6 +90,21 @@ public:
   [[nodiscard]] bool inlineMath() const;
   void setInlineMath(bool enabled);
 
+  // NOTE-02: a note opens in edit mode, and not in view mode.
+  [[nodiscard]] bool opensInEditMode() const;
+  void setOpensInEditMode(bool opens);
+  // EDIT-03
+  [[nodiscard]] bool autoSave() const;
+  void setAutoSave(bool enabled);
+  // The pause in typing before an auto-save, in milliseconds.
+  [[nodiscard]] int autoSavePause() const;
+  void setAutoSavePause(int milliseconds);
+  [[nodiscard]] FirstCursor firstCursor() const;
+  void setFirstCursor(FirstCursor cursor);
+  // EDIT-06
+  [[nodiscard]] bool lineWrap() const;
+  void setLineWrap(bool wraps);
+
   [[nodiscard]] NoteOrder noteOrder() const;
 
 Q_SIGNALS:
@@ -86,6 +115,7 @@ Q_SIGNALS:
   void showsOtherFilesChanged();
   void attributeKeysChanged();
   void inlineMathChanged();
+  void editorChanged();
 
 private:
   QSettings m_settings;
@@ -98,4 +128,9 @@ private:
   bool m_showsOtherFiles;
   QStringList m_attributeKeys;
   bool m_inlineMath;
+  bool m_opensInEditMode;
+  bool m_autoSave;
+  int m_autoSavePause;
+  FirstCursor m_firstCursor;
+  bool m_lineWrap;
 };

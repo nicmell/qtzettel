@@ -53,7 +53,6 @@ Note decoded(QByteArrayView bytes, const NoteStamp &stamp) {
 
 QByteArray encoded(QStringView text, const NoteFile &file) {
   QString lines = text.toString();
-  lines.replace(u"\r\n"_s, u"\n"_s);
   if (file.lineEnding == LineEnding::CrLf) {
     lines.replace(u'\n', u"\r\n"_s);
   }

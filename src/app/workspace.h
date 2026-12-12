@@ -27,6 +27,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <variant>
 
 struct WorkerState;
 
@@ -59,6 +60,15 @@ struct NoteContent {
   // VIEW-14: each image source of the note with no URI scheme, and the path of
   // its file in the repository, or an empty path for a missing file.
   QHash<QString, QString> images;
+  // EDIT-02: what edit mode kept of the note.
+  EditorState editor;
+};
+
+// The text of the editor for a note, and the read that the text starts from.
+struct NoteEdit {
+  QString path;
+  QString text;
+  NoteFile file;
 };
 
 // NAV-04 and NAV-14: notes and folders of the open repository that go to a
@@ -214,6 +224,14 @@ public:
   // note with the stamp of its read. A note that changed after its read keeps
   // the change, and the turn goes to a conflict copy.
   void toggleTask(int line);
+  // NOTE-19 and NOTE-20: saves the text of the editor, or writes it to a
+  // conflict copy next to the note when the note changed after the read of
+  // `edit.file`. Updates the index, and reads the open note again.
+  [[nodiscard]] QFuture<
+      std::expected<std::variant<NoteStamp, ConflictCopy>, QString>>
+  saveNote(const NoteEdit &edit);
+  // EDIT-02
+  void setEditorState(const QString &path, EditorState state);
   // NAV-16: changes the line of one key of each note.
   void changeFrontmatter(const QStringList &paths,
                          const FrontmatterChange &change);
@@ -258,6 +276,9 @@ public:
   foldersOf(QUuid repository);
 
 Q_SIGNALS:
+  // The open note is about to close, or its file to change. An editor saves
+  // its text now, so that the worker saves it first.
+  void aboutToChangeNote();
   void repositoryChanged();
   void repositoriesChanged();
   void folderChanged();

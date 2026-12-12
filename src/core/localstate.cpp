@@ -16,13 +16,16 @@ LocalState::open(const AppPaths &paths, QUuid repository, Clock clock) {
   if (!connection) {
     return std::unexpected(connection.error());
   }
-  if (const auto made = connection->run(
-          u"CREATE TABLE IF NOT EXISTS opens (path TEXT PRIMARY KEY, count "
-          "INTEGER NOT NULL, last_open INTEGER NOT NULL)"_s);
-      !made) {
-    return std::unexpected(
-        tr("Could not make the tables of %1: %2")
-            .arg(QDir::toNativeSeparators(path), made.error()));
+  for (const QString &table :
+       {u"CREATE TABLE IF NOT EXISTS opens (path TEXT PRIMARY KEY, count "
+        "INTEGER NOT NULL, last_open INTEGER NOT NULL)"_s,
+        u"CREATE TABLE IF NOT EXISTS editors (path TEXT PRIMARY KEY, cursor "
+        "INTEGER NOT NULL, locked INTEGER NOT NULL)"_s}) {
+    if (const auto made = connection->run(table); !made) {
+      return std::unexpected(
+          tr("Could not make the tables of %1: %2")
+              .arg(QDir::toNativeSeparators(path), made.error()));
+    }
   }
   return LocalState(std::move(*connection), std::move(clock));
 }
@@ -86,16 +89,48 @@ std::expected<std::optional<NoteOpen>, QString> LocalState::lastOpen() const {
       .time = QDateTime::fromMSecsSinceEpoch(query->value(1).toLongLong())};
 }
 
+std::expected<EditorState, QString>
+LocalState::editorState(const QString &path) const {
+  auto query = m_connection.run(
+      u"SELECT cursor, locked FROM editors WHERE path = ?"_s, {path});
+  if (!query) {
+    return std::unexpected(tr("Could not read the editor state of %1: %2")
+                               .arg(path, query.error()));
+  }
+  if (!query->next()) {
+    return EditorState{};
+  }
+  return EditorState{.cursor = query->value(0).toInt(),
+                     .locked = query->value(1).toBool()};
+}
+
+std::expected<void, QString> LocalState::setEditorState(const QString &path,
+                                                        EditorState state) {
+  const auto stored = m_connection.run(
+      u"INSERT INTO editors (path, cursor, locked) VALUES (?, ?, ?) ON "
+      "CONFLICT (path) DO UPDATE SET cursor = excluded.cursor, locked = "
+      "excluded.locked"_s,
+      {path, state.cursor, state.locked});
+  if (!stored) {
+    return std::unexpected(tr("Could not keep the editor state of %1: %2")
+                               .arg(path, stored.error()));
+  }
+  return {};
+}
+
 std::expected<void, QString> LocalState::move(const PathChange &change) {
   // The path itself, and each path below it when it is a folder. SQLite counts
   // the characters of length() and substr() in the same way.
-  const auto moved = m_connection.run(
-      u"UPDATE OR REPLACE opens SET path = ? || substr(path, length(?) + 1) "
-      "WHERE path = ? OR substr(path, 1, length(?) + 1) = ? || '/'"_s,
-      {change.to, change.from, change.from, change.from, change.from});
-  if (!moved) {
-    return std::unexpected(tr("Could not move the opens of %1 to %2: %3")
-                               .arg(change.from, change.to, moved.error()));
+  for (const QString &table : {u"opens"_s, u"editors"_s}) {
+    const auto moved = m_connection.run(
+        u"UPDATE OR REPLACE %1 SET path = ? || substr(path, length(?) + 1) "
+        "WHERE path = ? OR substr(path, 1, length(?) + 1) = ? || '/'"_s.arg(
+            table),
+        {change.to, change.from, change.from, change.from, change.from});
+    if (!moved) {
+      return std::unexpected(tr("Could not move the state of %1 to %2: %3")
+                                 .arg(change.from, change.to, moved.error()));
+    }
   }
   return {};
 }

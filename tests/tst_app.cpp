@@ -334,6 +334,7 @@ private Q_SLOTS:
   void outlineTapScrollsToTheHeading();
   void panelKeepsItsTabAcrossWidthClasses();
   void informationShowsTheCountsOfTheNote();
+  void textTypedBeforeACloseIsSaved();
   void saveShots_data();
   void saveShots();
 };
@@ -1466,6 +1467,38 @@ void tst_App::informationShowsTheCountsOfTheNote() {
   QCOMPARE(shown(u"infoWords"_s), u"3"_s);
   QCOMPARE(shown(u"infoCharacters"_s), u"11"_s);
   QTRY_COMPARE(shown(u"infoBacklinks"_s), u"0"_s);
+}
+
+void tst_App::textTypedBeforeACloseIsSaved() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "# Note\n"));
+  {
+    App app(data);
+    app.configuration().setAutoSavePause(60'000);
+    QQuickWindow *window = app.load({1280, 800});
+    QVERIFY(window);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    QVERIFY(viewOfNote(app, window, u"note.md"_s));
+    auto *button = window->findChild<QQuickItem *>(u"editButton"_s);
+    auto *text = window->findChild<QQuickItem *>(u"editorText"_s);
+    QVERIFY(button);
+    QVERIFY(text);
+    click(window, button);
+    QTRY_VERIFY(text->hasActiveFocus());
+    QTRY_COMPARE(text->property("text").toString(), u"# Note\n"_s);
+    for (const char key : {'T', 'y', 'p', 'e', 'd', ' '}) {
+      QTest::keyClick(window, key);
+    }
+    QTRY_COMPARE(text->property("text").toString(), u"Typed # Note\n"_s);
+
+    window->close();
+  }
+
+  QCOMPARE(contentOf(data.filePath(*repository, u"note.md"_s)),
+           "Typed # Note\n"_ba);
 }
 
 void tst_App::saveShots_data() {

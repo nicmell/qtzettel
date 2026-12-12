@@ -29,6 +29,8 @@ struct NoteStamp {
   qint64 size = 0;
   QDateTime modified;
   QByteArray hash;
+
+  friend bool operator==(const NoteStamp &, const NoteStamp &) = default;
 };
 
 // What the save of a note keeps from its read.
@@ -46,7 +48,7 @@ struct NoteFile {
 };
 
 struct Note {
-  // With LF line endings and no byte order mark.
+  // With LF line endings and no byte order mark. A CR that ends no line stays.
   QString text;
   NoteFile file;
 };
@@ -89,7 +91,8 @@ public:
   list(const QString &folder) const;
   [[nodiscard]] std::expected<Note, QString> read(const QString &path) const;
   // NOTE-19 and NOTE-20: writes `text` to a conflict copy next to the note when
-  // the note changed or went away after the read of `file`.
+  // the note changed or went away after the read of `file`. `text` has the
+  // line endings of Note::text.
   std::expected<std::variant<NoteStamp, ConflictCopy>, QString>
   save(const QString &path, QStringView text, const NoteFile &file);
   // Writes the new note with the default text of the repository. Returns its

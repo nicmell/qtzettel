@@ -45,6 +45,7 @@ private Q_SLOTS:
   void saveWritesAConflictCopyAfterAnOutsideChange();
   void saveWritesAConflictCopyAfterAnOutsideDelete();
   void saveKeepsCrlfLineEndings();
+  void strayCarriageReturnSurvivesASave();
   void sameContentWithANewTimeIsNotAConflict();
   void renameWithoutExtensionKeepsTheOldExtension();
   void renameRefusesANameThatExists();
@@ -135,6 +136,21 @@ void tst_NoteStore::saveKeepsCrlfLineEndings() {
       store.save(u"Ideas.md"_s, note->text + u"c\n"_s, note->file);
   QVERIFY2(saved, errorOf(saved).constData());
   QCOMPARE(contentOf(root.filePath(u"Ideas.md"_s)), "a\r\nb\r\nc\r\n"_ba);
+}
+
+void tst_NoteStore::strayCarriageReturnSurvivesASave() {
+  const QTemporaryDir root;
+  QVERIFY(root.isValid());
+  QVERIFY(writeFile(root.filePath(u"Ideas.md"_s), "a\r\r\nb\r\n"));
+  NoteStore store = storeAt(root);
+  const auto note = store.read(u"Ideas.md"_s);
+  QVERIFY2(note, errorOf(note).constData());
+
+  const auto saved =
+      store.save(u"Ideas.md"_s, note->text + u"c\n"_s, note->file);
+
+  QVERIFY2(saved, errorOf(saved).constData());
+  QCOMPARE(contentOf(root.filePath(u"Ideas.md"_s)), "a\r\r\nb\r\nc\r\n"_ba);
 }
 
 void tst_NoteStore::sameContentWithANewTimeIsNotAConflict() {
