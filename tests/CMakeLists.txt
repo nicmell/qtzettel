@@ -3,7 +3,7 @@ set_target_properties(tst_app PROPERTIES MACOSX_BUNDLE FALSE)
 target_link_libraries(tst_app PRIVATE
     qtzettel_ui qtzettel_uiplugin
     QtUiLibplugin StorageKit::StorageKit StorageKitplugin
-    Qt6::QuickControls2 Qt6::Widgets Qt6::Test
+    Qt6::QuickControls2 Qt6::Sql Qt6::Widgets Qt6::Test
 )
 qtzettel_checks(tst_app)
 qtzettel_add_test(tst_app)
@@ -20,6 +20,7 @@ qtzettel_checks(tst_libraries)
 qtzettel_add_test(tst_libraries)
 
 if(QTZETTEL_LINT)
+    qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/appdata.h)
     qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/indexfixture.h)
     qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/testhelpers.h)
 endif()
@@ -30,6 +31,18 @@ function(qtzettel_core_test name)
     qtzettel_checks(${name})
     qtzettel_add_test(${name})
 endfunction()
+
+# A program that links Qt Quick gets on Android only the plugins of the Qt modules that it links
+# itself, so it links Qt Sql for the SQLite of the workspace.
+function(qtzettel_ui_test name)
+    qt_add_executable(${name} ${name}.cpp)
+    set_target_properties(${name} PROPERTIES MACOSX_BUNDLE FALSE)
+    target_link_libraries(${name} PRIVATE qtzettel_ui Qt6::Sql Qt6::Test)
+    qtzettel_checks(${name})
+    qtzettel_add_test(${name})
+endfunction()
+
+qtzettel_ui_test(tst_notelistmodel)
 
 qtzettel_core_test(tst_filenames)
 qtzettel_core_test(tst_frontmatter)

@@ -1,9 +1,26 @@
 qt_add_library(qtzettel_ui STATIC)
+qtuilib_phosphor_icons(phosphor_icons
+    arrow-clockwise arrow-left caret-right file file-text folder list magnifying-glass rows
+    sort-ascending sort-descending
+)
+set(phosphor_license ${PROJECT_SOURCE_DIR}/external/qtuilib/node_modules/@phosphor-icons/core/LICENSE)
+set_source_files_properties(${phosphor_license} PROPERTIES QT_RESOURCE_ALIAS icons/LICENSE)
 qt_add_qml_module(qtzettel_ui
     URI QtZettel
-    QML_FILES Main.qml ShellState.qml Sidebar.qml NotesListPane.qml NotePane.qml RightPanel.qml
+    QML_FILES
+        Breadcrumb.qml FolderRow.qml Main.qml NotePane.qml NoteRow.qml NotesListPane.qml
+        RightPanel.qml ShellState.qml Sidebar.qml
+    SOURCES
+        appconfiguration.cpp appconfiguration.h
+        notelistmodel.cpp notelistmodel.h
+        workspace.cpp workspace.h
+    RESOURCES ${phosphor_icons} ${phosphor_license}
 )
-target_link_libraries(qtzettel_ui PUBLIC Qt6::Quick QtUiLib::QtUiLib)
+target_include_directories(qtzettel_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(qtzettel_ui
+    PUBLIC Qt6::Quick QtUiLib::QtUiLib qtzettel_core
+    PRIVATE Qt6::Concurrent
+)
 qtzettel_checks(qtzettel_ui)
 
 qt_add_executable(QtZettel main.cpp)

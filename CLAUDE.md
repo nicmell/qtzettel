@@ -5,6 +5,7 @@ A Qt Quick app for Qt 6.12, styled with QtUiLib, with StorageKit for the storage
 ## Build and test
 
 - Clone with `--recurse-submodules`, or run `git submodule update --init` after a clone.
+- Run `npm ci --omit=dev` in `external/qtuilib` one time in each checkout, before its first configure. The configure takes the Phosphor icons of the app from there, and stops without them.
 - `cmake --preset dev` configures `build/`, which clangd reads, and `cmake --build --preset dev` builds it. Configure before the first edit of a session: clangd keeps a wrong command for a file that it opened before `build/compile_commands.json` existed.
 - `ctest --preset dev` runs the tests and the lints of each file.
 - `cmake --workflow --preset gate` runs every check in `build-gate/`: ASan and UBSan, clang-tidy in the build, the tests, clang-format, clazy, qmlformat and qmllint. The pre-push hook runs it. The first configure of a clone sets `core.hooksPath` to `.githooks/`.
@@ -14,8 +15,8 @@ A Qt Quick app for Qt 6.12, styled with QtUiLib, with StorageKit for the storage
 ## Layout
 
 - `src/core/`: the static library `qtzettel_core`, C++ with no QML, which the tests and the app link. It links libgit2, md4c, QtKeychain and OpenSSL. `GitLibrary` keeps libgit2 initialized while it exists. `main.cpp` creates one before the `QApplication`. The destructor of the `QApplication` waits for the jobs of the global thread pool, so libgit2 outlives them.
-- `src/app/`: `main.cpp`, the app `QtZettel`, and the static library `qtzettel_ui` with the QML module `QtZettel`, which the tests link. `main.cpp` creates a `QApplication`, because the pickers of StorageKit need one, and selects the QtUiLib style before the QML engine exists.
-- `tests/`: one program `tst_<type>` for a type of the core and the types that it uses, such as `tst_notestore`. These programs share `testhelpers.h`. `tst_app` loads the main window, and imports StorageKit at run time. `tst_libraries` checks the build of libgit2 and md4c: HTTPS, SSH, SSH keys from memory and highlight spans. On Android, `app-apk-has-openssl` and `app-apk-has-sqlite-driver` read the APK of the app.
+- `src/app/`: `main.cpp`, the app `QtZettel`, and the static library `qtzettel_ui` with the QML module `QtZettel`, which the tests link. The module holds the QML files, `Workspace`, the models and `AppConfiguration`. `Workspace` does all file and database work on one worker thread, in order. `main.cpp` creates a `QApplication`, because the pickers of StorageKit need one, and selects the QtUiLib style before the QML engine exists. It makes `Workspace` and `AppConfiguration` and gives them to `Main.qml` as required properties.
+- `tests/`: one program `tst_<type>` for a type and the types that it uses, such as `tst_notestore`. These programs share `testhelpers.h`, and the programs of the types of `qtzettel_ui` share the data folder of `appdata.h`. `tst_app` loads the main window, and imports StorageKit at run time. `tst_libraries` checks the build of libgit2 and md4c: HTTPS, SSH, SSH keys from memory and highlight spans. On Android, `app-apk-has-openssl` and `app-apk-has-sqlite-driver` read the APK of the app.
 - `external/`: the git submodules, QtUiLib and StorageKit at a commit, and libgit2, libssh2, md4c and QtKeychain at a release tag. One `block()` of `CMakeLists.txt` adds them. They build with their own rules: without the strict macros of Qt, `-Weverything`, clang-tidy and `-Werror`. Their headers are system headers here. The four libraries build only for a target that links them, and the target `git2` links libgit2 with its headers.
 - `cmake/QtZettelChecks.cmake`: `qtzettel_checks(<target>)` gives a target of the project the warnings, the strict macros of Qt and the lint tests of its files. `qtzettel_add_test(<target>)` registers a test program. On Android it runs the APK of the program through `androidtestrunner`, with the label `device`.
 - `plans/`: one plan for each phase of version 1, and one for the changes to StorageKit. `plans/README.md` is the index.
@@ -30,6 +31,7 @@ A Qt Quick app for Qt 6.12, styled with QtUiLib, with StorageKit for the storage
 - Every bug fix comes with a test that fails without it.
 - A change to QtUiLib or StorageKit lands in its own repository first. Then the submodule here moves to the new commit.
 - If version 1 needs a generic component for a base element of the design system, build it in QtUiLib. Follow the rules in the `CLAUDE.md` of that repository. QtZettel then uses the component through the submodule.
+- qmllint reports a call to a method of a C++ type through a property as "can be shadowed" (`compiler`). A QML file calls methods only on the objects that it declares, by their id, and writes the `FINAL` properties of the objects that it gets.
 - StorageKit writes its QML module outside `QT_QML_OUTPUT_DIRECTORY`. If a QML file of QtZettel imports StorageKit, `qt_add_qml_module` gets `IMPORT_PATH ${CMAKE_BINARY_DIR}/external/storagekit`: without it, qmllint fails the import. With it, qmllint still reports each call to a method of StorageKit as "can be shadowed" (`compiler`).
 - The C++, Qt and QML references of the `project-setup` skill of nick-rules state the reason of each setting. The `clean-code` skill holds the design rules.
 - Comments state facts that the code cannot. Rationale goes in README.md or this file.

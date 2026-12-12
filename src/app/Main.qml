@@ -8,10 +8,17 @@ import QtUiLib.Theme
 ApplicationWindow {
     id: window
 
+    required property Workspace workspace
+    required property AppConfiguration configuration
     readonly property bool compact: width < 600
     readonly property bool expanded: width >= 900
     readonly property bool rightPanelFixed: width >= 1200
     readonly property MapTokens maps: Theme.maps as MapTokens
+
+    function report(message: string) {
+        toast.text = message;
+        toast.open();
+    }
 
     width: 1100
     height: 720
@@ -36,6 +43,14 @@ ApplicationWindow {
         objectName: "shell"
     }
 
+    Connections {
+        target: window.workspace
+
+        function onFailed(message: string) {
+            window.report(message);
+        }
+    }
+
     // The spacing of the row shows this color as a line between two columns.
     Rectangle {
         anchors.fill: parent
@@ -55,21 +70,24 @@ ApplicationWindow {
         }
 
         NotesListPane {
-            visible: !window.compact || shell.notePath === ""
+            visible: !window.compact || window.workspace.notePath === ""
+            workspace: window.workspace
+            configuration: window.configuration
             showsMenuButton: !window.expanded
             Layout.preferredWidth: 320
             Layout.fillWidth: window.compact
             Layout.fillHeight: true
             onMenuRequested: shell.sidebarOpen = true
+            onFailed: message => window.report(message)
         }
 
         NotePane {
-            visible: !window.compact || shell.notePath !== ""
-            notePath: shell.notePath
+            visible: !window.compact || window.workspace.notePath !== ""
+            workspace: window.workspace
             showsBackButton: window.compact
             Layout.fillWidth: true
             Layout.fillHeight: true
-            onBackRequested: shell.notePath = ""
+            onBackRequested: window.workspace.notePath = ""
         }
 
         Rectangle {
@@ -110,5 +128,11 @@ ApplicationWindow {
     RightPanel {
         parent: window.rightPanelFixed ? rightColumn : rightDrawer.contentItem
         anchors.fill: parent
+    }
+
+    Toast {
+        id: toast
+        objectName: "toast"
+        status: Toast.Error
     }
 }

@@ -1,0 +1,83 @@
+#pragma once
+
+#include "noteindex.h"
+
+#include <QObject>
+#include <QSettings>
+#include <QString>
+#include <QtQmlIntegration/qqmlintegration.h>
+
+// The configuration items of the app, in an INI file. Each repository keeps
+// its own items, such as the bin expiry, in the registry.
+class AppConfiguration : public QObject {
+  Q_OBJECT
+  QML_ELEMENT
+  QML_UNCREATABLE("main.cpp makes the configuration")
+  Q_CLASSINFO("RegisterEnumClassesUnscoped", "false")
+  Q_PROPERTY(ListLayout listLayout READ listLayout WRITE setListLayout NOTIFY
+                 listLayoutChanged FINAL)
+  Q_PROPERTY(
+      RowText rowText READ rowText WRITE setRowText NOTIFY rowTextChanged FINAL)
+  Q_PROPERTY(bool previewShown READ previewShown WRITE setPreviewShown NOTIFY
+                 previewChanged FINAL)
+  Q_PROPERTY(int previewLines READ previewLines WRITE setPreviewLines NOTIFY
+                 previewChanged FINAL)
+  Q_PROPERTY(
+      SortKey sortKey READ sortKey WRITE setSortKey NOTIFY sortChanged FINAL)
+  Q_PROPERTY(bool sortDescending READ sortDescending WRITE setSortDescending
+                 NOTIFY sortChanged FINAL)
+  Q_PROPERTY(bool showsOtherFiles READ showsOtherFiles WRITE setShowsOtherFiles
+                 NOTIFY showsOtherFilesChanged FINAL)
+
+public:
+  enum class ListLayout { Compact, Normal };
+  Q_ENUM(ListLayout)
+  // NAV-06: what the first line of a row shows.
+  enum class RowText { Title, FileName, TitleAndFileName };
+  Q_ENUM(RowText)
+  // NAV-11
+  enum class SortKey { Title, Modified, Created, Words, FileName, OpenCount };
+  Q_ENUM(SortKey)
+
+  static constexpr int maxPreviewLines = 5;
+
+  // `path` is the INI file, which the first change makes.
+  explicit AppConfiguration(const QString &path, QObject *parent = nullptr);
+
+  [[nodiscard]] ListLayout listLayout() const;
+  void setListLayout(ListLayout layout);
+  [[nodiscard]] RowText rowText() const;
+  void setRowText(RowText text);
+  // NAV-07
+  [[nodiscard]] bool previewShown() const;
+  void setPreviewShown(bool shown);
+  // From 1 to maxPreviewLines.
+  [[nodiscard]] int previewLines() const;
+  void setPreviewLines(int lines);
+  [[nodiscard]] SortKey sortKey() const;
+  void setSortKey(SortKey key);
+  [[nodiscard]] bool sortDescending() const;
+  void setSortDescending(bool descending);
+  // NAV-19: the list also shows the files that are not notes.
+  [[nodiscard]] bool showsOtherFiles() const;
+  void setShowsOtherFiles(bool shown);
+
+  [[nodiscard]] NoteOrder noteOrder() const;
+
+Q_SIGNALS:
+  void listLayoutChanged();
+  void rowTextChanged();
+  void previewChanged();
+  void sortChanged();
+  void showsOtherFilesChanged();
+
+private:
+  QSettings m_settings;
+  ListLayout m_listLayout;
+  RowText m_rowText;
+  bool m_previewShown;
+  int m_previewLines;
+  SortKey m_sortKey;
+  bool m_sortDescending;
+  bool m_showsOtherFiles;
+};

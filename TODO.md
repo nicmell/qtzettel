@@ -29,7 +29,7 @@ starts.
   - [x] Step 10: `LinkResolver` and backlinks
   - [x] Step 11: `SearchQuery`
 - [ ] Phase 3: explorer and navigation (`plans/phase-3-explorer-and-navigation.md`)
-  - [ ] Step 12: the notes list
+  - [x] Step 12: the notes list
   - [ ] Step 13: actions on the list
   - [ ] Step 14: sidebar, repositories page and configuration page
 - [ ] Phase 4: viewer (`plans/phase-4-viewer.md`)
