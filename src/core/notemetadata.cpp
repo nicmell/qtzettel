@@ -179,12 +179,21 @@ int graphemesOf(const QString &text) {
   return count;
 }
 
-// NAV-08
-QString previewOf(const QString &text, const QList<qsizetype> &wordEnds) {
-  if (wordEnds.size() <= previewWords) {
-    return text.simplified();
+// NAV-08: the first words of `text`, which has the word ends `wordEnds`. It
+// leaves out the first line when that line is the title.
+QString previewOf(const QString &text, const QList<qsizetype> &wordEnds,
+                  const QString &title) {
+  const qsizetype lineEnd = text.indexOf(u'\n');
+  const qsizetype titleEnd = lineEnd < 0 ? text.size() : lineEnd;
+  const qsizetype start =
+      text.first(titleEnd).simplified() == title ? titleEnd : 0;
+  const qsizetype skipped =
+      std::ranges::upper_bound(wordEnds, start) - wordEnds.cbegin();
+  if (wordEnds.size() - skipped <= previewWords) {
+    return text.sliced(start).simplified();
   }
-  return text.first(wordEnds.at(previewWords - 1)).simplified() + u'\u2026';
+  const qsizetype end = wordEnds.at(skipped + previewWords - 1);
+  return text.sliced(start, end - start).simplified() + u'\u2026';
 }
 
 QString slugOf(QStringView heading) {
@@ -451,7 +460,7 @@ NoteMetadata readMetadata(const NoteSource &note,
   metadata.characters = graphemesOf(metadata.plainText);
   metadata.readingMinutes =
       (metadata.words + wordsPerMinute - 1) / wordsPerMinute;
-  metadata.preview = previewOf(metadata.plainText, wordEnds);
+  metadata.preview = previewOf(metadata.plainText, wordEnds, metadata.title);
   return metadata;
 }
 

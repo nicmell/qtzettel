@@ -1,0 +1,189 @@
+#include "appconfiguration.h"
+
+#include <QAnyStringView>
+#include <QMetaEnum>
+#include <QVariant>
+
+#include <algorithm>
+
+using namespace Qt::StringLiterals;
+
+namespace {
+
+constexpr int previewLineLimit = 5;
+
+constexpr QAnyStringView listLayoutKey = u"list/layout";
+constexpr QAnyStringView rowTextKey = u"list/rowText";
+constexpr QAnyStringView previewShownKey = u"list/previewShown";
+constexpr QAnyStringView previewLinesKey = u"list/previewLines";
+constexpr QAnyStringView sortKeyKey = u"list/sortKey";
+constexpr QAnyStringView sortDescendingKey = u"list/sortDescending";
+constexpr QAnyStringView otherFilesKey = u"list/otherFiles";
+constexpr QAnyStringView attributeKeysKey = u"sidebar/attributeKeys";
+
+// An enum is stored by the name of its value.
+template <typename Enum>
+Enum enumValue(const QSettings &settings, QAnyStringView key, Enum fallback) {
+  bool known = false;
+  const int value = QMetaEnum::fromType<Enum>().keyToValue(
+      settings.value(key).toString().toLatin1().constData(), &known);
+  return known ? static_cast<Enum>(value) : fallback;
+}
+
+template <typename Enum>
+void setEnumValue(QSettings &settings, QAnyStringView key, Enum value) {
+  settings.setValue(key,
+                    QString::fromLatin1(QMetaEnum::fromType<Enum>().valueToKey(
+                        static_cast<quint64>(value))));
+}
+
+// Without empty keys and repeated keys.
+QStringList keysIn(const QStringList &keys) {
+  QStringList kept;
+  for (const QString &key : keys) {
+    if (const QString trimmed = key.trimmed();
+        !trimmed.isEmpty() && !kept.contains(trimmed)) {
+      kept.append(trimmed);
+    }
+  }
+  return kept;
+}
+
+int previewLinesIn(int lines) { return std::clamp(lines, 1, previewLineLimit); }
+
+SortKey coreKeyOf(AppConfiguration::SortKey key) {
+  switch (key) {
+  case AppConfiguration::SortKey::Title:
+    return SortKey::Title;
+  case AppConfiguration::SortKey::Modified:
+    return SortKey::Modified;
+  case AppConfiguration::SortKey::Created:
+    return SortKey::Created;
+  case AppConfiguration::SortKey::Words:
+    return SortKey::Words;
+  case AppConfiguration::SortKey::FileName:
+    return SortKey::FileName;
+  case AppConfiguration::SortKey::OpenCount:
+    return SortKey::OpenCount;
+  }
+  return SortKey::Modified;
+}
+
+} // namespace
+
+AppConfiguration::AppConfiguration(const QString &path, QObject *parent)
+    : QObject(parent), m_settings(path, QSettings::IniFormat),
+      m_listLayout(enumValue(m_settings, listLayoutKey, ListLayout::Normal)),
+      m_rowText(enumValue(m_settings, rowTextKey, RowText::Title)),
+      m_previewShown(m_settings.value(previewShownKey, true).toBool()),
+      m_previewLines(
+          previewLinesIn(m_settings.value(previewLinesKey, 1).toInt())),
+      m_sortKey(enumValue(m_settings, sortKeyKey, SortKey::Modified)),
+      m_sortDescending(m_settings.value(sortDescendingKey, true).toBool()),
+      m_showsOtherFiles(m_settings.value(otherFilesKey, false).toBool()),
+      m_attributeKeys(
+          keysIn(m_settings.value(attributeKeysKey).toStringList())) {}
+
+AppConfiguration::ListLayout AppConfiguration::listLayout() const {
+  return m_listLayout;
+}
+
+void AppConfiguration::setListLayout(ListLayout layout) {
+  if (layout == m_listLayout) {
+    return;
+  }
+  m_listLayout = layout;
+  setEnumValue(m_settings, listLayoutKey, layout);
+  Q_EMIT listLayoutChanged();
+}
+
+AppConfiguration::RowText AppConfiguration::rowText() const {
+  return m_rowText;
+}
+
+void AppConfiguration::setRowText(RowText text) {
+  if (text == m_rowText) {
+    return;
+  }
+  m_rowText = text;
+  setEnumValue(m_settings, rowTextKey, text);
+  Q_EMIT rowTextChanged();
+}
+
+bool AppConfiguration::previewShown() const { return m_previewShown; }
+
+void AppConfiguration::setPreviewShown(bool shown) {
+  if (shown == m_previewShown) {
+    return;
+  }
+  m_previewShown = shown;
+  m_settings.setValue(previewShownKey, shown);
+  Q_EMIT previewChanged();
+}
+
+int AppConfiguration::previewLines() const { return m_previewLines; }
+
+int AppConfiguration::maxPreviewLines() { return previewLineLimit; }
+
+void AppConfiguration::setPreviewLines(int lines) {
+  lines = previewLinesIn(lines);
+  if (lines == m_previewLines) {
+    return;
+  }
+  m_previewLines = lines;
+  m_settings.setValue(previewLinesKey, lines);
+  Q_EMIT previewChanged();
+}
+
+AppConfiguration::SortKey AppConfiguration::sortKey() const {
+  return m_sortKey;
+}
+
+void AppConfiguration::setSortKey(SortKey key) {
+  if (key == m_sortKey) {
+    return;
+  }
+  m_sortKey = key;
+  setEnumValue(m_settings, sortKeyKey, key);
+  Q_EMIT sortChanged();
+}
+
+bool AppConfiguration::sortDescending() const { return m_sortDescending; }
+
+void AppConfiguration::setSortDescending(bool descending) {
+  if (descending == m_sortDescending) {
+    return;
+  }
+  m_sortDescending = descending;
+  m_settings.setValue(sortDescendingKey, descending);
+  Q_EMIT sortChanged();
+}
+
+bool AppConfiguration::showsOtherFiles() const { return m_showsOtherFiles; }
+
+void AppConfiguration::setShowsOtherFiles(bool shown) {
+  if (shown == m_showsOtherFiles) {
+    return;
+  }
+  m_showsOtherFiles = shown;
+  m_settings.setValue(otherFilesKey, shown);
+  Q_EMIT showsOtherFilesChanged();
+}
+
+QStringList AppConfiguration::attributeKeys() const { return m_attributeKeys; }
+
+void AppConfiguration::setAttributeKeys(const QStringList &keys) {
+  const QStringList kept = keysIn(keys);
+  if (kept == m_attributeKeys) {
+    return;
+  }
+  m_attributeKeys = kept;
+  m_settings.setValue(attributeKeysKey, kept);
+  Q_EMIT attributeKeysChanged();
+}
+
+NoteOrder AppConfiguration::noteOrder() const {
+  return {.key = coreKeyOf(m_sortKey),
+          .direction =
+              m_sortDescending ? Qt::DescendingOrder : Qt::AscendingOrder};
+}

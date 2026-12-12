@@ -1,0 +1,683 @@
+#include "appconfiguration.h"
+#include "appdata.h"
+#include "apppaths.h"
+#include "binmodel.h"
+#include "clock.h"
+#include "destinationmodel.h"
+#include "notelistmodel.h"
+#include "testhelpers.h"
+#include "workspace.h"
+
+#include <QAbstractItemModelTester>
+#include <QAtomicInteger>
+#include <QDateTime>
+#include <QDeadlineTimer>
+#include <QDir>
+#include <QFile>
+#include <QObject>
+#include <QSemaphore>
+#include <QSignalSpy>
+#include <QSqlDatabase>
+#include <QStringList>
+#include <QTest>
+#include <QThread>
+#include <QUuid>
+
+#include <atomic>
+#include <memory>
+#include <utility>
+
+using namespace Qt::StringLiterals;
+
+namespace {
+
+// A clock that a test moves while the worker thread reads it.
+class TestClock {
+public:
+  [[nodiscard]] Clock clock() const {
+    return [msecs = m_msecs] {
+      return QDateTime::fromMSecsSinceEpoch(msecs->loadRelaxed());
+    };
+  }
+  void passDays(int days) const {
+    m_msecs->storeRelaxed(QDateTime::fromMSecsSinceEpoch(m_msecs->loadRelaxed())
+                              .addDays(days)
+                              .toMSecsSinceEpoch());
+  }
+
+private:
+  std::shared_ptr<QAtomicInteger<qint64>> m_msecs =
+      std::make_shared<QAtomicInteger<qint64>>(
+          thursdayMorning().toMSecsSinceEpoch());
+};
+
+// A workspace on a data folder, and the notes list of its current folder.
+class Session {
+public:
+  explicit Session(const AppData &data, Clock clock = thursdayMorning)
+      : m_workspace(data.path(), std::move(clock)),
+        m_configuration(data.configurationPath()) {
+    m_notes.setConfiguration(&m_configuration);
+    m_notes.setWorkspace(&m_workspace);
+  }
+
+  Workspace &workspace() { return m_workspace; }
+  AppConfiguration &configuration() { return m_configuration; }
+  NoteListModel &notes() { return m_notes; }
+
+private:
+  Workspace m_workspace;
+  AppConfiguration m_configuration;
+  NoteListModel m_notes;
+  QAbstractItemModelTester m_tester{&m_notes};
+};
+
+QStringList pathsOf(const NoteListModel &model) {
+  return columnOf(model, NoteListModel::PathRole);
+}
+
+QStringList titlesOf(const NoteListModel &model) {
+  return columnOf(model, NoteListModel::TitleRole);
+}
+
+} // namespace
+
+class tst_Workspace : public QObject {
+  Q_OBJECT
+
+private Q_SLOTS:
+  void typedTitleShowsAfterANameReplacement();
+  void deleteMovesTheSelectionToTheBin();
+  void pinChangesOneLineOfTheFile();
+  void moveToAnotherRepositoryUpdatesBothLists();
+  void renameOfAFolderKeepsTheOpenNote();
+  void fleetingNoteGetsANameFromTheClock();
+  void restoreFromTheBinShowsInTheList();
+  void newNoteOpensInThePane();
+  void destinationPickerLeavesOutTheSourceFolder();
+  void deleteRunsTheExpiryOfTheBin();
+  void saveDuringAScanUpdatesTheIndex();
+  void expiryChangeKeepsTheBinItems();
+  void pinOfTheSelectionChangesOnlyNotes();
+  void quitDuringWorkClosesTheConnectionsOnTheWorker();
+  void pickerRefusesATargetInsideTheSources();
+  void pickerSendsToTheRepositoryThatItShows();
+  void pickerClearsItsRowsWhenItsSourcesOrTargetChange();
+  void failedOpenLetsTheUserChooseAgain();
+  void failedStartStillListsTheRepositories();
+  void startSkipsARepositoryWhoseStateCannotOpen();
+  void failedSaveShowsWhatTheListHolds();
+  void closeDuringAReadKeepsTheNoteClosed();
+  void renameUpdatesTheIndexWhenTheLocalStateFails();
+  void startWithTheLastNoteGoneShowsNoError();
+  void refreshClosesANoteThatWentAway();
+};
+
+namespace {
+
+// Waits until the worker did each task that came before this call, and the
+// main thread took their answers.
+bool workerIsIdle(Workspace &workspace) {
+  QSignalSpy refreshed(&workspace, &Workspace::notesChanged);
+  workspace.refresh();
+  return refreshed.wait();
+}
+
+} // namespace
+
+void tst_Workspace::typedTitleShowsAfterANameReplacement() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  Session session(data);
+  QTRY_VERIFY(!session.workspace().repositoryId().isEmpty());
+
+  session.notes().createNote(u"Why? Because"_s);
+
+  QTRY_COMPARE(pathsOf(session.notes()), QStringList{u"Why_ Because.md"_s});
+  QTRY_COMPARE(titlesOf(session.notes()), QStringList{u"Why? Because"_s});
+}
+
+void tst_Workspace::deleteMovesTheSelectionToTheBin() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "# A\n"));
+  QVERIFY(data.put(*repository, u"b.md"_s, "# B\n"));
+  Session session(data);
+  BinModel bin;
+  bin.setWorkspace(&session.workspace());
+  QTRY_COMPARE(session.notes().rowCount(), 2);
+  session.notes().toggleSelected(
+      static_cast<int>(pathsOf(session.notes()).indexOf(u"a.md"_s)));
+  QCOMPARE(session.notes().selectedPaths(), QStringList{u"a.md"_s});
+
+  session.notes().moveToBin(session.notes().selectedPaths());
+
+  QTRY_COMPARE(pathsOf(session.notes()), QStringList{u"b.md"_s});
+  QTRY_COMPARE(columnOf(bin, BinModel::PathRole), QStringList{u"a.md"_s});
+  const QString item = bin.data(bin.index(0), BinModel::IdRole).toString();
+  QCOMPARE(contentOf(QDir(data.path())
+                         .filePath(AppPaths::trash(repository->id) + u'/' +
+                                   item + u"/a.md"_s)),
+           "# A\n"_ba);
+  QVERIFY(!QFile::exists(data.filePath(*repository, u"a.md"_s)));
+}
+
+void tst_Workspace::pinChangesOneLineOfTheFile() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"plan.md"_s,
+                   "---\ntitle:   Plan\ntags: [a, b]\n---\n# Plan\n\nText\n"));
+  Session session(data);
+  QTRY_COMPARE(pathsOf(session.notes()), QStringList{u"plan.md"_s});
+
+  session.notes().setPinned({u"plan.md"_s}, true);
+
+  QTRY_VERIFY(session.notes()
+                  .data(session.notes().index(0), NoteListModel::PinnedRole)
+                  .toBool());
+  QCOMPARE(
+      contentOf(data.filePath(*repository, u"plan.md"_s)),
+      "---\ntitle:   Plan\ntags: [a, b]\npin: true\n---\n# Plan\n\nText\n"_ba);
+}
+
+void tst_Workspace::moveToAnotherRepositoryUpdatesBothLists() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto source = data.addRepository(u"Notes"_s);
+  QVERIFY2(source, errorOf(source).constData());
+  const auto target = data.addRepository(u"Archive"_s);
+  QVERIFY2(target, errorOf(target).constData());
+  QVERIFY(data.put(*source, u"a.md"_s, "# A\n", thursdayMorning()));
+  QVERIFY(data.put(*source, u"b.md"_s, "# B\n", thursdayMorning()));
+  QVERIFY(data.put(*target, u"Old/c.md"_s, "# C\n", thursdayMorning()));
+  Session session(data);
+  DestinationModel destinations;
+  destinations.setWorkspace(&session.workspace());
+  QTRY_COMPARE(pathsOf(session.notes()), (QStringList{u"a.md"_s, u"b.md"_s}));
+  destinations.setPaths({u"a.md"_s});
+  destinations.setRepositoryId(target->id.toString(QUuid::WithoutBraces));
+  QTRY_COMPARE(columnOf(destinations, DestinationModel::PathRole),
+               (QStringList{QString(), u"Old"_s}));
+
+  destinations.moveTo(u"Old"_s);
+
+  QTRY_COMPARE(pathsOf(session.notes()), QStringList{u"b.md"_s});
+  const QString targetId = target->id.toString(QUuid::WithoutBraces);
+  session.workspace().setRepositoryId(targetId);
+  QTRY_COMPARE(session.workspace().repositoryId(), targetId);
+  session.workspace().setFolder(u"Old"_s);
+  QTRY_COMPARE(pathsOf(session.notes()),
+               (QStringList{u"Old/a.md"_s, u"Old/c.md"_s}));
+}
+
+void tst_Workspace::renameOfAFolderKeepsTheOpenNote() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"Projects/plan.md"_s, "# Plan\n\nSteps\n"));
+  Session session(data);
+  QTRY_COMPARE(pathsOf(session.notes()), QStringList{u"Projects"_s});
+  session.workspace().setNotePath(u"Projects/plan.md"_s);
+  QTRY_COMPARE(session.workspace().notePath(), u"Projects/plan.md"_s);
+
+  session.notes().rename(u"Projects"_s, u"Work"_s);
+
+  QTRY_COMPARE(pathsOf(session.notes()), QStringList{u"Work"_s});
+  QCOMPARE(session.workspace().notePath(), u"Work/plan.md"_s);
+  QCOMPARE(session.workspace().noteText(), u"# Plan\n\nSteps\n"_s);
+}
+
+void tst_Workspace::fleetingNoteGetsANameFromTheClock() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  Session session(data);
+  QTRY_VERIFY(!session.workspace().repositoryId().isEmpty());
+
+  session.notes().createFleetingNote();
+  session.notes().createFleetingNote();
+
+  QTRY_COMPARE(session.notes().rowCount(), 2);
+  QVERIFY(QFile::exists(data.filePath(*repository, u"20260305091500.md"_s)));
+  QVERIFY(QFile::exists(data.filePath(*repository, u"20260305091500 2.md"_s)));
+}
+
+void tst_Workspace::restoreFromTheBinShowsInTheList() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "# A\n", thursdayMorning()));
+  QVERIFY(data.put(*repository, u"b.md"_s, "# B\n", thursdayMorning()));
+  Session session(data);
+  BinModel bin;
+  bin.setWorkspace(&session.workspace());
+  QTRY_COMPARE(session.notes().rowCount(), 2);
+  session.notes().moveToBin({u"a.md"_s});
+  QTRY_COMPARE(bin.rowCount(), 1);
+  QTRY_COMPARE(pathsOf(session.notes()), QStringList{u"b.md"_s});
+
+  bin.restore(bin.data(bin.index(0), BinModel::IdRole).toString());
+
+  QTRY_COMPARE(pathsOf(session.notes()), (QStringList{u"a.md"_s, u"b.md"_s}));
+  QTRY_COMPARE(bin.rowCount(), 0);
+}
+
+void tst_Workspace::newNoteOpensInThePane() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"old.md"_s, "# Old\n"));
+  Session session(data);
+  QTRY_COMPARE(session.notes().rowCount(), 1);
+  session.workspace().setNotePath(u"old.md"_s);
+  QTRY_COMPARE(session.workspace().notePath(), u"old.md"_s);
+
+  session.notes().createNote(u"Fresh"_s);
+
+  QTRY_COMPARE(session.workspace().notePath(), u"Fresh.md"_s);
+  QCOMPARE(session.workspace().noteTitle(), u"Fresh"_s);
+}
+
+void tst_Workspace::destinationPickerLeavesOutTheSourceFolder() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"Moved/Inner/a.md"_s, "# A\n"));
+  QVERIFY(data.put(*repository, u"Moved2/b.md"_s, "# B\n"));
+  QVERIFY(data.put(*repository, u"Other/c.md"_s, "# C\n"));
+  Session session(data);
+  DestinationModel destinations;
+  const QAbstractItemModelTester tester(&destinations);
+  destinations.setWorkspace(&session.workspace());
+  QTRY_VERIFY(!session.workspace().repositoryId().isEmpty());
+
+  destinations.setPaths({u"Moved"_s});
+  destinations.setRepositoryId(session.workspace().repositoryId());
+
+  QTRY_COMPARE(columnOf(destinations, DestinationModel::PathRole),
+               (QStringList{QString(), u"Moved2"_s, u"Other"_s}));
+}
+
+void tst_Workspace::deleteRunsTheExpiryOfTheBin() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"old.md"_s, "# Old\n"));
+  QVERIFY(data.put(*repository, u"new.md"_s, "# New\n"));
+  const TestClock time;
+  Session session(data, time.clock());
+  BinModel bin;
+  bin.setWorkspace(&session.workspace());
+  QTRY_COMPARE(session.notes().rowCount(), 2);
+  session.notes().moveToBin({u"old.md"_s});
+  QTRY_COMPARE(columnOf(bin, BinModel::PathRole), QStringList{u"old.md"_s});
+
+  time.passDays(defaultBinExpiryDays + 1);
+  session.notes().moveToBin({u"new.md"_s});
+
+  QTRY_COMPARE(columnOf(bin, BinModel::PathRole), QStringList{u"new.md"_s});
+}
+
+void tst_Workspace::saveDuringAScanUpdatesTheIndex() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  for (int number = 0; number < 200; ++number) {
+    QVERIFY(data.put(*repository, u"note %1.md"_s.arg(number),
+                     "# Note\n\nSome words of a note.\n"));
+  }
+  Session session(data);
+  QSignalSpy workspaceFailures(&session.workspace(), &Workspace::failed);
+  QSignalSpy listFailures(&session.notes(), &NoteListModel::failed);
+  QTRY_COMPARE(session.notes().rowCount(), 200);
+  for (int number = 0; number < 200; ++number) {
+    QVERIFY(data.put(*repository, u"note %1.md"_s.arg(number),
+                     "# Note\n\nOther words of a note.\n"));
+  }
+
+  session.workspace().refresh();
+  session.notes().setPinned({u"note 7.md"_s}, true);
+
+  QTRY_COMPARE(session.notes()
+                   .data(session.notes().index(0), NoteListModel::PathRole)
+                   .toString(),
+               u"note 7.md"_s);
+  QCOMPARE(workspaceFailures.count(), 0);
+  QCOMPARE(listFailures.count(), 0);
+}
+
+void tst_Workspace::expiryChangeKeepsTheBinItems() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"old.md"_s, "# Old\n"));
+  const TestClock time;
+  Session session(data, time.clock());
+  BinModel bin;
+  bin.setWorkspace(&session.workspace());
+  QTRY_COMPARE(session.notes().rowCount(), 1);
+  session.notes().moveToBin({u"old.md"_s});
+  QTRY_COMPARE(columnOf(bin, BinModel::PathRole), QStringList{u"old.md"_s});
+  time.passDays(2);
+
+  // The steps of the spin box down to 0, which keeps the items forever.
+  for (int days = defaultBinExpiryDays - 1; days >= 0; --days) {
+    session.workspace().setBinExpiryDays(days);
+  }
+
+  QTRY_COMPARE(session.workspace().binExpiryDays(), 0);
+  QVERIFY(workerIsIdle(session.workspace()));
+  QCOMPARE(columnOf(bin, BinModel::PathRole), QStringList{u"old.md"_s});
+}
+
+void tst_Workspace::pinOfTheSelectionChangesOnlyNotes() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "# A\n"));
+  QVERIFY(data.put(*repository, u"paper.pdf"_s, "%PDF-1.7\n"));
+  QVERIFY(data.put(*repository, u"Folder/inner.md"_s, "# Inner\n"));
+  Session session(data);
+  QSignalSpy failures(&session.workspace(), &Workspace::failed);
+  session.configuration().setShowsOtherFiles(true);
+  QTRY_COMPARE(pathsOf(session.notes()),
+               (QStringList{u"Folder"_s, u"a.md"_s, u"paper.pdf"_s}));
+  for (int row = 0; row < 3; ++row) {
+    session.notes().toggleSelected(row);
+  }
+
+  session.notes().setPinned(session.notes().selectedPaths(), true);
+  session.workspace().changeFrontmatter({u"paper.pdf"_s},
+                                        {.key = u"pin"_s, .value = u"true"_s});
+
+  QTRY_VERIFY(session.notes()
+                  .data(session.notes().index(1), NoteListModel::PinnedRole)
+                  .toBool());
+  QVERIFY(workerIsIdle(session.workspace()));
+  QCOMPARE(contentOf(data.filePath(*repository, u"paper.pdf"_s)),
+           "%PDF-1.7\n"_ba);
+  QCOMPARE(failures.count(), 1);
+}
+
+void tst_Workspace::quitDuringWorkClosesTheConnectionsOnTheWorker() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  auto workspace = std::make_unique<Workspace>(data.path(), thursdayMorning);
+  QTRY_VERIFY(!workspace->repositoryId().isEmpty());
+  QSemaphore started;
+  std::atomic<bool> closedDuringTask = false;
+  // A task that keeps the worker busy, and sees a close of the connections of
+  // the repository while it runs.
+  workspace->runOnWorker([&started, &closedDuringTask] {
+    const qsizetype connections = QSqlDatabase::connectionNames().size();
+    started.release();
+    const QDeadlineTimer deadline(300);
+    while (!deadline.hasExpired()) {
+      if (QSqlDatabase::connectionNames().size() < connections) {
+        closedDuringTask = true;
+        return;
+      }
+      QThread::msleep(5);
+    }
+  });
+  started.acquire();
+
+  workspace.reset();
+
+  QVERIFY(!closedDuringTask);
+}
+
+void tst_Workspace::pickerRefusesATargetInsideTheSources() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"Moved/Inner/a.md"_s, "# A\n"));
+  QVERIFY(data.put(*repository, u"Other/b.md"_s, "# B\n"));
+  Session session(data);
+  DestinationModel destinations;
+  destinations.setWorkspace(&session.workspace());
+  QSignalSpy pickerFailures(&destinations, &DestinationModel::failed);
+  QSignalSpy transferFailures(&session.workspace(), &Workspace::failed);
+  QTRY_VERIFY(!session.workspace().repositoryId().isEmpty());
+  destinations.setPaths({u"Other"_s});
+  destinations.setRepositoryId(session.workspace().repositoryId());
+  QTRY_COMPARE(columnOf(destinations, DestinationModel::PathRole),
+               (QStringList{QString(), u"Moved"_s, u"Moved/Inner"_s}));
+
+  destinations.setPaths({u"Moved"_s});
+  destinations.copyTo(u"Moved/Inner"_s);
+
+  QVERIFY(workerIsIdle(session.workspace()));
+  QCOMPARE(pickerFailures.count(), 1);
+  QCOMPARE(transferFailures.count(), 0);
+}
+
+void tst_Workspace::pickerSendsToTheRepositoryThatItShows() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto notes = data.addRepository(u"Notes"_s);
+  QVERIFY2(notes, errorOf(notes).constData());
+  const auto archive = data.addRepository(u"Archive"_s);
+  QVERIFY2(archive, errorOf(archive).constData());
+  QVERIFY(data.put(*notes, u"a.md"_s, "# A\n"));
+  Session session(data);
+  DestinationModel destinations;
+  destinations.setWorkspace(&session.workspace());
+  QTRY_COMPARE(session.notes().rowCount(), 1);
+  destinations.setPaths({u"a.md"_s});
+  destinations.setRepositoryId(notes->id.toString(QUuid::WithoutBraces));
+  QTRY_COMPARE(destinations.rowCount(), 1);
+
+  destinations.setRepositoryId(archive->id.toString(QUuid::WithoutBraces));
+  destinations.copyTo(QString());
+
+  QVERIFY(workerIsIdle(session.workspace()));
+  QVERIFY(QFile::exists(data.filePath(*archive, u"a.md"_s)));
+  QVERIFY(!QFile::exists(data.filePath(*notes, u"a 2.md"_s)));
+}
+
+void tst_Workspace::pickerClearsItsRowsWhenItsSourcesOrTargetChange() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto notes = data.addRepository(u"Notes"_s);
+  QVERIFY2(notes, errorOf(notes).constData());
+  const auto archive = data.addRepository(u"Archive"_s);
+  QVERIFY2(archive, errorOf(archive).constData());
+  QVERIFY(data.put(*notes, u"Folder/a.md"_s, "# A\n"));
+  Session session(data);
+  DestinationModel destinations;
+  destinations.setWorkspace(&session.workspace());
+  QTRY_VERIFY(!session.workspace().repositoryId().isEmpty());
+  destinations.setPaths({u"Folder/a.md"_s});
+  destinations.setRepositoryId(notes->id.toString(QUuid::WithoutBraces));
+  QTRY_COMPARE(destinations.rowCount(), 2);
+
+  destinations.setPaths({u"Folder"_s});
+  const int afterThePaths = destinations.rowCount();
+  QTRY_COMPARE(destinations.rowCount(), 1);
+  destinations.setRepositoryId(archive->id.toString(QUuid::WithoutBraces));
+  const int afterTheTarget = destinations.rowCount();
+
+  QCOMPARE(afterThePaths, 0);
+  QCOMPARE(afterTheTarget, 0);
+}
+
+void tst_Workspace::failedOpenLetsTheUserChooseAgain() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto notes = data.addRepository(u"Notes"_s);
+  QVERIFY2(notes, errorOf(notes).constData());
+  const auto archive = data.addRepository(u"Archive"_s);
+  QVERIFY2(archive, errorOf(archive).constData());
+  QVERIFY(data.put(*notes, u"a.md"_s, "# A\n"));
+  Session session(data);
+  QSignalSpy failures(&session.workspace(), &Workspace::failed);
+  QTRY_COMPARE(pathsOf(session.notes()), QStringList{u"a.md"_s});
+  QVERIFY(QDir(data.filePath(*archive, QString())).removeRecursively());
+
+  session.workspace().setRepositoryId(
+      archive->id.toString(QUuid::WithoutBraces));
+  QTRY_COMPARE(failures.count(), 1);
+  session.workspace().setRepositoryId(notes->id.toString(QUuid::WithoutBraces));
+
+  QTRY_COMPARE(session.workspace().repositoryId(),
+               notes->id.toString(QUuid::WithoutBraces));
+  QVERIFY(workerIsIdle(session.workspace()));
+  QCOMPARE(pathsOf(session.notes()), QStringList{u"a.md"_s});
+  QCOMPARE(failures.count(), 1);
+}
+
+void tst_Workspace::failedStartStillListsTheRepositories() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto notes = data.addRepository(u"Notes"_s);
+  QVERIFY2(notes, errorOf(notes).constData());
+  QVERIFY(data.addRepository(u"Archive"_s));
+  QVERIFY(QDir(data.filePath(*notes, QString())).removeRecursively());
+  Workspace workspace(data.path(), thursdayMorning);
+  QSignalSpy failures(&workspace, &Workspace::failed);
+
+  QTRY_COMPARE(failures.count(), 1);
+  QCOMPARE(workspace.repositories().size(), 2);
+}
+
+void tst_Workspace::startSkipsARepositoryWhoseStateCannotOpen() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto notes = data.addRepository(u"Notes"_s);
+  QVERIFY2(notes, errorOf(notes).constData());
+  const auto archive = data.addRepository(u"Archive"_s);
+  QVERIFY2(archive, errorOf(archive).constData());
+  // A folder where the file of the local state should be.
+  QVERIFY(QDir(data.path()).mkpath(AppPaths::state(archive->id)));
+
+  Workspace workspace(data.path(), thursdayMorning);
+
+  QTRY_COMPARE(workspace.repositoryId(),
+               notes->id.toString(QUuid::WithoutBraces));
+}
+
+void tst_Workspace::failedSaveShowsWhatTheListHolds() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto notes = data.addRepository(u"Notes"_s);
+  QVERIFY2(notes, errorOf(notes).constData());
+  Workspace workspace(data.path(), thursdayMorning);
+  QTRY_VERIFY(!workspace.repositoryId().isEmpty());
+  RepositorySettings settings{.id = notes->id,
+                              .title = u"Diary"_s,
+                              .properties = notes->properties,
+                              .uidRegex = {},
+                              .excludedPaths = {},
+                              .excludedTags = {}};
+  // The title changes first, and the extension of no note stops the save.
+  settings.properties.extension = u"exe"_s;
+
+  const auto saved = workspace.saveRepository(settings);
+
+  QTRY_VERIFY(saved.isFinished());
+  QVERIFY(!saved.result());
+  QCOMPARE(workspace.repositories().constFirst().title, u"Diary"_s);
+}
+
+void tst_Workspace::closeDuringAReadKeepsTheNoteClosed() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "# A\n"));
+  Session session(data);
+  QTRY_COMPARE(session.notes().rowCount(), 1);
+
+  session.workspace().setNotePath(u"a.md"_s);
+  session.workspace().setNotePath(QString());
+
+  QVERIFY(workerIsIdle(session.workspace()));
+  QCOMPARE(session.workspace().notePath(), QString());
+}
+
+void tst_Workspace::renameUpdatesTheIndexWhenTheLocalStateFails() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "# Note\n"));
+  Session session(data);
+  QSignalSpy failures(&session.workspace(), &Workspace::failed);
+  QTRY_COMPARE(session.notes().rowCount(), 1);
+  // An open gives the note a row in the local state.
+  session.workspace().setNotePath(u"note.md"_s);
+  QTRY_COMPARE(session.workspace().notePath(), u"note.md"_s);
+  // SQLite cannot write its journal in a folder that is read-only.
+  const PermissionChange readOnly(QDir(data.path()).filePath(u"state"_s),
+                                  QFileDevice::ReadOwner |
+                                      QFileDevice::ExeOwner);
+  QVERIFY(readOnly.isSet());
+
+  session.notes().rename(u"note.md"_s, u"other"_s);
+
+  QTRY_COMPARE(failures.count(), 1);
+  QTRY_COMPARE(pathsOf(session.notes()), QStringList{u"other.md"_s});
+}
+
+void tst_Workspace::startWithTheLastNoteGoneShowsNoError() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "# A\n"));
+  QVERIFY(data.put(*repository, u"b.md"_s, "# B\n"));
+  {
+    Workspace earlier(data.path(), thursdayMorning);
+    QTRY_VERIFY(!earlier.repositoryId().isEmpty());
+    earlier.setNotePath(u"a.md"_s);
+    QTRY_COMPARE(earlier.notePath(), u"a.md"_s);
+  }
+  QVERIFY(QFile::remove(data.filePath(*repository, u"a.md"_s)));
+
+  Workspace workspace(data.path(), thursdayMorning);
+  QSignalSpy failures(&workspace, &Workspace::failed);
+
+  QTRY_VERIFY(!workspace.repositoryId().isEmpty());
+  QVERIFY(workerIsIdle(workspace));
+  QCOMPARE(failures.count(), 0);
+  QCOMPARE(workspace.notePath(), QString());
+}
+
+void tst_Workspace::refreshClosesANoteThatWentAway() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "# A\n"));
+  Session session(data);
+  QTRY_COMPARE(session.notes().rowCount(), 1);
+  session.workspace().setNotePath(u"a.md"_s);
+  QTRY_COMPARE(session.workspace().notePath(), u"a.md"_s);
+  QVERIFY(QFile::remove(data.filePath(*repository, u"a.md"_s)));
+
+  session.workspace().refresh();
+
+  QTRY_COMPARE(session.workspace().notePath(), QString());
+}
+
+QTEST_GUILESS_MAIN(tst_Workspace)
+#include "tst_workspace.moc"

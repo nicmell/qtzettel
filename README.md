@@ -4,16 +4,22 @@ A Qt Quick app.
 
 ## Build
 
-QtZettel needs Qt 6.12.0 for macOS with Qt Svg and its Qt Creator, CMake, Ninja, and OpenSSL 3
-from Homebrew (`brew install openssl@3`). Use CMake 3.28 to 3.30, or CMake 4.0 or later.
+QtZettel needs Qt 6.12.0 for macOS with Qt Svg and its Qt Creator, CMake, Ninja, OpenSSL 3 from
+Homebrew (`brew install openssl@3`), and npm 11.10 or later. Use CMake 3.28 to 3.30, or CMake 4.0 or
+later.
 
 ```sh
 git clone --recurse-submodules git@github.com:nicmell/qtzettel.git
 cd qtzettel
+(cd external/qtuilib && npm ci --omit=dev)
 cmake --preset dev
 cmake --build --preset dev
 ctest --preset dev
 ```
+
+The app takes its icons from the npm package `@phosphor-icons/core` of QtUiLib, at the version of
+the lock file of QtUiLib. Each checkout runs `npm ci --omit=dev` in `external/qtuilib` one time,
+before its first configure. Without the package, the configure stops with a message.
 
 The app is `build/src/app/QtZettel.app`. If Qt is not on the `PATH`, set `QT_ROOT_DIR` to it,
 such as `/opt/qt/6.12.0/macos`.
@@ -77,6 +83,7 @@ clang-format, clazy, qmlformat and qmllint. The pre-push hook runs it, and then 
 | [QtKeychain](https://github.com/frankosterfeld/qtkeychain) | `external/qtkeychain` | BSD-3-Clause |
 | Qt 6.12 | installed | LGPL-3.0, GPL or commercial |
 | OpenSSL 3 | installed: from Homebrew on macOS, from [android_openssl](https://github.com/KDAB/android_openssl) on Android | Apache-2.0 |
+| [Phosphor icons](https://github.com/phosphor-icons/core) | `external/qtuilib/node_modules/@phosphor-icons/core`, which `npm ci` installs | MIT. The app ships the license as `icons/LICENSE` of its resources |
 | [Agent skills of Qt](https://github.com/TheQtCompanyRnD/agent-skills) | `.claude/skills`, `.claude/agents` | BSD-3-Clause |
 
 The six libraries in `external/` are git submodules. QtUiLib and StorageKit are pinned to a

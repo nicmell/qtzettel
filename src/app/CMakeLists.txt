@@ -1,9 +1,36 @@
 qt_add_library(qtzettel_ui STATIC)
+qtuilib_phosphor_icons(phosphor_icons
+    archive arrow-bend-up-right arrow-clockwise arrow-counter-clockwise arrow-down arrow-left
+    arrow-up arrows-clockwise bookmark-simple books caret-right caret-up-down copy eye eye-slash
+    file file-text folder folder-open folder-plus gear lightning list magnifying-glass plus
+    push-pin rows sort-ascending sort-descending trash x
+)
+set(phosphor_license ${PROJECT_SOURCE_DIR}/external/qtuilib/node_modules/@phosphor-icons/core/LICENSE)
+set_source_files_properties(${phosphor_license} PROPERTIES QT_RESOURCE_ALIAS icons/LICENSE)
 qt_add_qml_module(qtzettel_ui
     URI QtZettel
-    QML_FILES Main.qml ShellState.qml Sidebar.qml NotesListPane.qml NotePane.qml RightPanel.qml
+    QML_FILES
+        AdaptiveDialog.qml Breadcrumb.qml ConfigurationPage.qml ConfirmDialog.qml
+        DestinationPicker.qml FolderRow.qml IconButton.qml Main.qml NewNoteDialog.qml NotePane.qml
+        NoteRow.qml NotesListPane.qml RecycleBinPage.qml RenameDialog.qml RepositoriesPage.qml
+        RepositoryForm.qml RightPanel.qml ShellState.qml Sidebar.qml
+    SOURCES
+        appconfiguration.cpp appconfiguration.h
+        attributemodel.cpp attributemodel.h
+        binmodel.cpp binmodel.h
+        destinationmodel.cpp destinationmodel.h
+        notelinkmodels.cpp notelinkmodels.h
+        notelistmodel.cpp notelistmodel.h
+        repositoryeditor.cpp repositoryeditor.h
+        repositorylistmodel.cpp repositorylistmodel.h
+        workspace.cpp workspace.h
+    RESOURCES ${phosphor_icons} ${phosphor_license}
 )
-target_link_libraries(qtzettel_ui PUBLIC Qt6::Quick QtUiLib::QtUiLib)
+target_include_directories(qtzettel_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(qtzettel_ui
+    PUBLIC Qt6::Quick QtUiLib::QtUiLib qtzettel_core
+    PRIVATE Qt6::Concurrent
+)
 qtzettel_checks(qtzettel_ui)
 
 qt_add_executable(QtZettel main.cpp)

@@ -8,10 +8,28 @@ import QtUiLib.Theme
 ApplicationWindow {
     id: window
 
+    required property Workspace workspace
+    required property AppConfiguration configuration
     readonly property bool compact: width < 600
     readonly property bool expanded: width >= 900
     readonly property bool rightPanelFixed: width >= 1200
     readonly property MapTokens maps: Theme.maps as MapTokens
+
+    function report(message: string) {
+        toast.text = message;
+        toast.open();
+    }
+
+    function showNotes() {
+        shell.sidebarOpen = false;
+        if (pages.depth > 1)
+            pages.pop(null, StackView.Immediate);
+    }
+
+    function showPage(page: Component) {
+        window.showNotes();
+        pages.push(page);
+    }
 
     width: 1100
     height: 720
@@ -36,6 +54,14 @@ ApplicationWindow {
         objectName: "shell"
     }
 
+    Connections {
+        target: window.workspace
+
+        function onFailed(message: string) {
+            window.report(message);
+        }
+    }
+
     // The spacing of the row shows this color as a line between two columns.
     Rectangle {
         anchors.fill: parent
@@ -54,22 +80,39 @@ ApplicationWindow {
             Layout.fillHeight: true
         }
 
+        // The pages of the sidebar go over the panes of the notes.
+        StackView {
+            id: pages
+            objectName: "pages"
+            initialItem: notesPanes
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+        }
+    }
+
+    RowLayout {
+        id: notesPanes
+        spacing: window.maps.metrics.borderWidth
+
         NotesListPane {
-            visible: !window.compact || shell.notePath === ""
+            visible: !window.compact || window.workspace.notePath === ""
+            workspace: window.workspace
+            configuration: window.configuration
             showsMenuButton: !window.expanded
             Layout.preferredWidth: 320
             Layout.fillWidth: window.compact
             Layout.fillHeight: true
             onMenuRequested: shell.sidebarOpen = true
+            onFailed: message => window.report(message)
         }
 
         NotePane {
-            visible: !window.compact || shell.notePath !== ""
-            notePath: shell.notePath
+            visible: !window.compact || window.workspace.notePath !== ""
+            workspace: window.workspace
             showsBackButton: window.compact
             Layout.fillWidth: true
             Layout.fillHeight: true
-            onBackRequested: shell.notePath = ""
+            onBackRequested: window.workspace.notePath = ""
         }
 
         Rectangle {
@@ -78,6 +121,48 @@ ApplicationWindow {
             color: window.palette.base
             Layout.preferredWidth: 280
             Layout.fillHeight: true
+        }
+    }
+
+    Component {
+        id: binPage
+
+        RecycleBinPage {
+            workspace: window.workspace
+            onCloseRequested: pages.pop()
+            onFailed: message => window.report(message)
+        }
+    }
+
+    Component {
+        id: repositoriesPage
+
+        RepositoriesPage {
+            workspace: window.workspace
+            onCloseRequested: pages.pop()
+            onFormRequested: id => pages.push(repositoryForm, {
+                    repositoryId: id
+                })
+            onFailed: message => window.report(message)
+        }
+    }
+
+    Component {
+        id: repositoryForm
+
+        RepositoryForm {
+            workspace: window.workspace
+            onCloseRequested: pages.pop()
+        }
+    }
+
+    Component {
+        id: configurationPage
+
+        ConfigurationPage {
+            workspace: window.workspace
+            configuration: window.configuration
+            onCloseRequested: pages.pop()
         }
     }
 
@@ -105,10 +190,23 @@ ApplicationWindow {
     Sidebar {
         parent: window.expanded ? sidebarColumn : sidebarDrawer.contentItem
         anchors.fill: parent
+        workspace: window.workspace
+        configuration: window.configuration
+        onRepositoriesRequested: window.showPage(repositoriesPage)
+        onSettingsRequested: window.showPage(configurationPage)
+        onBinRequested: window.showPage(binPage)
+        onNavigated: window.showNotes()
+        onFailed: message => window.report(message)
     }
 
     RightPanel {
         parent: window.rightPanelFixed ? rightColumn : rightDrawer.contentItem
         anchors.fill: parent
+    }
+
+    Toast {
+        id: toast
+        objectName: "toast"
+        status: Toast.Error
     }
 }
