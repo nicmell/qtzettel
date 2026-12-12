@@ -17,6 +17,9 @@ Page {
     // The index of the host that the remove dialog asks about.
     property int removedHost: -1
 
+    // An import of the import dialog runs.
+    property bool importing
+
     signal closeRequested
     signal failed(message: string)
 
@@ -24,6 +27,17 @@ Page {
         publicKeyDialog.title = name;
         publicKeyText.text = line;
         publicKeyDialog.open();
+    }
+
+    function forgetImport() {
+        importName.clear();
+        privateKeyField.clear();
+        passphraseField.clear();
+    }
+
+    function forgetUnlessImporting() {
+        if (!page.importing)
+            page.forgetImport();
     }
 
     function askRemove(row: int, name: string) {
@@ -53,7 +67,15 @@ Page {
         target: page.keys
 
         function onFailed(message: string) {
+            page.importing = false;
             page.failed(message);
+        }
+
+        function onAdded() {
+            if (!page.importing)
+                return;
+            page.importing = false;
+            page.forgetImport();
         }
 
         function onKeyFileRead(text: string) {
@@ -99,12 +121,7 @@ Page {
                 display: AbstractButton.IconOnly
                 text: qsTr("Import a key")
                 icon.source: "icons/file-plus.svg"
-                onClicked: {
-                    importName.clear();
-                    privateKeyField.clear();
-                    passphraseField.clear();
-                    importDialog.open();
-                }
+                onClicked: importDialog.open()
             }
         }
     }
@@ -296,7 +313,15 @@ Page {
         title: qsTr("Import a key")
         acceptText: qsTr("Import")
         acceptEnabled: importName.text.trim() !== "" && privateKeyField.text.trim() !== ""
-        onAccepted: actions.importKey(importName.text, privateKeyField.text, passphraseField.text)
+        onAccepted: {
+            page.importing = true;
+            actions.importKey(importName.text, privateKeyField.text, passphraseField.text);
+        }
+        // A cancel forgets the key. A failed import keeps it, for another try.
+        onOpenedChanged: {
+            if (!importDialog.opened)
+                Qt.callLater(page.forgetUnlessImporting);
+        }
 
         TextField {
             id: importName

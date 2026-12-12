@@ -554,6 +554,7 @@ private Q_SLOTS:
   void hostKeyDialogShowsTheFingerprint();
   void sshKeyChangesOnTheSyncPage();
   void secondHostKeyQuestionWaitsForItsAnswer();
+  void importDialogForgetsTheKey();
   void saveShots_data();
   void saveShots();
 
@@ -2496,6 +2497,27 @@ QQuickItem *openResetDialog(const QQuickWindow *window) {
   return open == dialogs.end() ? nullptr : *open;
 }
 
+// The key manager page, opened from the settings page.
+QQuickItem *openKeyManager(QQuickWindow *window) {
+  auto *sidebar = window->findChild<QQuickItem *>(u"sidebar"_s);
+  if (sidebar == nullptr ||
+      !QMetaObject::invokeMethod(sidebar, "settingsRequested") ||
+      !QTest::qWaitFor([window] {
+        return window->findChild<QQuickItem *>(u"configurationPage"_s) !=
+               nullptr;
+      })) {
+    return nullptr;
+  }
+  auto *settings = window->findChild<QQuickItem *>(u"configurationPage"_s);
+  if (!QMetaObject::invokeMethod(settings, "keysRequested") ||
+      !QTest::qWaitFor([window] {
+        return window->findChild<QQuickItem *>(u"keyManagerPage"_s) != nullptr;
+      })) {
+    return nullptr;
+  }
+  return window->findChild<QQuickItem *>(u"keyManagerPage"_s);
+}
+
 // A repository of `data` with the note a.md, synced with a bare remote at
 // `remote` with `sync` as its settings.
 std::expected<Repository, QString> syncedRepository(const AppData &data,
@@ -3192,6 +3214,47 @@ void tst_App::secondHostKeyQuestionWaitsForItsAnswer() {
   QTest::qWait(200);
   QVERIFY(!secondAnswer.isFinished());
   QVERIFY(dialog->property("opened").toBool());
+}
+
+void tst_App::importDialogForgetsTheKey() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QQuickItem *page = openKeyManager(window);
+  QVERIFY(page);
+  auto *dialog = page->findChild<QQuickItem *>(u"importKeyDialog"_s);
+  auto *name = page->findChild<QQuickItem *>(u"importKeyName"_s);
+  auto *text = page->findChild<QQuickItem *>(u"importKeyText"_s);
+  auto *passphrase = page->findChild<QQuickItem *>(u"importKeyPassphrase"_s);
+  QVERIFY(dialog);
+  QVERIFY(name);
+  QVERIFY(text);
+  QVERIFY(passphrase);
+  const TestSshKey &key = testkeys::ecdsaPemWithPassphrase;
+  QVERIFY(QMetaObject::invokeMethod(dialog, "open"));
+  QTRY_VERIFY(dialog->property("opened").toBool());
+  QVERIFY(name->setProperty("text", u"Laptop"_s));
+  QVERIFY(text->setProperty("text", QString(key.privateKey)));
+  QVERIFY(passphrase->setProperty("text", QString(key.passphrase)));
+
+  QVERIFY(QMetaObject::invokeMethod(dialog, "accept"));
+
+  QTRY_COMPARE(app.sync().keys()->rowCount(), 1);
+  QTRY_COMPARE(text->property("text").toString(), QString());
+  QCOMPARE(passphrase->property("text").toString(), QString());
+
+  QVERIFY(QMetaObject::invokeMethod(dialog, "open"));
+  QTRY_VERIFY(dialog->property("opened").toBool());
+  QVERIFY(text->setProperty("text", QString(key.privateKey)));
+  QVERIFY(passphrase->setProperty("text", QString(key.passphrase)));
+
+  QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
+
+  QTRY_COMPARE(text->property("text").toString(), QString());
+  QCOMPARE(passphrase->property("text").toString(), QString());
 }
 
 void tst_App::saveShots_data() {
