@@ -231,6 +231,7 @@ private Q_SLOTS:
   void noChangeMakesNoCommit();
   void ignoredFilesStayLocal();
   void mergeKeepsAnIgnoredLocalFile();
+  void urlWithSpacesReachesTheRemote();
   void temporaryFileOfASaveStaysLocal();
   void cloneCreatesNoSymbolicLink();
   void resetGoesBackToTheRemoteState();
@@ -505,6 +506,22 @@ void tst_GitRepository::mergeKeepsAnIgnoredLocalFile() {
   std::ignore = second->sync(syncOptions(), {});
 
   QCOMPARE(contentOf(remote.device(u"b/x.md"_s)), "mine");
+}
+
+void tst_GitRepository::urlWithSpacesReachesTheRemote() {
+  const Remote remote;
+  QVERIFY(remote.isValid() && remote.make());
+  QVERIFY(QDir().mkpath(remote.device(u"a"_s)));
+  QVERIFY(writeFile(remote.device(u"a/a.md"_s), "a"));
+  auto first = GitRepository::init(
+      remote.device(u"a"_s),
+      {.url = u"  "_s + remote.url() + u" \n"_s, .branch = u"main"_s});
+  QVERIFY2(first, errorOf(first).constData());
+
+  const auto synced = first->sync(syncOptions(), {});
+
+  QVERIFY2(synced, errorOf(synced).constData());
+  QCOMPARE(remote.remoteFiles(), QStringList{u"a.md"_s});
 }
 
 void tst_GitRepository::temporaryFileOfASaveStaysLocal() {

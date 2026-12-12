@@ -794,14 +794,15 @@ GitRepository::~GitRepository() = default;
 
 std::expected<GitRepository, QString>
 GitRepository::init(const QString &folder, const GitRemote &remote) {
-  if (const auto url = RemoteUrl::parse(remote.url); !url) {
+  const auto url = RemoteUrl::parse(remote.url);
+  if (!url) {
     return std::unexpected(url.error());
   }
   auto repository = initialized(folder, remote.branch.toUtf8());
   if (!repository) {
     return std::unexpected(repository.error());
   }
-  const QByteArray address = remote.url.toUtf8();
+  const QByteArray address = url->text().toUtf8();
   git_remote *origin = nullptr;
   if (git_remote_lookup(&origin, repository->get(), remoteName) == 0) {
     git_remote_free(origin);
@@ -821,7 +822,8 @@ GitRepository::init(const QString &folder, const GitRemote &remote) {
 std::expected<GitRepository, QString>
 GitRepository::clone(const GitRemote &remote, const QString &folder,
                      const GitTransfer &transfer) {
-  if (const auto url = RemoteUrl::parse(remote.url); !url) {
+  const auto url = RemoteUrl::parse(remote.url);
+  if (!url) {
     return std::unexpected(url.error());
   }
   if (!QDir(folder).isEmpty(QDir::AllEntries | QDir::NoDotAndDotDot |
@@ -837,7 +839,7 @@ GitRepository::clone(const GitRemote &remote, const QString &folder,
   options.repository_cb = createForClone;
   options.fetch_opts.callbacks = callbacksFor(connection);
   git_repository *cloned = nullptr;
-  const int error = git_clone(&cloned, remote.url.toUtf8().constData(),
+  const int error = git_clone(&cloned, url->text().toUtf8().constData(),
                               QFile::encodeName(folder).constData(), &options);
   OwnedRepository repository(cloned);
   if (error != 0 || isCancelled(transfer)) {
