@@ -216,6 +216,7 @@ void RichTextWriter::writeNode(const InlineNode &node) {
     break;
   case InlineType::HardBreak:
     m_html += u"<br/>"_s;
+    m_plain += u'\n';
     break;
   case InlineType::Tag:
     writeAnchor(viewerHref(u"tag", node.text), m_context->colors.link,

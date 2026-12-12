@@ -120,6 +120,7 @@ private Q_SLOTS:
   void contentsLeavesOutHeadingsInCode();
   void findStepsThroughAllMatches();
   void newMatchesStartAtTheFirst();
+  void findMatchesNoTextAcrossAHardBreak();
   void openCountGoesUpOnceForEachOpen();
 };
 
@@ -344,6 +345,20 @@ void tst_Viewer::newMatchesStartAtTheFirst() {
 
   QCOMPARE(viewer.rows().matchCount(), 1);
   QCOMPARE(viewer.rows().currentMatch(), 0);
+}
+
+void tst_Viewer::findMatchesNoTextAcrossAHardBreak() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "foo\\\nbar\n"));
+  Viewer viewer(data);
+  QVERIFY(viewer.open(u"note.md"_s));
+
+  viewer.rows().setFindText(u"foobar"_s);
+
+  QCOMPARE(viewer.rows().matchCount(), 0);
 }
 
 void tst_Viewer::openCountGoesUpOnceForEachOpen() {
