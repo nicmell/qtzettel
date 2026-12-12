@@ -165,6 +165,7 @@ private Q_SLOTS:
   void rowMenuActsOnItsRowAfterAReload();
   void deleteAfterAClickActsOnTheClickedRow();
   void pinButtonFollowsThePinOfTheSelection();
+  void dialogKeepsItsFieldsWhenTheWindowGetsNarrow();
   void saveShots_data();
   void saveShots();
 };
@@ -764,6 +765,28 @@ void tst_App::pinButtonFollowsThePinOfTheSelection() {
   click(window, pin);
 
   QTRY_COMPARE(pin->property("text").toString(), u"Unpin"_s);
+}
+
+void tst_App::dialogKeepsItsFieldsWhenTheWindowGetsNarrow() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+  auto *dialog = window->findChild<QQuickItem *>(u"newNoteDialog"_s);
+  auto *field = window->findChild<QQuickItem *>(u"newNoteTitle"_s);
+  QVERIFY(dialog);
+  QVERIFY(field);
+  QVERIFY(QMetaObject::invokeMethod(dialog, "open"));
+  QTRY_VERIFY(dialog->property("opened").toBool());
+  QTRY_VERIFY(field->isVisible());
+
+  window->resize(390, 844);
+
+  QTRY_COMPARE(window->contentItem()->width(), 390.0);
+  QVERIFY(field->isVisible());
 }
 
 void tst_App::saveShots_data() {
