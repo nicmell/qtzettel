@@ -11,6 +11,7 @@
 #include <QChar>
 #include <QCoreApplication>
 #include <QGuiApplication>
+#include <QQuickItem>
 #include <QQuickTextDocument>
 #include <QRegularExpression>
 #include <QRegularExpressionMatch>
@@ -26,6 +27,10 @@
 using namespace Qt::StringLiterals;
 
 namespace {
+
+// The length of a text above which QQuickTextEdit::setText makes the text
+// edit draw only the lines that show: QQUICKTEXT_LARGETEXT_THRESHOLD of Qt.
+constexpr qsizetype largeText = 10'000;
 
 // EDIT-01: the position of the cursor when edit mode opens `note`, in a text
 // of `length` characters.
@@ -225,16 +230,18 @@ void EditorController::setLocked(bool locked) {
 }
 
 bool EditorController::isReadOnly() const {
-  return m_locked || !m_conflictCopy.isEmpty() || !keepsTheText();
+  return m_locked || m_copy || !keepsTheText();
 }
 
-QString EditorController::conflictCopy() const { return m_conflictCopy; }
+QString EditorController::conflictCopy() const {
+  return m_copy ? m_copy->path : QString();
+}
 
 QString EditorController::notice() const {
-  if (!m_note.file.lossless) {
+  if (!m_note.file.lossless && !m_note.file.mixedLineEndings) {
     return tr("This note is not valid text, so it is read-only");
   }
-  if (!m_exact) {
+  if (!keepsTheText()) {
     return tr("The editor would change the line breaks of this note, so it is "
               "read-only");
   }
@@ -244,20 +251,25 @@ QString EditorController::notice() const {
 QFont EditorController::font() { return codeFont(); }
 
 void EditorController::save() {
-  if (!m_workspace || !m_document || m_note.path.isEmpty() ||
-      !m_conflictCopy.isEmpty() || !keepsTheText()) {
+  if (!m_workspace || !m_document || m_note.path.isEmpty() || !keepsTheText()) {
     return;
   }
   m_autoSave.stop();
+  const HeldNote &target = saveTarget();
   const QString current = text();
-  if (current == (m_saving > 0 ? m_sentText : m_note.savedText)) {
+  // From here, a change of the document marks it modified again.
+  m_document->setModified(false);
+  if (current == (m_saving > 0 ? m_sentText : target.savedText)) {
+    updateState();
     return;
   }
   ++m_saving;
   m_sentText = current;
   updateState();
-  const NoteEdit edit{
-      .path = m_note.path, .text = current, .file = m_note.file};
+  const NoteEdit edit{.repository = target.repository,
+                      .path = target.path,
+                      .text = current,
+                      .file = target.file};
   m_workspace->saveNote(edit).then(
       this,
       [this, edit, load = m_note.load](
@@ -273,9 +285,9 @@ void EditorController::leave() {
 }
 
 void EditorController::openCopy() {
-  if (m_workspace && !m_conflictCopy.isEmpty()) {
-    m_copyToOpen = m_conflictCopy;
-    m_workspace->setNotePath(m_conflictCopy);
+  if (m_workspace && m_copy) {
+    m_copyToOpen = m_copy->path;
+    m_workspace->setNotePath(m_copyToOpen);
   }
 }
 
@@ -508,12 +520,13 @@ void EditorController::follow() {
 void EditorController::load(const NoteContent &note) {
   m_autoSave.stop();
   m_note = {.load = m_workspace->noteLoad(),
+            .repository = QUuid::fromString(m_workspace->repositoryId()),
             .path = note.path,
             .file = note.file,
             .savedText = note.text};
   m_saving = 0;
   m_sentText.clear();
-  m_conflictCopy.clear();
+  m_copy.reset();
   m_failed = false;
   m_locked = note.editor.locked;
   putText(note.text);
@@ -541,10 +554,17 @@ void EditorController::reload(const NoteContent &note) {
 }
 
 void EditorController::putText(const QString &text) {
+  // NFR-06: the flag that the setter of `text` sets. That setter skips a text
+  // equal to the shown one, and so keeps the undo history of the note before.
+  if (m_editor) {
+    m_editor->setFlag(QQuickItem::ItemObservesViewport,
+                      text.size() > largeText);
+  }
   {
     const QScopedValueRollback loading(m_loading, true);
     m_document->setPlainText(text);
   }
+  m_document->setModified(false);
   m_exact = this->text() == text;
 }
 
@@ -552,6 +572,12 @@ void EditorController::takeResult(
     const NoteEdit &edit, int load,
     const std::expected<std::variant<NoteStamp, ConflictCopy>, QString>
         &result) {
+  const auto *copy = result ? std::get_if<ConflictCopy>(&*result) : nullptr;
+  // Also for a note that the editor left, which shows no conflict.
+  if (copy != nullptr) {
+    Q_EMIT notified(tr("%1 changed outside the app, so your text went to %2")
+                        .arg(edit.path, copy->path));
+  }
   if (load != m_note.load) {
     if (!result) {
       Q_EMIT failed(result.error());
@@ -562,17 +588,18 @@ void EditorController::takeResult(
   if (!result) {
     m_failed = true;
     Q_EMIT failed(result.error());
-  } else if (const auto *copy = std::get_if<ConflictCopy>(&*result)) {
-    m_conflictCopy = copy->path;
-    Q_EMIT readOnlyChanged();
-  } else {
-    m_failed = false;
-    m_note.savedText = edit.text;
-    // A save on its way starts from the stamp that it knows, and the worker
-    // takes it as the stamp of the save before it.
-    if (m_saving == 0) {
-      m_note.file.stamp = std::get<NoteStamp>(*result);
+    if (m_saving == 0 && m_document) {
+      m_document->setModified(true);
     }
+  } else if (copy != nullptr) {
+    takeConflictCopy(edit, *copy);
+  } else {
+    takeSave(edit, std::get<NoteStamp>(*result));
+  }
+  // The text that the user typed while a save that went to a conflict copy
+  // was on its way.
+  if (m_copy && m_saving == 0) {
+    save();
   }
   if (m_saving == 0 && m_active) {
     follow();
@@ -580,11 +607,34 @@ void EditorController::takeResult(
   updateState();
 }
 
+void EditorController::takeConflictCopy(const NoteEdit &edit,
+                                        const ConflictCopy &copy) {
+  NoteFile file = edit.file;
+  file.stamp = copy.stamp;
+  m_copy = HeldNote{.load = m_note.load,
+                    .repository = m_note.repository,
+                    .path = copy.path,
+                    .file = file,
+                    .savedText = edit.text};
+  Q_EMIT readOnlyChanged();
+}
+
+void EditorController::takeSave(const NoteEdit &edit, const NoteStamp &stamp) {
+  m_failed = false;
+  HeldNote &saved = m_copy && edit.path == m_copy->path ? *m_copy : m_note;
+  saved.savedText = edit.text;
+  // A save on its way starts from the stamp that it knows, and the worker
+  // takes it as the stamp of the save before it.
+  if (m_saving == 0) {
+    saved.file.stamp = stamp;
+  }
+}
+
 void EditorController::documentChanged() {
   if (m_loading || m_note.path.isEmpty()) {
     return;
   }
-  const bool changed = differsFrom(m_note.savedText);
+  const bool changed = m_document->isModified();
   if (changed && m_configuration && m_configuration->autoSave()) {
     m_autoSave.start(
         std::chrono::milliseconds(m_configuration->autoSavePause()));
@@ -650,7 +700,9 @@ void EditorController::autoSave() {
 }
 
 void EditorController::storeState() {
-  if (m_workspace && !m_note.path.isEmpty()) {
+  // The state of a note of another repository went before the switch.
+  if (m_workspace && !m_note.path.isEmpty() &&
+      m_note.repository == QUuid::fromString(m_workspace->repositoryId())) {
     m_workspace->setEditorState(
         m_note.path, {.cursor = cursorPosition(), .locked = m_locked});
   }
@@ -743,7 +795,7 @@ bool EditorController::keepsTheText() const {
 }
 
 EditorController::State EditorController::stateFor(bool changed) const {
-  if (!m_conflictCopy.isEmpty()) {
+  if (m_copy) {
     return State::Conflict;
   }
   if (m_saving > 0) {
@@ -762,6 +814,11 @@ void EditorController::setState(State state) {
   }
 }
 
+const EditorController::HeldNote &EditorController::saveTarget() const {
+  return m_copy ? *m_copy : m_note;
+}
+
 void EditorController::updateState() {
-  setState(stateFor(!m_note.path.isEmpty() && differsFrom(m_note.savedText)));
+  setState(stateFor(!m_note.path.isEmpty() && m_document != nullptr &&
+                    m_document->isModified()));
 }

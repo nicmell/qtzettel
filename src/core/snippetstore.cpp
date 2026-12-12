@@ -33,8 +33,13 @@ SnippetStore::load(const AppPaths &paths) {
         tr("%1 is not valid JSON: %2")
             .arg(AppPaths::snippets(), parseError.errorString()));
   }
+  const QJsonValue list = document.object().value(u"snippets"_s);
+  if (!document.isObject() || !list.isArray()) {
+    return std::unexpected(
+        tr("%1 holds no list of snippets").arg(AppPaths::snippets()));
+  }
   QList<Snippet> snippets;
-  const QJsonArray items = document.object().value(u"snippets"_s).toArray();
+  const QJsonArray items = list.toArray();
   snippets.reserve(items.size());
   for (const QJsonValueConstRef item : items) {
     const QJsonObject object = item.toObject();

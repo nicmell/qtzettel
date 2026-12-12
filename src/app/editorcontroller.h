@@ -13,6 +13,7 @@
 #include <QString>
 #include <QTextDocument>
 #include <QTimer>
+#include <QUuid>
 #include <QtQmlIntegration/qqmlintegration.h>
 
 #include <expected>
@@ -132,6 +133,8 @@ Q_SIGNALS:
   // EDIT-15: the user typed the trigger of `kind`, whose text starts at
   // `position`.
   void triggered(int kind, int position);
+  // NOTE-20: a save went to a conflict copy, which the message names.
+  void notified(const QString &message);
   void failed(const QString &message);
 
 private:
@@ -140,6 +143,7 @@ private:
   struct HeldNote {
     // Workspace::noteLoad() of the note, or -1 for none.
     int load = -1;
+    QUuid repository;
     QString path;
     // The read that the text of the editor starts from. Each save checks its
     // stamp.
@@ -157,6 +161,8 @@ private:
   void takeResult(const NoteEdit &edit, int load,
                   const std::expected<std::variant<NoteStamp, ConflictCopy>,
                                       QString> &result);
+  void takeConflictCopy(const NoteEdit &edit, const ConflictCopy &copy);
+  void takeSave(const NoteEdit &edit, const NoteStamp &stamp);
   void documentChanged();
   // EDIT-15: after a change that added the text of `inserted`.
   void detectTrigger(TextRange inserted);
@@ -180,6 +186,8 @@ private:
   [[nodiscard]] State stateFor(bool changed) const;
   void setState(State state);
   void updateState();
+  // The file that the next save writes: the note, or its conflict copy.
+  [[nodiscard]] const HeldNote &saveTarget() const;
 
   QPointer<Workspace> m_workspace;
   QPointer<AppConfiguration> m_configuration;
@@ -196,7 +204,10 @@ private:
   // The saves on their way, and the text of the last one.
   int m_saving = 0;
   QString m_sentText;
-  QString m_conflictCopy;
+  // NOTE-20: the conflict copy that got the text of a save. It takes each
+  // later save, so that the text that the user typed while that save was on
+  // its way goes to the copy too.
+  std::optional<HeldNote> m_copy;
   // A conflict copy that opens in edit mode.
   QString m_copyToOpen;
   // True while the controller puts a text into the document.

@@ -414,6 +414,19 @@ void NoteDocumentModel::setConfiguration(AppConfiguration *configuration) {
   rebuild();
 }
 
+bool NoteDocumentModel::shown() const { return m_shown; }
+
+void NoteDocumentModel::setShown(bool shown) {
+  if (shown == m_shown) {
+    return;
+  }
+  m_shown = shown;
+  Q_EMIT shownChanged();
+  if (m_shown && m_stale) {
+    rebuild();
+  }
+}
+
 QColor NoteDocumentModel::linkColor() const { return m_context.colors.link; }
 
 void NoteDocumentModel::setLinkColor(const QColor &color) {
@@ -627,6 +640,11 @@ QHash<int, QByteArray> NoteDocumentModel::roleNames() const {
 }
 
 void NoteDocumentModel::rebuild() {
+  if (!m_shown) {
+    m_stale = true;
+    return;
+  }
+  m_stale = false;
   std::vector<Row> rows;
   QList<NoteHeading> headings;
   const QString path = m_workspace ? m_workspace->notePath() : QString();

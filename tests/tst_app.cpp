@@ -1,6 +1,7 @@
 #include "appconfiguration.h"
 #include "appdata.h"
 #include "editoractions.h"
+#include "notedocumentmodel.h"
 #include "notelistmodel.h"
 #include "searchresultmodel.h"
 #include "testhelpers.h"
@@ -451,6 +452,7 @@ private Q_SLOTS:
   void noTwoActionsShareAKey();
   void notePickerOffersToCreateAMissingNote();
   void escapeLeavesTheTypedText();
+  void viewTakesTheSavedTextOnlyWhenItShows();
   void typedTextAloneStartsNoSearch();
   void attributeValueFromTheSidebarStartsASearch();
   void tagTapInANoteStartsASearch();
@@ -2111,6 +2113,41 @@ void tst_App::escapeLeavesTheTypedText() {
 
   QTRY_VERIFY(!picker->property("opened").toBool());
   QCOMPARE(text->property("text").toString(), u"Text[[Pla\n"_s);
+}
+
+void tst_App::viewTakesTheSavedTextOnlyWhenItShows() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "Text\n"));
+  App app(data);
+  app.configuration().setAutoSavePause(20);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QQuickItem *text = editorOfNote(app, window, u"note.md"_s);
+  QVERIFY(text);
+  QTRY_COMPARE(text->property("text").toString(), u"Text\n"_s);
+  auto *view = window->findChild<QQuickItem *>(u"markdownView"_s);
+  QVERIFY(view);
+  auto *rows = view->property("model").value<NoteDocumentModel *>();
+  QVERIFY(rows);
+  QSignalSpy rebuilds(rows, &NoteDocumentModel::rowsRebuilt);
+
+  QTest::keyClick(window, 'x');
+
+  QTRY_COMPARE(contentOf(data.filePath(*repository, u"note.md"_s)),
+               "xText\n"_ba);
+  QTRY_COMPARE(app.workspace().noteText(), u"xText\n"_s);
+  QCOMPARE(rebuilds.count(), 0);
+
+  click(window, window->findChild<QQuickItem *>(u"editButton"_s));
+
+  QTRY_VERIFY(rows->index(0)
+                  .data(NoteDocumentModel::TextRole)
+                  .toString()
+                  .contains(u"xText"_s));
 }
 
 void tst_App::typedTextAloneStartsNoSearch() {

@@ -13,7 +13,7 @@
 #include <QtQmlIntegration/qqmlintegration.h>
 
 // SNIP-03: the text snippets, which the snippets page adds, edits and
-// deletes. Each change saves them.
+// deletes. Each change saves them, after a load of them succeeded.
 class SnippetModel : public WorkspaceModel {
   Q_OBJECT
   QML_ELEMENT
@@ -43,5 +43,10 @@ private:
   void load() override;
   void save();
 
+  // Refuses a change, which would write the snippets that it holds over the
+  // file.
+  [[nodiscard]] bool refusesChanges();
+
   QList<Snippet> m_snippets;
+  bool m_loaded = false;
 };

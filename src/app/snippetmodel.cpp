@@ -4,6 +4,9 @@ SnippetModel::SnippetModel(QObject *parent)
     : WorkspaceModel(parent, Reloads()) {}
 
 void SnippetModel::add(const QString &name, const QString &expansion) {
+  if (refusesChanges()) {
+    return;
+  }
   const auto row = static_cast<int>(m_snippets.size());
   beginInsertRows({}, row, row);
   m_snippets.append({.name = name.trimmed(), .expansion = expansion});
@@ -13,7 +16,7 @@ void SnippetModel::add(const QString &name, const QString &expansion) {
 
 void SnippetModel::change(int row, const QString &name,
                           const QString &expansion) {
-  if (row < 0 || row >= m_snippets.size()) {
+  if (refusesChanges() || row < 0 || row >= m_snippets.size()) {
     return;
   }
   m_snippets[row] = {.name = name.trimmed(), .expansion = expansion};
@@ -22,7 +25,7 @@ void SnippetModel::change(int row, const QString &name,
 }
 
 void SnippetModel::remove(int row) {
-  if (row < 0 || row >= m_snippets.size()) {
+  if (refusesChanges() || row < 0 || row >= m_snippets.size()) {
     return;
   }
   beginRemoveRows({}, row, row);
@@ -67,8 +70,16 @@ void SnippetModel::load() {
         }
         beginResetModel();
         m_snippets = *snippets;
+        m_loaded = true;
         endResetModel();
       });
+}
+
+bool SnippetModel::refusesChanges() {
+  if (!m_loaded) {
+    Q_EMIT failed(tr("The snippets did not load, so they cannot change"));
+  }
+  return !m_loaded;
 }
 
 void SnippetModel::save() {

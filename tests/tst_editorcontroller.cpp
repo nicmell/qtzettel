@@ -20,6 +20,7 @@
 #include <QUrl>
 #include <QUuid>
 
+#include <algorithm>
 #include <memory>
 
 using namespace Qt::StringLiterals;
@@ -115,6 +116,10 @@ private Q_SLOTS:
   void triggersOffFireNothing();
   void extractPutsALinkInPlaceOfTheSelection();
   void regexReplaceWithEmptyTextRemovesTheMatches();
+  void textTypedDuringAConflictingSaveIsSaved();
+  void textTypedDuringASwitchOfRepositoryStaysInItsRepository();
+  void conflictCopyOfALeftNoteShowsAMessage();
+  void largeNoteDrawsOnlyTheLinesThatShow();
 };
 
 void tst_EditorController::init() { QTest::failOnWarning(); }
@@ -346,6 +351,108 @@ void tst_EditorController::regexReplaceWithEmptyTextRemovesTheMatches() {
   editing.controller().replaceAll(u"\\d+"_s, true, QString());
 
   QCOMPARE(editing.shown(), u"a b c\n"_s);
+}
+
+void tst_EditorController::textTypedDuringAConflictingSaveIsSaved() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "first\n"));
+  Editing editing(data);
+  editing.configuration().setAutoSave(false);
+  QVERIFY(editing.open(u"note.md"_s));
+  QTRY_COMPARE(editing.shown(), u"first\n"_s);
+  QVERIFY(editing.type(0, u"mine "_s));
+  QVERIFY(data.put(*repository, u"note.md"_s, "theirs\n",
+                   thursdayMorning().addDays(1)));
+  editing.workspace().refresh();
+  QTRY_COMPARE(editing.workspace().noteText(), u"theirs\n"_s);
+  editing.controller().save();
+  // While the save is on its way.
+  QVERIFY(editing.type(0, u"more "_s));
+  QTRY_COMPARE(editing.controller().state(), EditorController::State::Conflict);
+
+  editing.workspace().setNotePath({});
+
+  QVERIFY(workerIsIdle(editing.workspace()));
+  const QStringList copies = conflictCopiesIn(data, *repository);
+  QVERIFY(std::ranges::any_of(copies, [&data,
+                                       &repository](const QString &copy) {
+    return contentOf(data.filePath(*repository, copy)) == "more mine first\n";
+  }));
+}
+
+void tst_EditorController::
+    textTypedDuringASwitchOfRepositoryStaysInItsRepository() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto notes = data.addRepository(u"Notes"_s);
+  QVERIFY2(notes, errorOf(notes).constData());
+  const auto archive = data.addRepository(u"Archive"_s);
+  QVERIFY2(archive, errorOf(archive).constData());
+  QVERIFY(data.put(*notes, u"note.md"_s, "first\n"));
+  Editing editing(data);
+  editing.configuration().setAutoSave(false);
+  QVERIFY(editing.open(u"note.md"_s));
+  QTRY_COMPARE(editing.shown(), u"first\n"_s);
+  QVERIFY(editing.type(0, u"typed "_s));
+  const QString archiveId = archive->id.toString(QUuid::WithoutBraces);
+  editing.workspace().setRepositoryId(archiveId);
+
+  // Before the switch ends.
+  QVERIFY(editing.type(0, u"more "_s));
+
+  QTRY_COMPARE(editing.workspace().repositoryId(), archiveId);
+  QVERIFY(workerIsIdle(editing.workspace()));
+  QCOMPARE(contentOf(data.filePath(*notes, u"note.md"_s)),
+           "more typed first\n"_ba);
+  QCOMPARE(QDir(data.filePath(*archive, {})).entryList(QDir::Files),
+           QStringList());
+}
+
+void tst_EditorController::conflictCopyOfALeftNoteShowsAMessage() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "first\n"));
+  QVERIFY(data.put(*repository, u"other.md"_s, "# Other\n"));
+  Editing editing(data);
+  editing.configuration().setAutoSave(false);
+  QVERIFY(editing.open(u"note.md"_s));
+  QTRY_COMPARE(editing.shown(), u"first\n"_s);
+  QVERIFY(editing.type(0, u"mine "_s));
+  QVERIFY(data.put(*repository, u"note.md"_s, "theirs\n",
+                   thursdayMorning().addDays(1)));
+  editing.workspace().refresh();
+  QTRY_COMPARE(editing.workspace().noteText(), u"theirs\n"_s);
+  QSignalSpy messages(&editing.controller(), &EditorController::notified);
+
+  editing.workspace().setNotePath(u"other.md"_s);
+
+  QTRY_COMPARE(editing.workspace().notePath(), u"other.md"_s);
+  QVERIFY(workerIsIdle(editing.workspace()));
+  const QStringList copies = conflictCopiesIn(data, *repository);
+  QCOMPARE(copies.size(), 1);
+  QCOMPARE(messages.count(), 1);
+  QVERIFY(messages.constFirst().constFirst().toString().contains(
+      copies.constFirst()));
+}
+
+void tst_EditorController::largeNoteDrawsOnlyTheLinesThatShow() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  const QByteArray line = "A line of a long note.\n";
+  QVERIFY(data.put(*repository, u"long.md"_s, line.repeated(1000)));
+  Editing editing(data);
+
+  QVERIFY(editing.open(u"long.md"_s));
+
+  QTRY_COMPARE(editing.shown().size(), line.size() * 1000);
+  QVERIFY(editing.text()->flags().testFlag(QQuickItem::ItemObservesViewport));
 }
 
 QTEST_MAIN(tst_EditorController)

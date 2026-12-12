@@ -330,6 +330,8 @@ void tst_NoteStore::fileThatASaveCannotKeepOpensReadOnly_data() {
   QTest::newRow("UTF-16 with an odd byte count") << "\xFF\xFE"
                                                     "A\x00\n\x00"
                                                     "B"_ba;
+  QTest::newRow("LF with one CRLF line") << "a\nb\r\nc\n"_ba;
+  QTest::newRow("CRLF with one LF line") << "a\r\nb\nc\r\n"_ba;
 }
 
 void tst_NoteStore::fileThatASaveCannotKeepOpensReadOnly() {

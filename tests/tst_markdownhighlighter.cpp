@@ -9,6 +9,7 @@
 #include <QTest>
 #include <QTextBlock>
 #include <QTextCharFormat>
+#include <QTextCursor>
 #include <QTextDocument>
 #include <QTextLayout>
 
@@ -32,6 +33,11 @@ public:
     m_highlighter.rehighlight();
   }
 
+  void insert(int line, const QString &text) {
+    QTextCursor cursor(m_document.findBlockByNumber(line));
+    cursor.insertText(text);
+  }
+
   [[nodiscard]] QList<QTextLayout::FormatRange> formatsOf(int line) const {
     return m_document.findBlockByNumber(line).layout()->formats();
   }
@@ -52,6 +58,10 @@ bool isUnderlined(const QTextLayout::FormatRange &range) {
   return range.format.underlineStyle() != QTextCharFormat::NoUnderline;
 }
 
+bool isSecondary(const QTextLayout::FormatRange &range) {
+  return range.format.foreground().color().rgba() == secondary;
+}
+
 bool isBold(const QTextLayout::FormatRange &range) {
   return range.format.fontWeight() == QFont::Bold;
 }
@@ -68,6 +78,7 @@ private Q_SLOTS:
   void oneTrailingSpaceIsNotMarked();
   void headingLineInCodeHasNoHeadingFormat();
   void commentHasTheCommentFormat();
+  void fenceTypedBelowAnUnclosedBlockClosesIt();
 };
 
 void tst_MarkdownHighlighter::init() { QTest::failOnWarning(); }
@@ -110,6 +121,15 @@ void tst_MarkdownHighlighter::commentHasTheCommentFormat() {
     return range.start == 5 && range.length == 13 &&
            range.format.foreground().color().rgba() == secondary;
   }));
+}
+
+void tst_MarkdownHighlighter::fenceTypedBelowAnUnclosedBlockClosesIt() {
+  Highlighted note(u"---\ntitle: Plan\nauthor: Nick\n\nText\n"_s);
+  QVERIFY(!note.hasFormat(2, isSecondary));
+
+  note.insert(3, u"---\n"_s);
+
+  QTRY_VERIFY(note.hasFormat(2, isSecondary));
 }
 
 QTEST_MAIN(tst_MarkdownHighlighter)

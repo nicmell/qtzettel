@@ -14,6 +14,8 @@
 
 #include <optional>
 
+struct TextRange;
+
 // EDIT-06, EDIT-08, EDIT-09 and EDIT-10: the colors of the Markdown source in
 // edit mode, block by block.
 class MarkdownHighlighter : public QSyntaxHighlighter {
@@ -88,7 +90,7 @@ private:
   // One rehighlight after the changes of this turn of the event loop.
   void requestRehighlight();
   void watch(QTextDocument *document);
-  void takeChange(int position);
+  void takeChange(TextRange changed);
   // Finds the block again. Rehighlights the lines that it adds or drops.
   void findFrontmatter();
   // A line outside the frontmatter and outside code, after a line that ends

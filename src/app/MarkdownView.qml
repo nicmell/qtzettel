@@ -111,6 +111,7 @@ ListView {
 
         workspace: view.workspace
         configuration: view.configuration
+        shown: view.visible
         linkColor: view.maps.colors.colorLink
         invalidLinkColor: view.maps.colors.status.colorErrorText
         markColor: view.maps.colors.status.colorWarningBg
