@@ -231,6 +231,16 @@ ApplicationWindow {
         function onCloned() {
             window.showNotes();
         }
+
+        function onHostKeyAsked() {
+            hostKeyDialog.open();
+        }
+    }
+
+    HostKeyDialog {
+        id: hostKeyDialog
+
+        sync: window.sync
     }
 
     CloneDialog {
@@ -292,6 +302,17 @@ ApplicationWindow {
             onCloseRequested: pages.pop()
             onSnippetsRequested: pages.push(snippetsPage)
             onGitHubRequested: pages.push(gitHubAccountPage)
+            onKeysRequested: pages.push(keyManagerPage)
+        }
+    }
+
+    Component {
+        id: keyManagerPage
+
+        KeyManagerPage {
+            keys: window.sync.keys
+            onCloseRequested: pages.pop()
+            onFailed: message => window.report(message)
         }
     }
 

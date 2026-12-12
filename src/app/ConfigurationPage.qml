@@ -18,6 +18,7 @@ Page {
     signal snippetsRequested
     // GH-01
     signal gitHubRequested
+    signal keysRequested
 
     function withoutKey(removed: string): list<string> {
         const keys = page.configuration.attributeKeys;
@@ -407,6 +408,22 @@ Page {
                 objectName: "gitHubButton"
                 text: qsTr("Open")
                 onClicked: page.gitHubRequested()
+            }
+
+            SectionTitle {
+                text: qsTr("SSH")
+            }
+
+            Label {
+                text: qsTr("Keys and known hosts")
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+
+            Button {
+                objectName: "keyManagerButton"
+                text: qsTr("Open")
+                onClicked: page.keysRequested()
             }
 
             SectionTitle {

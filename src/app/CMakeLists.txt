@@ -18,8 +18,8 @@ qt_add_qml_module(qtzettel_ui
     QML_FILES
         AdaptiveDialog.qml Breadcrumb.qml CloneDialog.qml CodeBlock.qml ConfigurationPage.qml
         ConfirmDialog.qml DestinationPicker.qml EditorToolbar.qml FolderRow.qml GitHubAccountPage.qml
-        GitHubRepositoryPicker.qml GitSetupForm.qml
-        IconButton.qml ImageBlock.qml Main.qml MarkdownView.qml NewNoteDialog.qml NoteEditor.qml
+        GitHubRepositoryPicker.qml GitSetupForm.qml HostKeyDialog.qml
+        IconButton.qml KeyManagerPage.qml ImageBlock.qml Main.qml MarkdownView.qml NewNoteDialog.qml NoteEditor.qml
         NoteInfoDialog.qml NotePane.qml NoteRow.qml NotesListPane.qml PublishDialog.qml RecycleBinPage.qml
         RenameDialog.qml RepositoriesPage.qml RepositoryForm.qml ResetDialog.qml RightPanel.qml
         SearchResultRow.qml ShellState.qml Sidebar.qml SnippetsPage.qml SortMenu.qml
@@ -34,6 +34,7 @@ qt_add_qml_module(qtzettel_ui
         editorcontroller.cpp editorcontroller.h
         githubcontroller.cpp githubcontroller.h
         githubrepositorymodel.cpp githubrepositorymodel.h
+        keylistmodel.cpp keylistmodel.h
         linkrouter.cpp linkrouter.h
         markdownhighlighter.cpp markdownhighlighter.h
         notedocumentmodel.cpp notedocumentmodel.h

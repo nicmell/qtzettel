@@ -11,6 +11,7 @@
 
 #include <git2/branch.h>
 #include <git2/buffer.h>
+#include <git2/cert.h>
 #include <git2/checkout.h>
 #include <git2/clone.h>
 #include <git2/commit.h>
@@ -116,12 +117,59 @@ struct Connection {
   GitCredentials credentials;
   // The status of a reference that the remote refused in a push.
   QString refusal;
+  // D20: the host of an SSH remote as the known hosts name it.
+  QString knownHost;
+  // Why the check of the host key refused the remote. libgit2 replaces the
+  // error of the check with one of its own.
+  QString hostKeyError;
 };
 
-Connection connectionFor(const GitTransfer &transfer) {
+Connection connectionFor(const GitTransfer &transfer, const char *url) {
+  const auto remote = RemoteUrl::parse(QString::fromUtf8(url));
   return {.transfer = &transfer,
           .credentials = GitCredentials(transfer.login),
-          .refusal = {}};
+          .refusal = {},
+          .knownHost = remote ? remote->knownHost() : QString(),
+          .hostKeyError = {}};
+}
+
+QString failureOf(const Connection &connection) {
+  if (isCancelled(*connection.transfer)) {
+    return cancelled();
+  }
+  return connection.hostKeyError.isEmpty() ? gitMessage()
+                                           : connection.hostKeyError;
+}
+
+std::expected<void, QString> checkHostKey(const Connection &connection,
+                                          const git_cert_hostkey &cert) {
+  if ((cert.type & GIT_CERT_SSH_RAW) == 0 || !connection.transfer->hostKey) {
+    return std::unexpected(
+        GitRepository::tr("The app cannot check the host key of %1")
+            .arg(connection.knownHost));
+  }
+  return connection.transfer->hostKey(hostKeyOf(
+      connection.knownHost,
+      QByteArray(cert.hostkey, static_cast<qsizetype>(cert.hostkey_len))));
+}
+
+// The parameters are the ones of git_transport_certificate_check_cb. D20: the
+// answer to an SSH host key comes from the known hosts of the app, and not
+// from the `valid` of libgit2, which reads the known hosts of the user.
+int onCertificate(git_cert *cert, int, const char *, void *payload) {
+  if (cert->cert_type != GIT_CERT_HOSTKEY_LIBSSH2) {
+    return GIT_PASSTHROUGH;
+  }
+  auto &connection = *static_cast<Connection *>(payload);
+  // libgit2 gives a git_cert_hostkey, which starts with its git_cert.
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+  const auto &hostKey = *reinterpret_cast<const git_cert_hostkey *>(cert);
+  const auto checked = checkHostKey(connection, hostKey);
+  if (!checked) {
+    connection.hostKeyError = checked.error();
+    return GIT_ECERTIFICATE;
+  }
+  return 0;
 }
 
 // The parameters are the ones of git_credential_acquire_cb.
@@ -163,6 +211,7 @@ git_remote_callbacks callbacksFor(Connection &connection) {
   auto callbacks =
       gitOptions(git_remote_init_callbacks, GIT_REMOTE_CALLBACKS_VERSION);
   callbacks.credentials = onCredential;
+  callbacks.certificate_check = onCertificate;
   callbacks.sideband_progress = onSideband;
   callbacks.transfer_progress = onFetchProgress;
   callbacks.push_transfer_progress = onPushProgress;
@@ -545,13 +594,14 @@ std::expected<FetchedBranch, QString> fetch(git_repository *repository,
   if (!remote) {
     return std::unexpected(remote.error());
   }
-  Connection connection = connectionFor(transfer);
+  Connection connection =
+      connectionFor(transfer, git_remote_url(remote->get()));
   const git_remote_callbacks callbacks = callbacksFor(connection);
   auto options = gitOptions(git_fetch_options_init, GIT_FETCH_OPTIONS_VERSION);
   options.callbacks = callbacks;
   if (git_remote_connect(remote->get(), GIT_DIRECTION_FETCH, &callbacks,
                          nullptr, nullptr) != 0) {
-    return isCancelled(transfer) ? std::unexpected(cancelled()) : failure();
+    return std::unexpected(failureOf(connection));
   }
   auto name = remoteBranchName(remote->get(), branch, repository);
   if (!name) {
@@ -561,7 +611,7 @@ std::expected<FetchedBranch, QString> fetch(git_repository *repository,
       git_remote_update_tips(
           remote->get(), &callbacks, GIT_REMOTE_UPDATE_FETCHHEAD,
           GIT_REMOTE_DOWNLOAD_TAGS_UNSPECIFIED, nullptr) != 0) {
-    return isCancelled(transfer) ? std::unexpected(cancelled()) : failure();
+    return std::unexpected(failureOf(connection));
   }
   git_remote_disconnect(remote->get());
   return FetchedBranch{
@@ -728,7 +778,8 @@ std::expected<PushResult, QString> push(git_repository *repository,
   if (!local || !remote) {
     return std::unexpected(!local ? local.error() : remote.error());
   }
-  Connection connection = connectionFor(transfer);
+  Connection connection =
+      connectionFor(transfer, git_remote_url(remote->get()));
   auto options = gitOptions(git_push_options_init, GIT_PUSH_OPTIONS_VERSION);
   options.callbacks = callbacksFor(connection);
   QByteArray refspec =
@@ -741,7 +792,7 @@ std::expected<PushResult, QString> push(git_repository *repository,
     return PushResult::Refused;
   }
   if (error != 0) {
-    return isCancelled(transfer) ? std::unexpected(cancelled()) : failure();
+    return std::unexpected(failureOf(connection));
   }
   if (!connection.refusal.isEmpty()) {
     exchange.refusal = connection.refusal;
@@ -831,7 +882,8 @@ GitRepository::clone(const GitRemote &remote, const QString &folder,
     return std::unexpected(
         tr("The folder %1 is not empty").arg(QDir::toNativeSeparators(folder)));
   }
-  Connection connection = connectionFor(transfer);
+  const QByteArray urlText = url->text().toUtf8();
+  Connection connection = connectionFor(transfer, urlText.constData());
   auto options = gitOptions(git_clone_options_init, GIT_CLONE_OPTIONS_VERSION);
   const QByteArray branch = remote.branch.toUtf8();
   options.checkout_branch = branch.isEmpty() ? nullptr : branch.constData();
@@ -839,11 +891,11 @@ GitRepository::clone(const GitRemote &remote, const QString &folder,
   options.repository_cb = createForClone;
   options.fetch_opts.callbacks = callbacksFor(connection);
   git_repository *cloned = nullptr;
-  const int error = git_clone(&cloned, url->text().toUtf8().constData(),
+  const int error = git_clone(&cloned, urlText.constData(),
                               QFile::encodeName(folder).constData(), &options);
   OwnedRepository repository(cloned);
   if (error != 0 || isCancelled(transfer)) {
-    const QString message = isCancelled(transfer) ? cancelled() : gitMessage();
+    const QString message = failureOf(connection);
     repository.reset();
     std::ignore = QDir(folder).removeRecursively();
     return std::unexpected(message);

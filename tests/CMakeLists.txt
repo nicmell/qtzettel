@@ -26,6 +26,11 @@ target_link_libraries(tst_gitcredentials PRIVATE qtzettel_core git2 Qt6::Gui Qt6
 qtzettel_checks(tst_gitcredentials)
 qtzettel_add_test(tst_gitcredentials)
 
+qt_add_executable(tst_sshtransport tst_sshtransport.cpp)
+target_link_libraries(tst_sshtransport PRIVATE qtzettel_core git2 Qt6::Gui Qt6::Network Qt6::Test)
+qtzettel_checks(tst_sshtransport)
+qtzettel_add_test(tst_sshtransport)
+
 qt_add_executable(tst_githubclient tst_githubclient.cpp)
 target_link_libraries(tst_githubclient PRIVATE qtzettel_core Qt6::Gui Qt6::Network Qt6::Test)
 qtzettel_checks(tst_githubclient)

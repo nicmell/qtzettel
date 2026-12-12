@@ -39,6 +39,7 @@ AdaptiveDialog {
         id: setupForm
 
         github: dialog.github
+        keys: dialog.sync.keys
         Layout.fillWidth: true
     }
 

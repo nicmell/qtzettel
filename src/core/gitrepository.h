@@ -1,6 +1,7 @@
 #pragma once
 
 #include "gitcredentials.h"
+#include "knownhosts.h"
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -60,6 +61,10 @@ struct GitTransfer {
   // The call stops with an error soon after it turns true.
   const std::atomic_bool *cancel = nullptr;
   GitLogin login;
+  // D20: the answer to the host key of an SSH remote. Empty: each SSH host is
+  // refused.
+  std::function<std::expected<void, QString>(const HostKey &)> hostKey =
+      nullptr;
 };
 
 enum class GitChangeKind {

@@ -395,6 +395,36 @@ QString passphraseKey(QUuid key) {
   return u"ssh/"_s + idText(key) + u"/passphrase"_s;
 }
 
+QFuture<std::expected<GitLogin, QString>> sshLogin(SecretStore &store,
+                                                   QUuid key) {
+  using Login = std::expected<GitLogin, QString>;
+  return store.read(privateKeyKey(key))
+      .then([&store, key](const std::expected<QString, QString> &privateKey) {
+        if (!privateKey) {
+          return QtFuture::makeReadyValueFuture(
+              Login(std::unexpected(privateKey.error())));
+        }
+        if (privateKey->isEmpty()) {
+          return QtFuture::makeReadyValueFuture(Login(std::unexpected(
+              KeyManager::tr("The app has no private key for this remote. "
+                             "Choose a key in the setup of the sync again"))));
+        }
+        return store.read(passphraseKey(key))
+            .then([text = *privateKey](
+                      const std::expected<QString, QString> &passphrase)
+                      -> Login {
+              if (!passphrase) {
+                return std::unexpected(passphrase.error());
+              }
+              return GitLogin{.userName = {},
+                              .password = {},
+                              .privateKey = text,
+                              .passphrase = *passphrase};
+            });
+      })
+      .unwrap();
+}
+
 QString publicKeyLine(const SshKey &key) {
   return key.type + u' ' + QString::fromLatin1(key.publicKey.toBase64()) +
          u' ' + key.name;

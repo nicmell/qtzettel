@@ -1511,6 +1511,40 @@ QFuture<std::expected<QList<IndexedNote>, QString>> Workspace::allNotes() {
                   });
 }
 
+QFuture<std::expected<QList<SshKey>, QString>> Workspace::sshKeys() {
+  return onWorker(m_pool, *m_state, [](const WorkerState &state) {
+    return KeyManager::load(state.paths);
+  });
+}
+
+QFuture<std::expected<QList<SshKey>, QString>>
+Workspace::addSshKey(const SshKey &key) {
+  return onWorker(m_pool, *m_state, [key](const WorkerState &state) {
+    return KeyManager::add(state.paths, key);
+  });
+}
+
+QFuture<std::expected<QList<SshKey>, QString>>
+Workspace::removeSshKey(QUuid id) {
+  return onWorker(m_pool, *m_state, [id](const WorkerState &state) {
+    return KeyManager::remove(state.paths, id);
+  });
+}
+
+QFuture<std::expected<QList<HostKey>, QString>> Workspace::knownHosts() {
+  return onWorker(m_pool, *m_state, [](const WorkerState &state) {
+    return KnownHosts(state.paths).keys();
+  });
+}
+
+QFuture<std::expected<QList<HostKey>, QString>>
+Workspace::removeKnownHost(const QString &host) {
+  return onWorker(m_pool, *m_state, [host](const WorkerState &state) {
+    KnownHosts hosts(state.paths);
+    return hosts.remove(host).and_then([&hosts] { return hosts.keys(); });
+  });
+}
+
 QFuture<std::expected<QList<Snippet>, QString>> Workspace::snippets() {
   return onWorker(m_pool, *m_state, [](const WorkerState &state) {
     return SnippetStore::load(state.paths);

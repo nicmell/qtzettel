@@ -7,11 +7,13 @@
 #include "gitlibrary.h"
 #include "gitrepository.h"
 #include "gittesting.h"
+#include "knownhosts.h"
 #include "notedocumentmodel.h"
 #include "notelistmodel.h"
 #include "repositoryregistry.h"
 #include "searchresultmodel.h"
 #include "secretstore.h"
+#include "sshkeys.h"
 #include "synccontroller.h"
 #include "syncservice.h"
 #include "testhelpers.h"
@@ -94,6 +96,7 @@ public:
   Workspace &workspace() { return m_workspace; }
   AppConfiguration &configuration() { return m_configuration; }
   SyncController &sync() { return m_sync; }
+  SyncService &service() { return m_service; }
   GitHubController &github() { return m_github; }
   [[nodiscard]] const MemoryStore &secrets() const { return m_secrets; }
 
@@ -545,6 +548,8 @@ private Q_SLOTS:
   void titleOfACloneIsFree();
   void cancelledCreateLeavesNoRepository();
   void cloneDialogTakesTheCommitterOfTheAccount();
+  void setupFormFollowsTheUrlKind();
+  void hostKeyDialogShowsTheFingerprint();
   void saveShots_data();
   void saveShots();
 
@@ -3036,6 +3041,66 @@ void tst_App::cloneDialogTakesTheCommitterOfTheAccount() {
   auto *committer = dialog->findChild<QQuickItem *>(u"committerName"_s);
   QVERIFY(committer);
   QCOMPARE(committer->property("text").toString(), u"The Octocat"_s);
+}
+
+void tst_App::setupFormFollowsTheUrlKind() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *dialog = window->findChild<QQuickItem *>(u"cloneDialog"_s);
+  QVERIFY(dialog);
+  QVERIFY(QMetaObject::invokeMethod(dialog, "open"));
+  QTRY_VERIFY(dialog->property("opened").toBool());
+  auto *url = dialog->findChild<QQuickItem *>(u"remoteUrlField"_s);
+  auto *password = dialog->findChild<QQuickItem *>(u"passwordField"_s);
+  auto *privateKey = dialog->findChild<QQuickItem *>(u"privateKeyField"_s);
+  QVERIFY(url);
+  QVERIFY(password);
+  QVERIFY(privateKey);
+
+  QVERIFY(url->setProperty("text", u"git@example.com:/srv/notes.git"_s));
+
+  QTRY_VERIFY(!password->isVisible());
+  QVERIFY(privateKey->isVisible());
+
+  QVERIFY(url->setProperty("text", u"https://example.com/notes.git"_s));
+
+  QTRY_VERIFY(password->isVisible());
+  QVERIFY(!privateKey->isVisible());
+}
+
+void tst_App::hostKeyDialogShowsTheFingerprint() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  const QList<QByteArray> line =
+      QByteArray(testkeys::ed25519OpenSsh.publicLine.latin1()).split(' ');
+  const HostKey key{.host = u"[127.0.0.1]:2222"_s,
+                    .type = QString::fromLatin1(line.at(0)),
+                    .key = QByteArray::fromBase64(line.at(1))};
+
+  QFuture<bool> answer = app.service().askHostKey(key);
+
+  auto *dialog = window->findChild<QQuickItem *>(u"hostKeyDialog"_s);
+  QVERIFY(dialog);
+  QTRY_VERIFY(dialog->property("opened").toBool());
+  auto *host = dialog->findChild<QQuickItem *>(u"hostKeyHost"_s);
+  auto *fingerprint = dialog->findChild<QQuickItem *>(u"hostKeyFingerprint"_s);
+  QVERIFY(host);
+  QVERIFY(fingerprint);
+  QCOMPARE(host->property("text").toString(), u"[127.0.0.1]:2222"_s);
+  // As `ssh-keygen -l` prints it.
+  QCOMPARE(fingerprint->property("text").toString(),
+           u"SHA256:SnbPnH+6NMAgaB+bkkzL0GPLmdfswsPn4bCcc2C83So"_s);
+  QVERIFY(QMetaObject::invokeMethod(dialog, "accept"));
+  QTRY_VERIFY(answer.isFinished());
+  QVERIFY(answer.result());
 }
 
 void tst_App::saveShots_data() {

@@ -87,6 +87,7 @@ Page {
                 id: setupForm
 
                 github: page.github
+                keys: page.sync.keys
                 visible: !page.sync.configured
                 Layout.fillWidth: true
             }

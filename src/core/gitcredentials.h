@@ -10,8 +10,13 @@ struct git_credential;
 struct GitLogin {
   // Empty: the user name of the URL.
   QString userName;
-  // The password or the token of an HTTPS remote. Empty: no credential.
+  // The password or the token of an HTTPS remote. Empty: no password.
   QString password;
+  // GIT-06: the private key of an SSH remote, in PEM or in the OpenSSH
+  // format. Empty: no key.
+  QString privateKey{};
+  // The passphrase of the private key, or empty.
+  QString passphrase{};
 };
 
 // Answers the credential requests of libgit2 for one connection to a remote.
@@ -28,6 +33,8 @@ public:
              unsigned int allowedTypes);
 
 private:
+  int answerWithKey(git_credential **out, const char *userNameOfUrl);
+
   GitLogin m_login;
   // The flags of git_credential_t that the connection got.
   unsigned int m_answered = 0;

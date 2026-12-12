@@ -2,11 +2,13 @@
 
 #include "apppaths.h"
 #include "githubclient.h"
+#include "keymanager.h"
 
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QIODevice>
+#include <QSemaphore>
 #include <QtConcurrentRun>
 
 #include <algorithm>
@@ -18,6 +20,10 @@
 using namespace Qt::StringLiterals;
 
 namespace {
+
+// How often a transfer that waits for the answer about a host key looks at
+// its cancel.
+constexpr std::chrono::milliseconds answerPoll{100};
 
 QString kindText(GitChangeKind kind) {
   switch (kind) {
@@ -105,11 +111,14 @@ struct SyncJob {
   GitLogin login;
   std::shared_ptr<std::atomic_bool> cancel;
   std::function<void(const GitProgress &)> progress;
+  std::function<std::expected<void, QString>(const HostKey &)> hostKey;
 };
 
 std::expected<GitSyncResult, GitSyncError> run(const SyncJob &job) {
-  const GitTransfer transfer{
-      .progress = job.progress, .cancel = job.cancel.get(), .login = job.login};
+  const GitTransfer transfer{.progress = job.progress,
+                             .cancel = job.cancel.get(),
+                             .login = job.login,
+                             .hostKey = job.hostKey};
   auto repository = GitRepository::open(job.folder);
   auto result =
       repository ? repository->sync(job.options, transfer)
@@ -342,6 +351,7 @@ void SyncService::run(QUuid repository, const GitLogin &login) {
               progress(repository, step);
             }
           },
+      .hostKey = hostKeyCheck(slot->cancel),
   };
   QtConcurrent::run(&m_pool, [job] { return ::run(job); })
       .then(this,
@@ -404,7 +414,8 @@ SyncService::clone(QUuid repository, const GitRemote &remote,
   return QtConcurrent::run(
              &m_pool,
              [folder = folderOf(repository), remote, login, stop,
-              progress = m_context.progress, repository] {
+              progress = m_context.progress, repository,
+              hostKey = hostKeyCheck(stop)] {
                const GitTransfer transfer{
                    .progress =
                        [&progress, repository](const GitProgress &step) {
@@ -413,7 +424,8 @@ SyncService::clone(QUuid repository, const GitRemote &remote,
                          }
                        },
                    .cancel = stop.get(),
-                   .login = login};
+                   .login = login,
+                   .hostKey = hostKey};
                return GitRepository::clone(remote, folder, transfer)
                    .transform([](const GitRepository &) {});
              })
@@ -444,8 +456,9 @@ SyncService::resetPlan(QUuid repository) {
                 const std::expected<GitLogin, QString> &login) {
               return QtConcurrent::run(
                   &m_pool,
-                  [folder, branch, cancel,
-                   login]() -> std::expected<GitResetPlan, QString> {
+                  [folder, branch, cancel, login,
+                   hostKey = hostKeyCheck(
+                       cancel)]() -> std::expected<GitResetPlan, QString> {
                     if (!login) {
                       return std::unexpected(login.error());
                     }
@@ -455,7 +468,8 @@ SyncService::resetPlan(QUuid repository) {
                     }
                     return git->resetPlan(branch, {.progress = {},
                                                    .cancel = cancel.get(),
-                                                   .login = *login});
+                                                   .login = *login,
+                                                   .hostKey = hostKey});
                   });
             })
       .unwrap()
@@ -504,6 +518,9 @@ SyncService::loginOf(const Slot &slot) {
   if (sync.credential == CredentialKind::GitHub) {
     return gitHubLogin(*m_context.secrets, sync.userName);
   }
+  if (sync.credential == CredentialKind::Ssh) {
+    return sshLogin(*m_context.secrets, sync.sshKey);
+  }
   if (sync.credential != CredentialKind::Password) {
     return QtFuture::makeReadyValueFuture(
         std::expected<GitLogin, QString>(GitLogin{}));
@@ -518,6 +535,72 @@ SyncService::loginOf(const Slot &slot) {
               }
               return GitLogin{.userName = userName, .password = *secret};
             });
+}
+
+QFuture<bool> SyncService::askHostKey(const HostKey &key) {
+  auto answer = std::make_shared<QPromise<bool>>();
+  answer->start();
+  QFuture<bool> future = answer->future();
+  m_questions.append({key, answer});
+  if (m_questions.size() == 1) {
+    Q_EMIT hostKeyAsked();
+  }
+  return future;
+}
+
+std::optional<HostKey> SyncService::hostKeyQuestion() const {
+  if (m_questions.isEmpty()) {
+    return std::nullopt;
+  }
+  return m_questions.constFirst().first;
+}
+
+void SyncService::answerHostKey(bool trust) {
+  if (m_questions.isEmpty()) {
+    return;
+  }
+  const std::shared_ptr<QPromise<bool>> answer = m_questions.takeFirst().second;
+  answer->addResult(trust);
+  answer->finish();
+  if (!m_questions.isEmpty()) {
+    Q_EMIT hostKeyAsked();
+  }
+}
+
+std::function<std::expected<void, QString>(const HostKey &)>
+SyncService::hostKeyCheck(std::shared_ptr<std::atomic_bool> cancel) {
+  return [this, paths = AppPaths(m_context.dataFolder),
+          stop = std::move(cancel)](const HostKey &key) {
+    return KnownHosts(paths).check(key, [this, &stop](const HostKey &asked) {
+      return waitForTrust(asked, *stop);
+    });
+  };
+}
+
+bool SyncService::waitForTrust(const HostKey &key,
+                               const std::atomic_bool &cancel) {
+  struct Answer {
+    QSemaphore ready;
+    std::atomic_bool trusted = false;
+  };
+  auto answer = std::make_shared<Answer>();
+  QMetaObject::invokeMethod(
+      this,
+      [this, key, answer] {
+        askHostKey(key)
+            .then([answer](bool trusted) {
+              answer->trusted.store(trusted);
+              answer->ready.release();
+            })
+            .onCanceled([answer] { answer->ready.release(); });
+      },
+      Qt::QueuedConnection);
+  while (!answer->ready.tryAcquire(1, answerPoll)) {
+    if (cancel.load()) {
+      return false;
+    }
+  }
+  return answer->trusted.load();
 }
 
 std::expected<std::shared_ptr<SyncService::Slot>, QString>

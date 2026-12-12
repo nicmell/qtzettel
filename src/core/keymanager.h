@@ -1,6 +1,7 @@
 #pragma once
 
 #include "apppaths.h"
+#include "gitcredentials.h"
 #include "repository.h"
 #include "secretstore.h"
 
@@ -19,6 +20,12 @@
 // the SecretStore.
 QString privateKeyKey(QUuid key);
 QString passphraseKey(QUuid key);
+
+// GIT-06: the login of a remote of the kind CredentialKind::Ssh: the private
+// key `key` and its passphrase from `store`. Fails when `store` has no private
+// key. `store` outlives the call.
+QFuture<std::expected<GitLogin, QString>> sshLogin(SecretStore &store,
+                                                   QUuid key);
 
 // An SSH key of the key manager, as AppPaths::keys() holds it.
 struct SshKey {

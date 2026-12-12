@@ -129,4 +129,76 @@ d8uCtKmnBe440z7gZhi+EelN/gqlL8F6xMGlOVM+iFNk3tEnciQpWw==
                           "2LwRagw/ test"),
 };
 
+inline constexpr TestSshKey ecdsaOpenSsh{
+    .privateKey = QLatin1StringView(R"(-----BEGIN OPENSSH PRIVATE KEY-----
+b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAaAAAABNlY2RzYS
+1zaGEyLW5pc3RwMjU2AAAACG5pc3RwMjU2AAAAQQQocwUwoUMuWR6gixMfvKmodUm5X1yR
+zVrKGMWWUMiSQ+c4x+9XYxagNwIeu73xcOsBnD9oNlRdLBnqvGsK/iZJAAAAoHCf2p1wn9
+qdAAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBChzBTChQy5ZHqCL
+Ex+8qah1SblfXJHNWsoYxZZQyJJD5zjH71djFqA3Ah67vfFw6wGcP2g2VF0sGeq8awr+Jk
+kAAAAhAISAXmH1hKc49lD1y7U94FrsutkrVWDRkc/oja36Wws4AAAABHRlc3QBAgM=
+-----END OPENSSH PRIVATE KEY-----
+)"),
+    .passphrase = {},
+    .publicLine = QLatin1StringView(
+        "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAA"
+        "BBBChzBTChQy5ZHqCLEx+8qah1SblfXJHNWsoYxZZQyJJD5zjH71djFqA3Ah67vfFw6wGc"
+        "P2g2VF0sGeq8awr+Jkk= test"),
+};
+
+inline constexpr TestSshKey rsaOpenSsh{
+    .privateKey = QLatin1StringView(R"(-----BEGIN OPENSSH PRIVATE KEY-----
+b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAABFwAAAAdzc2gtcn
+NhAAAAAwEAAQAAAQEAuD9qvlNQ586Gp0nTn7tItES7ZU4v2yWRalmmHb3+tSlPArsIkqkX
+hvh7coUqO7kayGRWJtqNRYfcOu8W2C11aIR5K6Okz11ka6n6/mR2drgyy15KtDcgf7zYlc
+2wB1Dyyo4bujaG8NkX7UIce0BwyO0gpLk8TFESdSrvry44cOX84R1dM1/8Ge1XptHBLIwL
+kkLCtWw3yMZHp/wWcCoTG5PTWV5l3ZcC27R3ith8qT4N3ZBYx7L0uzuZ9PKCmZ4i/aulH2
+kliwrZWMTzQ+tIqniaAj/kH/hA/n7VaMSMU/X5Dq8FfWKDr541hBPHlQPTKEtgXDIcNFw7
+UoiIiqll3QAAA8D5CvFC+QrxQgAAAAdzc2gtcnNhAAABAQC4P2q+U1DnzoanSdOfu0i0RL
+tlTi/bJZFqWaYdvf61KU8CuwiSqReG+HtyhSo7uRrIZFYm2o1Fh9w67xbYLXVohHkro6TP
+XWRrqfr+ZHZ2uDLLXkq0NyB/vNiVzbAHUPLKjhu6Nobw2RftQhx7QHDI7SCkuTxMURJ1Ku
++vLjhw5fzhHV0zX/wZ7Vem0cEsjAuSQsK1bDfIxken/BZwKhMbk9NZXmXdlwLbtHeK2Hyp
+Pg3dkFjHsvS7O5n08oKZniL9q6UfaSWLCtlYxPND60iqeJoCP+Qf+ED+ftVoxIxT9fkOrw
+V9YoOvnjWEE8eVA9MoS2BcMhw0XDtSiIiKqWXdAAAAAwEAAQAAAQEAmzTYz6FRqyP/rFZ1
+jb3vfePUVH9rstjPyV3hoHZXZPZ6V1uE2j7U0d7p5sukixDgLeTP6gT7MpJDA+Y6QTryB2
+xowkkk4YXTvRpAlCG+5T0/lK9GkM9Lci97552QZmlbTSQu2UtrmuHV1Qh3A6CCIdAXSou7
+7rHwsYDMza5K31Z/sQMdN+riry3OrWofqFRU6iW7TOahlLupO0hXnCHtK+AcbroGpNz5nk
+iaiGpRdBibW6+aPu3nPwazvCdBUfsFAo5aJCL70wk8o8j1mJovoDk2kNysc78A5NF3cTwE
+E4sUDbpd1HnFQ4/DDGTDFQUKzkibZU+oqC5TnTpcM/RVIQAAAIBE+Q8HVZCdmiiPHD1vhK
+krd8SbM0ZAJjIdGR2aOXfGDjqQ+MtLzLl3bLfKLjPh5VbnlSE70UHb8IuVAPi3moXusYW3
+02I6WqPBP08AB+0BmlLSsyik/fnLMbK8ZM/faCzoAcxU7t9jVqTYeQwDXZ+mAClSEYb2Fl
+IDVe0lNiyg7gAAAIEA5JNLdGbSj+kEhlNWMRtNNbK+k7pqrSYV03+BXUSKbUiWYW1Pi7lR
+Q5E6HH+ZacfySaBbsyCYqUxPTdT81/3DDh29fskv9Rfdge8fljAMFScK5WOPSkPBEPjFnW
+m/XnpE4VsI36EyRXSo2TpUQoGKKkiP4taHqNHjRX02xFyUaHkAAACBAM5amJbVaKb+ZTL3
+5XgQTK5AZpjHCKcRh1F5EcSSIPOhgZwpgbOxAV79wGeIEq73ox9l+aPwbtnq5o2YvMbBP2
+tEB47LWeUVSPPEHhRKjIHDL0b/p62D0QnqYayBKHrXkTgVXoHBDdUZ6hW75nutfbaaVhxt
+KcWDUS37NF6q/leFAAAABHRlc3QBAgMEBQY=
+-----END OPENSSH PRIVATE KEY-----
+)"),
+    .passphrase = {},
+    .publicLine = QLatin1StringView(
+        "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC4P2q+U1DnzoanSdOfu0i0RLtlTi/bJZ"
+        "FqWaYdvf61KU8CuwiSqReG+HtyhSo7uRrIZFYm2o1Fh9w67xbYLXVohHkro6TPXWRrqfr+"
+        "ZHZ2uDLLXkq0NyB/vNiVzbAHUPLKjhu6Nobw2RftQhx7QHDI7SCkuTxMURJ1Ku+vLjhw5f"
+        "zhHV0zX/wZ7Vem0cEsjAuSQsK1bDfIxken/BZwKhMbk9NZXmXdlwLbtHeK2HypPg3dkFjH"
+        "svS7O5n08oKZniL9q6UfaSWLCtlYxPND60iqeJoCP+Qf+ED+ftVoxIxT9fkOrwV9YoOvnj"
+        "WEE8eVA9MoS2BcMhw0XDtSiIiKqWXd test"),
+};
+
+inline constexpr TestSshKey ed25519OpenSshWithPassphrase{
+    .privateKey = QLatin1StringView(R"(-----BEGIN OPENSSH PRIVATE KEY-----
+b3BlbnNzaC1rZXktdjEAAAAACmFlczI1Ni1jdHIAAAAGYmNyeXB0AAAAGAAAABBMWJwnT4
+qH13rwv0A2Wo7bAAAAGAAAAAEAAAAzAAAAC3NzaC1lZDI1NTE5AAAAIHp8GZlhtVoc3u6s
+f98YwTbLKi83Hy1HmXOt3F/OYMX3AAAAkEejG0GJLQhaXBINMzdD7HSpT63u9alJ/q5mbM
+1npEulsveVaM9bV2MgKsUGDPKGg1+cABa+bc8Bqj0Hv+9v1AY6JDlBDp7ZZ0M2Zdez5SPd
+7VSyKHIMI9antRST3ALkWO0UIDc93JK/Vr3t13wqNZ6rObQ8FOfT/k6NwMWaWVmrNZaMkx
+qEgWe3M1lBkOIp/A==
+-----END OPENSSH PRIVATE KEY-----
+)"),
+    .passphrase = QLatin1StringView("right passphrase"),
+    .publicLine = QLatin1StringView(
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHp8GZlhtVoc3u6sf98YwTbLKi83Hy1HmX"
+        "Ot3F/OYMX3 test"),
+};
+
 } // namespace testkeys
