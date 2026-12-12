@@ -1,6 +1,5 @@
 #include "filenames.h"
 
-#include "dateformatter.h"
 #include "fileoperations.h"
 
 #include <algorithm>
@@ -121,7 +120,7 @@ NewNoteName FileNames::newNoteName(QStringView title,
   QString id;
   QString stem = replaceForbidden(title);
   if (!properties.dateFormat.isEmpty()) {
-    id = DateFormatter(properties.dateFormat).format(now);
+    id = now.toString(properties.dateFormat);
     const QString date = replaceForbidden(id);
     stem = stem.isEmpty() ? date : date + u' ' + stem;
   }
@@ -130,10 +129,9 @@ NewNoteName FileNames::newNoteName(QStringView title,
 
 QString FileNames::conflictCopyName(QStringView name, const QDateTime &now) {
   const SplitName parts = split(name);
-  return fittedName(parts.stem,
-                    u" (conflict "_s +
-                        DateFormatter(u"yyyy-MM-dd HHmmss"_s).format(now) +
-                        u')' + parts.suffix);
+  return fittedName(parts.stem, u" (conflict "_s +
+                                    now.toString(u"yyyy-MM-dd HHmmss") + u')' +
+                                    parts.suffix);
 }
 
 QString FileNames::typedName(const StorageKit::FileInfo &entry,

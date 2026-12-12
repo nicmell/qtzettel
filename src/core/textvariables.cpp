@@ -1,7 +1,5 @@
 #include "textvariables.h"
 
-#include "dateformatter.h"
-
 #include <QRegularExpression>
 #include <QRegularExpressionMatch>
 
@@ -13,7 +11,7 @@ QString valueOf(const QRegularExpressionMatch &match,
                 const TextVariables &variables) {
   const QStringView pattern = match.capturedView(1);
   if (!pattern.isEmpty()) {
-    return DateFormatter(pattern.toString()).format(variables.now);
+    return variables.now.toString(pattern);
   }
   const QStringView name = match.capturedView(2);
   if (name == u"title") {

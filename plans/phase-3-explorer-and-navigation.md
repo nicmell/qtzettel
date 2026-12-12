@@ -120,6 +120,9 @@ Rules:
 A fleeting note has no title from the user. Its name is the current time in the date format of the
 repository, or in `yyyyMMddHHmmss` for a repository with no date format.
 
+The interface shows a date with `QLocale::toString()` and the date display format, so the names of
+months and days are in the language of the system. A file name keeps the English names of phase 1.
+
 ### QML
 
 | File | Content |

@@ -68,8 +68,8 @@ File formats:
 - A note file has LF or CRLF line endings. A save keeps the line ending of the file.
 - A conflict copy has the name `<name> (conflict yyyy-MM-dd HHmmss).<extension>`, in the folder
   of the note.
-- A date pattern uses the letters of the Java class `SimpleDateFormat`, such as `yyyy`, `MM`,
-  `dd`, `HH`, `mm`, `ss` and `EE`. Text in single quotes is literal.
+- A date pattern is a format of `QDateTime::toString()`, such as `yyyy`, `MM`, `dd`, `HH`, `mm`,
+  `ss` and `ddd`. Text in single quotes is literal.
 - The repository configuration is a file of `key = value` lines.
 
 The patterns of `excluded_paths` follow these rules:
@@ -88,7 +88,6 @@ file `20260305 Budget.md` gets the ID `20260305`.
 |---|---|
 | `AppPaths` | Gives each path of the table "Data of the app" in `README.md`, from one base folder |
 | `RepositoryRegistry` | The list of repositories and their properties, kept in `repositories.json` |
-| `DateFormatter` | Formats a date with a `SimpleDateFormat` pattern |
 | `TextVariables` | Replaces `$title$`, `$id$`, `$filename$` and `$$<pattern>$$` in a text |
 | `FileNames` | The rules for the name of a note file |
 | `NoteStore` | File work inside one repository, with paths relative to its root |
@@ -121,13 +120,11 @@ properties, and make the first repository.
 - The registry also keeps the start preference of REPO-06: a repository, or the last opened note.
 - Write `repositories.json` with `safeWrite()`.
 
-### `DateFormatter` and `TextVariables`
+### Dates and `TextVariables`
 
-`DateFormatter` supports these letters: `y`, `M`, `d`, `H`, `h`, `m`, `s`, `S`, `E` and `a`.
-The count of a letter sets the width, as in Java: `MM` is `03`, `MMM` is `Mar`, `EE` is `Thu`.
-Text between single quotes is literal, and two single quotes give one. Other characters copy
-through. The names of months and days are English, from `QLocale::c()`, whatever the locale of
-the system. Then two devices give one note the same name.
+`QDateTime::toString()` formats the date of a new note name, of a conflict copy and of a
+`$$<pattern>$$` variable. It takes the names of months and days from the C locale, so they are
+English whatever the locale of the system. Then two devices give one note the same name.
 
 `TextVariables` takes the values and the clock from the caller. Phase 5 adds `$uuid$` for
 snippets, and phase 4 adds the view-mode variables.
@@ -249,8 +246,7 @@ Build `AppPaths` in this step.
 
 ### Step 4: `NoteStore`, names and dates
 
-Tests in `tests/tst_notestore.cpp`, `tests/tst_filenames.cpp` and
-`tests/tst_dateformatter.cpp`.
+Tests in `tests/tst_notestore.cpp` and `tests/tst_filenames.cpp`.
 
 | Test | Bug that it catches |
 |---|---|
@@ -272,12 +268,10 @@ Tests in `tests/tst_notestore.cpp`, `tests/tst_filenames.cpp` and
 | `stoppedMoveKeepsEachFileOnOneSide` | A move that fails half-way leaves files in no repository |
 | `listOfAMissingFolderIsAnError` | A missing folder looks like an empty folder |
 | `fileThatIsNotUtf8OpensReadOnly` | A save writes replacement characters over a file in another encoding |
-| `quotedTextInAPatternIsLiteral` | `'Entry 'yyyy` formats the letters of `Entry` as date fields |
-| `monthAndMinuteLettersDiffer` | `MM` and `mm` give the same value |
 | `moveOntoANameThatExistsKeepsBothNotes` | A move into a folder with a note of the same name replaces that note |
 | `secondConflictCopyInOneSecondKeepsTheFirst` | Two saves with a conflict in one second leave one conflict copy, and the text of the first save is lost |
 | `saveKeepsTheByteOrderMark` | A note that starts with a byte order mark loses it at the first save |
-| `monthNameIsEnglishInEveryLocale` | With an Italian locale, `MMM` gives `mar`, and two devices name one note in two ways |
+| `newNoteNameIsTheSameInEveryLocale` | With an Italian locale, `MMM` gives `mar`, and two devices name one note in two ways |
 
 ### Step 5: `RepositoryConfig`
 
@@ -335,7 +329,7 @@ Tests in `tests/tst_recyclebin.cpp`.
 
 ## Report back
 
-- The final declarations of the eight types.
+- The final declarations of the seven types.
 - The JSON form of `repositories.json` and of the bin index.
 - Each difference from this plan, with its reason.
 - Each StorageKit behavior that the plan did not list.

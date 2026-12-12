@@ -19,8 +19,8 @@ enum class TitleSource {
 struct RepositoryProperties {
   QString icon;
   QString defaultText = QStringLiteral("# $title$\n\n");
-  // A pattern with the letters of SimpleDateFormat of Java. Empty: no date in
-  // the names of new notes.
+  // A format of QDateTime::toString(). Empty: no date in the names of new
+  // notes.
   QString dateFormat;
   QString extension = QStringLiteral("md");
   TitleSource titleSource = TitleSource::Default;

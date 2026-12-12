@@ -1,7 +1,6 @@
 qt_add_library(qtzettel_core STATIC
     apppaths.cpp apppaths.h
     clock.h
-    dateformatter.cpp dateformatter.h
     fileoperations.cpp fileoperations.h
     filenames.cpp filenames.h
     gitlibrary.cpp gitlibrary.h

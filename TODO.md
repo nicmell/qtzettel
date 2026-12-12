@@ -18,7 +18,7 @@ starts.
   - [x] Step 5: `RepositoryConfig`
   - [x] Step 6: `RecycleBin`
 - [ ] Intermediate: the Qt form of each feature (no plan file, branch `intermediate-qt-first`)
-  - [ ] Dates through `QDateTime::toString()`
+  - [x] Dates through `QDateTime::toString()`
   - [ ] Excluded paths through `QRegularExpression::wildcardToRegularExpression()`
   - [ ] `.qtzettel/config.json` through `QJsonDocument`
   - [ ] Notes in UTF-16 and UTF-32
