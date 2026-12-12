@@ -31,6 +31,8 @@ function(qtzettel_core_test name)
 endfunction()
 
 qtzettel_core_test(tst_filenames)
+qtzettel_core_test(tst_frontmatter)
+qtzettel_core_test(tst_markdownparser)
 qtzettel_core_test(tst_notestore)
 qtzettel_core_test(tst_recyclebin)
 qtzettel_core_test(tst_repositoryconfig)

@@ -13,7 +13,7 @@ namespace {
 constexpr QStringView forbiddenCharacters = u"/\\<>:\"|?*%";
 
 constexpr auto noteExtensions =
-    std::to_array<QStringView>({u"md", u"org", u"txt", u"text", u"mkd", u"mdwn",
+    std::to_array<QStringView>({u"md", u"txt", u"text", u"mkd", u"mdwn",
                                 u"mdown", u"mdtxt", u"mdtext", u"markdown"});
 
 // A file name split before the dot of its extension. A name that starts with

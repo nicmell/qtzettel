@@ -23,7 +23,7 @@ starts.
   - [x] `.qtzettel/config.json` through `QJsonDocument`
   - [x] Notes in UTF-16 and UTF-32
 - [ ] Phase 2: Markdown and index (`plans/phase-2-markdown-and-index.md`)
-  - [ ] Step 7: `MarkdownParser` and `Frontmatter`
+  - [x] Step 7: `MarkdownParser` and `Frontmatter`
   - [ ] Step 8: `NoteMetadata`
   - [ ] Step 9: `NoteIndex` and `LocalState`
   - [ ] Step 10: `LinkResolver` and backlinks

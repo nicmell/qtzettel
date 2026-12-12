@@ -3,7 +3,11 @@ qt_add_library(qtzettel_core STATIC
     clock.h
     fileoperations.cpp fileoperations.h
     filenames.cpp filenames.h
+    frontmatter.cpp frontmatter.h
     gitlibrary.cpp gitlibrary.h
+    htmlentities.cpp htmlentities.h
+    markdowndocument.h
+    markdownparser.cpp markdownparser.h
     notestore.cpp notestore.h
     recyclebin.cpp recyclebin.h
     repository.h
