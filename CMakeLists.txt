@@ -7,7 +7,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 find_package(Qt6 6.12.0 EXACT REQUIRED
-    COMPONENTS Core Gui Widgets Qml Quick QuickControls2 Svg Sql Concurrent Network Test)
+    COMPONENTS Core Gui Widgets Qml Quick QuickControls2 QuickTest Svg Sql Concurrent Network Test)
 qt_standard_project_setup(REQUIRES 6.12)
 set(QT_QML_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/qml)
 

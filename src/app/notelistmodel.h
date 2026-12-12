@@ -1,9 +1,8 @@
 #pragma once
 
 #include "appconfiguration.h"
-#include "workspace.h"
+#include "workspacemodel.h"
 
-#include <QAbstractListModel>
 #include <QByteArray>
 #include <QDateTime>
 #include <QHash>
@@ -19,12 +18,10 @@
 // NAV-01: the rows of the current folder of a workspace, and the actions on
 // them. Its folders come first, then its notes with the pinned ones on top,
 // then its other files when the configuration shows them.
-class NoteListModel : public QAbstractListModel {
+class NoteListModel : public WorkspaceModel {
   Q_OBJECT
   QML_ELEMENT
   Q_CLASSINFO("RegisterEnumClassesUnscoped", "false")
-  Q_PROPERTY(Workspace *workspace READ workspace WRITE setWorkspace NOTIFY
-                 workspaceChanged REQUIRED FINAL)
   Q_PROPERTY(AppConfiguration *configuration READ configuration WRITE
                  setConfiguration NOTIFY configurationChanged REQUIRED FINAL)
   Q_PROPERTY(
@@ -56,8 +53,6 @@ public:
 
   explicit NoteListModel(QObject *parent = nullptr);
 
-  [[nodiscard]] Workspace *workspace() const;
-  void setWorkspace(Workspace *workspace);
   [[nodiscard]] AppConfiguration *configuration() const;
   void setConfiguration(AppConfiguration *configuration);
 
@@ -99,7 +94,6 @@ public:
   [[nodiscard]] QHash<int, QByteArray> roleNames() const override;
 
 Q_SIGNALS:
-  void workspaceChanged();
   void configurationChanged();
   void selectionChanged();
   void failed(const QString &message);
@@ -116,18 +110,15 @@ private:
     bool bookmarked = false;
   };
 
-  void load();
+  void load() override;
   void show(const FolderContent &content);
   // The selected notes.
   [[nodiscard]] QList<const Row *> selectedNotes() const;
   [[nodiscard]] QStringList notePathsIn(const QStringList &paths) const;
 
-  QPointer<Workspace> m_workspace;
   QPointer<AppConfiguration> m_configuration;
   QList<Row> m_rows;
   // The names of the folder, also of the files that the list leaves out.
   QStringList m_names;
   QSet<QString> m_selected;
-  // The number of the last load. An answer to an older load is dropped.
-  int m_load = 0;
 };

@@ -1,12 +1,10 @@
 #pragma once
 
-#include "workspace.h"
+#include "workspacemodel.h"
 
-#include <QAbstractListModel>
 #include <QByteArray>
 #include <QHash>
 #include <QModelIndex>
-#include <QPointer>
 #include <QString>
 #include <QStringList>
 #include <QUuid>
@@ -17,11 +15,9 @@
 // the open repository can go to. It leaves out the folders that go and the
 // folders inside them: a copy of a folder into itself fills the disk before
 // it fails.
-class DestinationModel : public QAbstractListModel {
+class DestinationModel : public WorkspaceModel {
   Q_OBJECT
   QML_ELEMENT
-  Q_PROPERTY(Workspace *workspace READ workspace WRITE setWorkspace NOTIFY
-                 workspaceChanged REQUIRED FINAL)
   Q_PROPERTY(QString repositoryId READ repositoryId WRITE setRepositoryId NOTIFY
                  repositoryIdChanged FINAL)
   Q_PROPERTY(
@@ -36,8 +32,6 @@ public:
 
   explicit DestinationModel(QObject *parent = nullptr);
 
-  [[nodiscard]] Workspace *workspace() const;
-  void setWorkspace(Workspace *workspace);
   // The repository of the folders. Empty: the open repository.
   [[nodiscard]] QString repositoryId() const;
   void setRepositoryId(const QString &id);
@@ -56,22 +50,18 @@ public:
   [[nodiscard]] QHash<int, QByteArray> roleNames() const override;
 
 Q_SIGNALS:
-  void workspaceChanged();
   void repositoryIdChanged();
   void pathsChanged();
   void failed(const QString &message);
 
 private:
   [[nodiscard]] QUuid target() const;
-  void load();
+  void load() override;
   void clearRows();
   void send(const QString &folder, Transfer::Mode mode);
 
-  QPointer<Workspace> m_workspace;
   QString m_repositoryId;
   QStringList m_paths;
   QStringList m_folders;
   QUuid m_foldersRepository;
-  // The number of the last load. An answer to an older load is dropped.
-  int m_load = 0;
 };

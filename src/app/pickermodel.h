@@ -2,9 +2,8 @@
 
 #include "appconfiguration.h"
 #include "triggerdetector.h"
-#include "workspace.h"
+#include "workspacemodel.h"
 
-#include <QAbstractListModel>
 #include <QByteArray>
 #include <QHash>
 #include <QList>
@@ -17,12 +16,10 @@
 
 // EDIT-15 and EDIT-16: the rows of a picker of edit mode. The text that the
 // user typed after the trigger filters them.
-class PickerModel : public QAbstractListModel {
+class PickerModel : public WorkspaceModel {
   Q_OBJECT
   QML_ELEMENT
   Q_CLASSINFO("RegisterEnumClassesUnscoped", "false")
-  Q_PROPERTY(Workspace *workspace READ workspace WRITE setWorkspace NOTIFY
-                 workspaceChanged REQUIRED FINAL)
   Q_PROPERTY(AppConfiguration *configuration READ configuration WRITE
                  setConfiguration NOTIFY configurationChanged REQUIRED FINAL)
   Q_PROPERTY(Kind kind READ kind WRITE setKind NOTIFY kindChanged FINAL)
@@ -44,8 +41,6 @@ public:
 
   [[nodiscard]] static Kind kindOf(Trigger trigger);
 
-  [[nodiscard]] Workspace *workspace() const;
-  void setWorkspace(Workspace *workspace);
   [[nodiscard]] AppConfiguration *configuration() const;
   void setConfiguration(AppConfiguration *configuration);
   [[nodiscard]] Kind kind() const;
@@ -67,7 +62,6 @@ public:
   [[nodiscard]] QHash<int, QByteArray> roleNames() const override;
 
 Q_SIGNALS:
-  void workspaceChanged();
   void configurationChanged();
   void kindChanged();
   void filterChanged();
@@ -88,7 +82,6 @@ private:
   [[nodiscard]] QList<qsizetype> matchingRows() const;
   [[nodiscard]] bool creates() const;
 
-  QPointer<Workspace> m_workspace;
   QPointer<AppConfiguration> m_configuration;
   Kind m_kind = Kind::Notes;
   QString m_filter;
@@ -96,6 +89,4 @@ private:
   // The items that the filter keeps.
   QList<qsizetype> m_rows;
   bool m_loaded = false;
-  // The number of the last load. An answer of an older load is dropped.
-  int m_load = 0;
 };

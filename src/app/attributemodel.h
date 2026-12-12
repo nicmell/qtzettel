@@ -1,9 +1,8 @@
 #pragma once
 
 #include "appconfiguration.h"
-#include "workspace.h"
+#include "workspacemodel.h"
 
-#include <QAbstractListModel>
 #include <QByteArray>
 #include <QHash>
 #include <QList>
@@ -15,11 +14,9 @@
 
 // NAV-24: the tags of the open repository with their counts, its authors, and
 // the values of each key that the configuration adds, in groups.
-class AttributeModel : public QAbstractListModel {
+class AttributeModel : public WorkspaceModel {
   Q_OBJECT
   QML_ELEMENT
-  Q_PROPERTY(Workspace *workspace READ workspace WRITE setWorkspace NOTIFY
-                 workspaceChanged REQUIRED FINAL)
   Q_PROPERTY(AppConfiguration *configuration READ configuration WRITE
                  setConfiguration NOTIFY configurationChanged REQUIRED FINAL)
 
@@ -35,8 +32,6 @@ public:
 
   explicit AttributeModel(QObject *parent = nullptr);
 
-  [[nodiscard]] Workspace *workspace() const;
-  void setWorkspace(Workspace *workspace);
   [[nodiscard]] AppConfiguration *configuration() const;
   void setConfiguration(AppConfiguration *configuration);
 
@@ -49,7 +44,6 @@ public:
   [[nodiscard]] QHash<int, QByteArray> roleNames() const override;
 
 Q_SIGNALS:
-  void workspaceChanged();
   void configurationChanged();
   void failed(const QString &message);
 
@@ -60,12 +54,9 @@ private:
     int count = -1;
   };
 
-  void load();
+  void load() override;
   void show(const AttributeContent &content);
 
-  QPointer<Workspace> m_workspace;
   QPointer<AppConfiguration> m_configuration;
   QList<Row> m_rows;
-  // The number of the last load. An answer to an older load is dropped.
-  int m_load = 0;
 };

@@ -17,12 +17,17 @@ struct SearchTerm {
     Tag,
     // `@name`
     Author,
+    // A value of a key of the frontmatter. The text of a query has no form
+    // for it.
+    Attribute,
   };
 
   Kind kind = Kind::Word;
   // Word and Prefix: the text in Unicode form C. Tag and Author: the key from
-  // comparisonKey().
+  // comparisonKey(). Attribute: the value as the note writes it.
   QString text;
+  // Attribute: the key of the frontmatter.
+  QString key;
 };
 
 // The terms of one condition of a search. A note meets the condition when it
@@ -39,9 +44,11 @@ class SearchQuery {
   Q_DECLARE_TR_FUNCTIONS(SearchQuery)
 
 public:
-  // Refuses an excluded term with no other term before it, and a text with no
-  // term.
-  static std::expected<SearchQuery, QString> parse(QStringView text);
+  // SRCH-05: each term of `filters` is one more condition, before the ones of
+  // the text. Refuses an excluded term with no other term before it, and a
+  // query with no term.
+  static std::expected<SearchQuery, QString>
+  parse(QStringView text, const QList<SearchTerm> &filters = {});
 
   [[nodiscard]] const QList<SearchClause> &clauses() const;
 

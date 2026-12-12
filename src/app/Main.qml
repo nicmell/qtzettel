@@ -117,6 +117,13 @@ ApplicationWindow {
             Layout.fillHeight: true
             onMenuRequested: shell.sidebarOpen = true
             onFailed: message => window.report(message)
+            onSearchShown: {
+                window.showNotes();
+                shell.rightPanelOpen = false;
+                // LINK-05: under 600 px the list shows only with no note open.
+                if (window.compact)
+                    window.workspace.notePath = "";
+            }
         }
 
         NotePane {

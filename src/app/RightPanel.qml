@@ -132,7 +132,7 @@ Item {
                     width: ListView.view.width
                     horizontalPadding: panel.maps.spacing.padding.paddingBase
                     text: tagRow.modelData
-                    // TAG-09: phase 6 answers the search.
+                    // TAG-09
                     onClicked: openNote.searchTag(tagRow.modelData)
 
                     contentItem: Label {

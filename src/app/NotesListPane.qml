@@ -20,6 +20,8 @@ Page {
 
     signal menuRequested
     signal failed(message: string)
+    // A request of another part shows the search.
+    signal searchShown
 
     // A click opens a row, and toggles it during a selection. The keys of the
     // list then act on that row.
@@ -66,6 +68,11 @@ Page {
         notes.clearSelection();
     }
 
+    function focusSearch() {
+        search.begin();
+        searchField.forceActiveFocus();
+    }
+
     objectName: "notesList"
 
     header: ToolBar {
@@ -73,7 +80,7 @@ Page {
 
         RowLayout {
             anchors.fill: parent
-            visible: !pane.selecting
+            visible: !pane.selecting && !search.active
             spacing: pane.maps.spacing.margin.marginXXS
 
             IconButton {
@@ -93,10 +100,9 @@ Page {
 
             IconButton {
                 objectName: "searchButton"
-                // Phase 6 builds the search.
-                enabled: false
                 text: qsTr("Search")
                 icon.source: "icons/magnifying-glass.svg"
+                onClicked: pane.focusSearch()
             }
 
             IconButton {
@@ -105,50 +111,11 @@ Page {
                 icon.source: pane.configuration.sortDescending ? "icons/sort-descending.svg" : "icons/sort-ascending.svg"
                 onClicked: sortMenu.open()
 
-                Menu {
+                SortMenu {
                     id: sortMenu
 
                     y: parent.height
-
-                    SortItem {
-                        text: qsTr("Title")
-                        key: AppConfiguration.SortKey.Title
-                    }
-
-                    SortItem {
-                        text: qsTr("Last edit")
-                        key: AppConfiguration.SortKey.Modified
-                    }
-
-                    SortItem {
-                        text: qsTr("Creation")
-                        key: AppConfiguration.SortKey.Created
-                    }
-
-                    SortItem {
-                        text: qsTr("Word count")
-                        key: AppConfiguration.SortKey.Words
-                    }
-
-                    SortItem {
-                        text: qsTr("File name")
-                        key: AppConfiguration.SortKey.FileName
-                    }
-
-                    SortItem {
-                        text: qsTr("Open count")
-                        key: AppConfiguration.SortKey.OpenCount
-                    }
-
-                    MenuSeparator {}
-
-                    // Q-40
-                    MenuItem {
-                        checkable: true
-                        checked: pane.configuration.sortDescending
-                        text: qsTr("Reverse order")
-                        onTriggered: pane.configuration.sortDescending = !pane.configuration.sortDescending
-                    }
+                    configuration: pane.configuration
                 }
             }
 
@@ -206,7 +173,7 @@ Page {
         RowLayout {
             objectName: "selectionBar"
             anchors.fill: parent
-            visible: pane.selecting
+            visible: pane.selecting && !search.active
             spacing: pane.maps.spacing.margin.marginXXS
 
             IconButton {
@@ -262,6 +229,47 @@ Page {
                 onClicked: pane.deleteTargets()
             }
         }
+
+        RowLayout {
+            objectName: "searchBar"
+            anchors.fill: parent
+            visible: search.active
+            spacing: pane.maps.spacing.margin.marginXXS
+
+            IconButton {
+                objectName: "searchCloseButton"
+                text: pane.narrow ? qsTr("Back") : qsTr("Close the search")
+                icon.source: pane.narrow ? "icons/arrow-left.svg" : "icons/x.svg"
+                onClicked: search.close()
+            }
+
+            // SRCH-02: only Enter and the search button start the search.
+            SearchField {
+                id: searchField
+
+                objectName: "searchField"
+                live: false
+                placeholderText: qsTr("Search the notes")
+                Layout.fillWidth: true
+                onTextChanged: search.text = searchField.text
+                onAccepted: search.start()
+                onSearchButtonPressed: search.start()
+                Keys.onEscapePressed: search.close()
+            }
+        }
+    }
+
+    SearchController {
+        id: search
+
+        objectName: "search"
+        workspace: pane.workspace
+        configuration: pane.configuration
+        onRequested: pane.searchShown()
+        onTextChanged: {
+            if (searchField.text !== search.text)
+                searchField.text = search.text;
+        }
     }
 
     Shortcut {
@@ -278,11 +286,19 @@ Page {
         onActivated: newNoteDialog.open()
     }
 
+    Shortcut {
+        objectName: "searchShortcut"
+        enabled: pane.visible
+        sequences: ["Ctrl+Shift+F"]
+        onActivated: pane.focusSearch()
+    }
+
     ListView {
         id: list
 
         objectName: "noteList"
         anchors.fill: parent
+        visible: !search.active
         bottomMargin: addButton.height + 2 * pane.maps.spacing.margin.marginSM
         clip: true
         focus: true
@@ -380,9 +396,136 @@ Page {
 
     Label {
         anchors.centerIn: parent
-        visible: list.count === 0
+        visible: list.visible && list.count === 0
         text: qsTr("No notes")
         color: pane.maps.colors.text.colorTextSecondary
+    }
+
+    ColumnLayout {
+        objectName: "searchPanel"
+        anchors.fill: parent
+        visible: search.active
+        spacing: pane.maps.spacing.margin.marginXS
+
+        Label {
+            objectName: "searchError"
+            visible: search.results.state === SearchResultModel.State.Error
+            text: search.results.errorMessage
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            color: pane.maps.colors.status.colorErrorText
+            Layout.fillWidth: true
+            Layout.topMargin: pane.maps.spacing.margin.marginXS
+            Layout.leftMargin: pane.maps.spacing.margin.marginSM
+            Layout.rightMargin: pane.maps.spacing.margin.marginSM
+        }
+
+        // Q-15: the current folder, and the filters of the requests, in one
+        // line that scrolls.
+        Flickable {
+            objectName: "searchChips"
+            clip: true
+            contentWidth: chips.implicitWidth
+            implicitHeight: chips.implicitHeight
+            flickableDirection: Flickable.HorizontalFlick
+            boundsBehavior: Flickable.StopAtBounds
+            leftMargin: pane.maps.spacing.margin.marginSM
+            rightMargin: pane.maps.spacing.margin.marginSM
+            Layout.fillWidth: true
+            Layout.topMargin: pane.maps.spacing.margin.marginXS
+
+            Row {
+                id: chips
+
+                spacing: pane.maps.spacing.margin.marginXS
+
+                Chip {
+                    objectName: "currentFolderChip"
+                    checkable: true
+                    checked: search.currentFolder
+                    text: qsTr("Current folder")
+                    onToggled: search.currentFolder = checked
+                }
+
+                Repeater {
+                    model: search.tags
+
+                    Chip {
+                        id: tagChip
+
+                        required property string modelData
+
+                        objectName: "tagChip"
+                        removable: true
+                        text: "#" + tagChip.modelData
+                        onRemoved: search.removeTag(tagChip.modelData)
+                    }
+                }
+
+                Chip {
+                    visible: search.author !== ""
+                    removable: true
+                    text: "@" + search.author
+                    onRemoved: search.removeAuthor()
+                }
+
+                Chip {
+                    visible: search.attribute !== ""
+                    removable: true
+                    text: search.attribute
+                    onRemoved: search.removeAttribute()
+                }
+            }
+        }
+
+        RowLayout {
+            spacing: pane.maps.spacing.margin.marginXXS
+            Layout.fillWidth: true
+            Layout.leftMargin: pane.maps.spacing.margin.marginSM
+
+            Label {
+                objectName: "searchCount"
+                visible: search.results.state === SearchResultModel.State.Results
+                text: search.results.count === 1 ? qsTr("1 result") : qsTr("%1 results").arg(search.results.count)
+                color: pane.maps.colors.text.colorTextSecondary
+                elide: Text.ElideRight
+                Layout.fillWidth: true
+            }
+
+            IconButton {
+                objectName: "searchSortButton"
+                text: qsTr("Sort")
+                icon.source: pane.configuration.sortDescending ? "icons/sort-descending.svg" : "icons/sort-ascending.svg"
+                Layout.alignment: Qt.AlignRight
+                onClicked: searchSortMenu.open()
+
+                SortMenu {
+                    id: searchSortMenu
+
+                    y: parent.height
+                    configuration: pane.configuration
+                }
+            }
+        }
+
+        ListView {
+            objectName: "searchResults"
+            clip: true
+            model: search.results
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+
+            delegate: SearchResultRow {
+                id: resultRow
+
+                required property int index
+
+                width: ListView.view.width
+                onClicked: search.openResult(resultRow.index)
+            }
+
+            ScrollBar.vertical: ScrollBar {}
+        }
     }
 
     // NOTE-04 and NAV-17: a click asks for a title, and the menu makes a
@@ -391,6 +534,7 @@ Page {
         id: addButton
 
         objectName: "addButton"
+        visible: !search.active
         x: pane.narrow ? parent.width - width - pane.maps.spacing.margin.marginBase : pane.maps.spacing.margin.marginSM
         y: parent.height - height - (pane.narrow ? pane.maps.spacing.margin.marginBase : pane.maps.spacing.margin.marginSM)
         width: pane.narrow ? implicitWidth : parent.width - 2 * pane.maps.spacing.margin.marginSM
@@ -536,15 +680,6 @@ Page {
 
     ButtonGroup {
         id: rowTextGroup
-    }
-
-    component SortItem: MenuItem {
-        required property int key
-
-        checkable: true
-        autoExclusive: true
-        checked: pane.configuration.sortKey === key
-        onTriggered: pane.configuration.sortKey = key
     }
 
     component LayoutItem: MenuItem {

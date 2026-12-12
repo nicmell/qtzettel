@@ -1,17 +1,7 @@
 #include "snippetmodel.h"
 
-SnippetModel::SnippetModel(QObject *parent) : QAbstractListModel(parent) {}
-
-Workspace *SnippetModel::workspace() const { return m_workspace; }
-
-void SnippetModel::setWorkspace(Workspace *workspace) {
-  if (workspace == m_workspace) {
-    return;
-  }
-  m_workspace = workspace;
-  load();
-  Q_EMIT workspaceChanged();
-}
+SnippetModel::SnippetModel(QObject *parent)
+    : WorkspaceModel(parent, Reloads()) {}
 
 void SnippetModel::add(const QString &name, const QString &expansion) {
   if (refusesChanges()) {
@@ -69,10 +59,10 @@ QHash<int, QByteArray> SnippetModel::roleNames() const {
 }
 
 void SnippetModel::load() {
-  if (!m_workspace) {
+  if (workspace() == nullptr) {
     return;
   }
-  m_workspace->snippets().then(
+  workspace()->snippets().then(
       this, [this](const std::expected<QList<Snippet>, QString> &snippets) {
         if (!snippets) {
           Q_EMIT failed(snippets.error());
@@ -93,7 +83,7 @@ bool SnippetModel::refusesChanges() {
 }
 
 void SnippetModel::save() {
-  if (m_workspace) {
-    m_workspace->saveSnippets(m_snippets);
+  if (workspace() != nullptr) {
+    workspace()->saveSnippets(m_snippets);
   }
 }

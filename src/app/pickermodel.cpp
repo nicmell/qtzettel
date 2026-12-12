@@ -11,7 +11,7 @@
 
 using namespace Qt::StringLiterals;
 
-PickerModel::PickerModel(QObject *parent) : QAbstractListModel(parent) {}
+PickerModel::PickerModel(QObject *parent) : WorkspaceModel(parent, Reloads()) {}
 
 PickerModel::Kind PickerModel::kindOf(Trigger trigger) {
   switch (trigger) {
@@ -25,16 +25,6 @@ PickerModel::Kind PickerModel::kindOf(Trigger trigger) {
     return Kind::Notes;
   }
   return Kind::Notes;
-}
-
-Workspace *PickerModel::workspace() const { return m_workspace; }
-
-void PickerModel::setWorkspace(Workspace *workspace) {
-  if (workspace == m_workspace) {
-    return;
-  }
-  m_workspace = workspace;
-  Q_EMIT workspaceChanged();
 }
 
 AppConfiguration *PickerModel::configuration() const { return m_configuration; }
@@ -54,7 +44,7 @@ void PickerModel::setKind(Kind kind) {
     return;
   }
   // Drops the answer of a load of the other kind.
-  ++m_load;
+  startLoad();
   beginResetModel();
   m_kind = kind;
   m_items.clear();
@@ -78,10 +68,10 @@ void PickerModel::setFilter(const QString &filter) {
 }
 
 void PickerModel::reload() {
-  if (!m_workspace) {
+  if (workspace() == nullptr) {
     return;
   }
-  const int load = ++m_load;
+  const int load = startLoad();
   // The row that creates a note waits for the notes.
   beginResetModel();
   m_loaded = false;
@@ -101,14 +91,15 @@ void PickerModel::reload() {
 }
 
 QString PickerModel::insertionAt(int row) const {
-  if (row < 0 || row >= m_rows.size() || !m_workspace || !m_configuration) {
+  if (row < 0 || row >= m_rows.size() || workspace() == nullptr ||
+      !m_configuration) {
     return {};
   }
   const Item &item = m_items.at(m_rows.at(row));
   switch (m_kind) {
   case Kind::Notes:
     return LinkFormatter::noteLink(
-        {.path = item.detail, .title = item.text}, m_workspace->notePath(),
+        {.path = item.detail, .title = item.text}, workspace()->notePath(),
         m_configuration->linkFormat(), m_configuration->linksFromRoot());
   case Kind::Tags:
     // A tag with a space ends with a # too.
@@ -117,7 +108,7 @@ QString PickerModel::insertionAt(int row) const {
     return u'@' + item.text;
   case Kind::Snippets:
     // SNIP-02
-    return SnippetStore::expand(item.detail, m_workspace->now());
+    return SnippetStore::expand(item.detail, workspace()->now());
   }
   return {};
 }
@@ -167,7 +158,7 @@ QHash<int, QByteArray> PickerModel::roleNames() const {
 }
 
 void PickerModel::loadNotes(int load) {
-  m_workspace->allNotes().then(
+  workspace()->allNotes().then(
       this,
       [this, load](const std::expected<QList<IndexedNote>, QString> &notes) {
         if (!notes) {
@@ -184,7 +175,7 @@ void PickerModel::loadNotes(int load) {
 }
 
 void PickerModel::loadAttributes(int load) {
-  m_workspace->attributes({}).then(
+  workspace()->attributes({}).then(
       this,
       [this, load](const std::expected<AttributeContent, QString> &content) {
         if (!content) {
@@ -208,7 +199,7 @@ void PickerModel::loadAttributes(int load) {
 }
 
 void PickerModel::loadSnippets(int load) {
-  m_workspace->snippets().then(
+  workspace()->snippets().then(
       this,
       [this, load](const std::expected<QList<Snippet>, QString> &snippets) {
         if (!snippets) {
@@ -225,7 +216,7 @@ void PickerModel::loadSnippets(int load) {
 }
 
 void PickerModel::take(int load, QList<Item> items) {
-  if (load != m_load) {
+  if (!isLatest(load)) {
     return;
   }
   const QCollator collator;
