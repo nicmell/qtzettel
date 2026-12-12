@@ -596,7 +596,9 @@ moveTo(git_repository *repository, const std::optional<git_oid> &current,
     return failure();
   }
   const OwnedObject targetOwner(target);
-  const git_checkout_options options = checkoutOptions(GIT_CHECKOUT_SAFE);
+  // A file that .gitignore names is a file of the user too.
+  const git_checkout_options options =
+      checkoutOptions(GIT_CHECKOUT_SAFE | GIT_CHECKOUT_DONT_OVERWRITE_IGNORED);
   if (git_checkout_tree(repository, target, &options) != 0) {
     return failure();
   }

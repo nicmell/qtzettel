@@ -26,6 +26,7 @@
 #include <expected>
 #include <memory>
 #include <optional>
+#include <tuple>
 #include <utility>
 
 using namespace Qt::StringLiterals;
@@ -229,6 +230,7 @@ private Q_SLOTS:
   void syncWithNoCommitterCommits();
   void noChangeMakesNoCommit();
   void ignoredFilesStayLocal();
+  void mergeKeepsAnIgnoredLocalFile();
   void temporaryFileOfASaveStaysLocal();
   void cloneCreatesNoSymbolicLink();
   void resetGoesBackToTheRemoteState();
@@ -483,6 +485,26 @@ void tst_GitRepository::ignoredFilesStayLocal() {
   QVERIFY2(first, errorOf(first).constData());
 
   QCOMPARE(remote.remoteFiles(), (QStringList{u".gitignore"_s, u"a.md"_s}));
+}
+
+void tst_GitRepository::mergeKeepsAnIgnoredLocalFile() {
+  const Remote remote;
+  QVERIFY(remote.isValid() && remote.make());
+  QVERIFY(QDir().mkpath(remote.device(u"a"_s)));
+  QVERIFY(writeFile(remote.device(u"a/.gitignore"_s), "x.md\n"));
+  auto first = remote.firstDevice();
+  QVERIFY2(first, errorOf(first).constData());
+  auto second = remote.cloneInto(u"b"_s);
+  QVERIFY2(second, errorOf(second).constData());
+  QVERIFY(writeFile(remote.device(u"b/x.md"_s), "mine"));
+  QVERIFY(writeFile(remote.device(u"a/.gitignore"_s), ""));
+  QVERIFY(writeFile(remote.device(u"a/x.md"_s), "theirs"));
+  const auto pushed = first->sync(syncOptions(), {});
+  QVERIFY2(pushed, errorOf(pushed).constData());
+
+  std::ignore = second->sync(syncOptions(), {});
+
+  QCOMPARE(contentOf(remote.device(u"b/x.md"_s)), "mine");
 }
 
 void tst_GitRepository::temporaryFileOfASaveStaysLocal() {
