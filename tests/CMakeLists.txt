@@ -8,10 +8,6 @@ target_link_libraries(tst_app PRIVATE
 qtzettel_checks(tst_app)
 qtzettel_add_test(tst_app)
 set_tests_properties(tst_app PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
-if(ANDROID)
-    # The offscreen platform looks for its fonts in a folder of the APK, which has none.
-    set_property(TEST tst_app APPEND PROPERTY ENVIRONMENT QT_QPA_FONTDIR=/system/fonts)
-endif()
 
 qt_add_executable(tst_libraries tst_libraries.cpp)
 target_link_libraries(tst_libraries PRIVATE qtzettel_core git2 md4c Qt6::Test)
@@ -86,4 +82,13 @@ if(ANDROID)
         -DAPK=${app_apk}
         -DFILES=${abi_libs}/libplugins_sqldrivers_qsqlite_${CMAKE_ANDROID_ARCH_ABI}.so
         -P ${PROJECT_SOURCE_DIR}/cmake/ApkContentsCheck.cmake)
+
+    # The offscreen platform looks for its fonts in a folder of the APK, which has none.
+    get_property(tests DIRECTORY PROPERTY TESTS)
+    foreach(test IN LISTS tests)
+        get_test_property(${test} ENVIRONMENT environment)
+        if("QT_QPA_PLATFORM=offscreen" IN_LIST environment)
+            set_property(TEST ${test} APPEND PROPERTY ENVIRONMENT QT_QPA_FONTDIR=/system/fonts)
+        endif()
+    endforeach()
 endif()
