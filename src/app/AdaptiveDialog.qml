@@ -100,6 +100,7 @@ Item {
                 wrapMode: Text.Wrap
                 variant: Label.Heading5
                 text: frame.title
+                textFormat: Text.PlainText
             }
 
             Item {

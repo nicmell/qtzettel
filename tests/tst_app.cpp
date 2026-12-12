@@ -133,6 +133,24 @@ QStringList breadcrumbTexts(QQuickItem *breadcrumb) {
   return texts;
 }
 
+// The item of `items` whose text is `text`, or null.
+QQuickItem *itemWithText(const QList<QQuickItem *> &items,
+                         const QString &text) {
+  const auto found =
+      std::ranges::find_if(items, [&text](const QQuickItem *item) {
+        return item->property("text").toString() == text;
+      });
+  return found == items.cend() ? nullptr : *found;
+}
+
+// True when the text item `text` shows its text as it is, and not as markup.
+bool showsAsText(const QQuickItem *text) {
+  const QFontMetricsF metrics(text->property("font").value<QFont>());
+  const qreal width =
+      metrics.horizontalAdvance(text->property("text").toString());
+  return qAbs(text->property("contentWidth").toReal() - width) < 0.5;
+}
+
 } // namespace
 
 class tst_App : public QObject {
@@ -173,6 +191,9 @@ private Q_SLOTS:
   void bookmarkInTheDrawerShowsItsNote();
   void listShortcutsSleepUnderAPage();
   void binLineKeepsAPercentOfTheFolder();
+  void attributeGroupShowsMarkupAsText();
+  void startChoiceShowsMarkupAsText();
+  void pickerShowsMarkupOfARepositoryAsText();
   void saveShots_data();
   void saveShots();
 };
@@ -942,6 +963,80 @@ void tst_App::binLineKeepsAPercentOfTheFolder() {
               ->property("text")
               .toString()
               .startsWith(u"In Draft %2, "_s));
+}
+
+void tst_App::attributeGroupShowsMarkupAsText() {
+  const QString key = u"<i>k</i>"_s;
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"n.md"_s, "---\n<i>k</i>: v\n---\n# N\n"));
+  App app(data);
+  app.configuration().setAttributeKeys({key});
+
+  QQuickWindow *window = app.load({1280, 800});
+
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *sidebar = window->findChild<QQuickItem *>(u"sidebar"_s);
+  QVERIFY(sidebar);
+  QTRY_VERIFY(itemWithText(itemsNamed(sidebar, u"attributeGroup"_s), key));
+  QVERIFY(
+      showsAsText(itemWithText(itemsNamed(sidebar, u"attributeGroup"_s), key)));
+}
+
+void tst_App::startChoiceShowsMarkupAsText() {
+  const QString title = u"<b>Start</b>"_s;
+  const AppData data;
+  QVERIFY(data.isValid());
+  QVERIFY(data.addRepository(title));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *sidebar = window->findChild<QQuickItem *>(u"sidebar"_s);
+  QVERIFY(sidebar);
+
+  QVERIFY(QMetaObject::invokeMethod(sidebar, "settingsRequested"));
+
+  QTRY_VERIFY(
+      itemWithText(itemsNamed(window->contentItem(), u"startChoice"_s), title));
+  const QQuickItem *choice =
+      itemWithText(itemsNamed(window->contentItem(), u"startChoice"_s), title);
+  QVERIFY(showsAsText(choice->property("contentItem").value<QQuickItem *>()));
+}
+
+void tst_App::pickerShowsMarkupOfARepositoryAsText() {
+  const QString title = u"<b>Start</b>"_s;
+  const AppData data;
+  QVERIFY(data.isValid());
+  QVERIFY(data.addRepository(u"Notes"_s));
+  QVERIFY(data.addRepository(title));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+  auto *picker = window->findChild<QQuickItem *>(u"destinationPicker"_s);
+  auto *repositoryBox =
+      window->findChild<QQuickItem *>(u"destinationRepository"_s);
+  QVERIFY(picker);
+  QVERIFY(repositoryBox);
+  QVERIFY(QMetaObject::invokeMethod(picker, "open"));
+  QTRY_VERIFY(picker->property("opened").toBool());
+  auto *popup = repositoryBox->property("popup").value<QObject *>();
+  QVERIFY(popup);
+
+  QVERIFY(QMetaObject::invokeMethod(popup, "open"));
+
+  QTRY_VERIFY(popup->property("opened").toBool());
+  auto *choices = popup->property("contentItem").value<QQuickItem *>();
+  QVERIFY(choices);
+  QTRY_VERIFY(rowAt(choices, 1));
+  const QQuickItem *choice = rowAt(choices, 1);
+  QCOMPARE(choice->property("text").toString(), title);
+  QVERIFY(showsAsText(choice->property("contentItem").value<QQuickItem *>()));
 }
 
 void tst_App::saveShots_data() {

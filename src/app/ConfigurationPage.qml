@@ -261,10 +261,9 @@ Page {
                 text: qsTr("At start, open")
             }
 
-            RadioButton {
+            StartChoice {
                 checked: page.workspace.startRepositoryId === ""
                 text: qsTr("The note that I opened last")
-                Layout.columnSpan: 2
                 onClicked: page.workspace.startRepositoryId = ""
             }
 
@@ -273,15 +272,15 @@ Page {
                     workspace: page.workspace
                 }
 
-                RadioButton {
+                StartChoice {
                     id: start
 
                     required property string repositoryId
                     required property string title
 
+                    objectName: "startChoice"
                     checked: page.workspace.startRepositoryId === start.repositoryId
                     text: start.title
-                    Layout.columnSpan: 2
                     onClicked: page.workspace.startRepositoryId = start.repositoryId
                 }
             }
@@ -294,5 +293,20 @@ Page {
         variant: Label.Heading5
         Layout.columnSpan: 2
         Layout.topMargin: page.maps.spacing.margin.marginSM
+    }
+
+    component StartChoice: RadioButton {
+        id: choice
+
+        Layout.columnSpan: 2
+
+        contentItem: Label {
+            leftPadding: choice.mirrored ? 0 : choice.indicator.width + choice.spacing
+            rightPadding: choice.mirrored ? choice.indicator.width + choice.spacing : 0
+            verticalAlignment: Text.AlignVCenter
+            text: choice.text
+            textFormat: Text.PlainText
+            elide: Text.ElideRight
+        }
     }
 }

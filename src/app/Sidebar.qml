@@ -188,6 +188,7 @@ Item {
                         width: sections.width
 
                         SectionLabel {
+                            objectName: "attributeGroup"
                             visible: attribute.firstInGroup
                             text: attribute.group
                         }
@@ -283,6 +284,7 @@ Item {
         variant: Label.BodySmall
         font.weight: sidebar.maps.typography.fontWeightStrong
         font.capitalization: Font.AllUppercase
+        textFormat: Text.PlainText
         color: sidebar.maps.colors.text.colorTextTertiary
         elide: Text.ElideRight
     }

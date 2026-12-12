@@ -48,6 +48,23 @@ AdaptiveDialog {
             destinations.repositoryId = repositoryBox.currentValue;
             folders.currentIndex = 0;
         }
+
+        delegate: ItemDelegate {
+            id: choice
+
+            required property int index
+            required property string title
+
+            width: ListView.view.width
+            text: choice.title
+            highlighted: repositoryBox.highlightedIndex === choice.index
+
+            contentItem: Label {
+                text: choice.title
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+            }
+        }
     }
 
     ListView {
