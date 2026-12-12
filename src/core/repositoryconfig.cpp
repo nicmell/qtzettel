@@ -188,12 +188,18 @@ void RepositoryConfig::setExcludedTags(const QStringList &tags) {
 }
 
 bool RepositoryConfig::isExcluded(QStringView path) const {
-  const QString rooted =
+  QString rooted =
       (u'/' + path.toString()).normalized(QString::NormalizationForm_C);
-  return std::ranges::any_of(m_pathPatterns,
-                             [&rooted](const QRegularExpression &pattern) {
-                               return pattern.match(rooted).hasMatch();
-                             });
+  while (rooted.size() > 1) {
+    if (std::ranges::any_of(m_pathPatterns,
+                            [&rooted](const QRegularExpression &pattern) {
+                              return pattern.match(rooted).hasMatch();
+                            })) {
+      return true;
+    }
+    rooted.truncate(std::max<qsizetype>(rooted.lastIndexOf(u'/'), 1));
+  }
+  return false;
 }
 
 bool RepositoryConfig::isExcludedTag(QStringView tag) const {

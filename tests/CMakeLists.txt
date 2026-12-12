@@ -20,6 +20,7 @@ qtzettel_checks(tst_libraries)
 qtzettel_add_test(tst_libraries)
 
 if(QTZETTEL_LINT)
+    qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/indexfixture.h)
     qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/testhelpers.h)
 endif()
 
@@ -31,10 +32,16 @@ function(qtzettel_core_test name)
 endfunction()
 
 qtzettel_core_test(tst_filenames)
+qtzettel_core_test(tst_frontmatter)
+qtzettel_core_test(tst_linkresolver)
+qtzettel_core_test(tst_markdownparser)
+qtzettel_core_test(tst_noteindex)
+qtzettel_core_test(tst_notemetadata)
 qtzettel_core_test(tst_notestore)
 qtzettel_core_test(tst_recyclebin)
 qtzettel_core_test(tst_repositoryconfig)
 qtzettel_core_test(tst_repositoryregistry)
+qtzettel_core_test(tst_searchquery)
 
 add_test(NAME qmlpreview-maps-app-qml COMMAND ${CMAKE_COMMAND}
     -DRSP=$<TARGET_PROPERTY:QtZettel,BINARY_DIR>/.rcc/qmlpreview/$<CONFIG>/QtZettel.rsp

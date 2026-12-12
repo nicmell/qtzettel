@@ -46,6 +46,9 @@ public:
   // NOTE-08: `name` with `_` in place of each control character, each of / \ <
   // > : " | ? * %, and a dot at its start, which hides a file.
   static QString replaceForbidden(QStringView name);
+  // `name` without its extension. A name that starts with its only dot has
+  // no extension.
+  static QStringView stemOf(QStringView name);
   // REPO-07
   static bool isNoteExtension(QStringView extension);
   static bool isNoteName(QStringView name);
