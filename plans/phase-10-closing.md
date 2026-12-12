@@ -8,18 +8,27 @@ land first. These are steps 32 and 33 of the version 1 plan, with one step befor
 
 ## Before you start
 
-- Phases 0 to 8 are merged, and phase 9 is in review. The lead corrects this plan at the fork
-  from the report of phase 9.
+- Phases 0 to 8 are merged, and phase 9 is in review.
 - The branch `phase-10-closing` starts from the tip of phase 9, in the main checkout. Before each
-  step, run `git fetch origin`, and merge `origin/main` if it has new commits.
+  step, run `git fetch origin`. If `origin/main` has new commits, merge it.
 - Decisions that apply: D16 and D17.
-- Read the reports of phases 2, 4, 5, 6 and 7. They hold the first numbers.
+- Read the reports of phases 2, 4, 5, 6 and 7. They hold the first numbers. The reports of phases
+  4 to 8 are the descriptions of pull requests #15 to #19 (`gh pr view <n>`). They name the object
+  names of each screen.
+- Phase 9 adds `KeyManagerPage.qml` (`keyManagerPage`, from `keyManagerButton` of the
+  configuration page) and `HostKeyDialog.qml` (`hostKeyDialog`).
 
 ## Step 31a: fixes of QtUiLib
 
 A change to QtUiLib lands in its own repository first, as `CLAUDE.md` says. Follow the rules in
-the `CLAUDE.md` of QtUiLib. Then move the submodule, and run `npm ci --omit=dev` in
-`external/qtuilib` again in each lane.
+the `CLAUDE.md` of QtUiLib:
+
+1. In `external/qtuilib`, make a branch from its `origin/main`, write the tests and the fixes,
+   run the checks of QtUiLib, and commit there.
+2. Stop and report the branch and its commit. The lead pushes it, and opens and merges the pull
+   request of QtUiLib.
+3. When the lead resumes you, move the submodule to the merged commit, and run
+   `npm ci --omit=dev` in `external/qtuilib` again. Commit the move as step 31a.
 
 | Fix | Bug that its test catches |
 |---|---|
@@ -110,6 +119,7 @@ Add a program `tests/bench_core.cpp` that prints these numbers:
 | Read, parse and build the view model of a note of 5 MB | Report the number |
 | Open a note of 5 MB in the editor, to the first paint | Report the number |
 | Scan of a repository with one note of 200 MB, on the desktop and on the emulator | Report the number. The scan has no size limit for a note |
+| A key in the editor in a note of 5 MB | Report the number. Phase 5 measured 16 ms in a Debug build |
 | Build of the sidebar with 1,000 tags, and its rebuild after one `notesChanged` | Report the number |
 
 The program is not a test of the gate. Run it by hand on a release build.
@@ -158,7 +168,7 @@ Write this list in the report, with what you learned. It is the input for the ne
   Zoe, Émile (measured on the emulator on 2026-12-12). `accentedTitleSortsWithItsLetter` has
   `QEXPECT_FAIL` on Android. Options: `java.text.Collator` through JNI, or a key of our own with
   no accents.
-- The generation of ECDSA and RSA keys, if a user asks for it.
+- The generation of ECDSA and RSA keys. Phase 9 generates ED25519 keys only.
 
 ## Report back
 
@@ -166,3 +176,23 @@ Write this list in the report, with what you learned. It is the input for the ne
 - The list of fixes from the review by eye.
 - The list for the Android version.
 - Each requirement of version 1 that is not met, with its ID.
+- The known issues below, each with its state after this phase: fixed, measured, or open.
+
+## Known issues from the reviews
+
+The reviews of phases 4 to 9 left these for later. If a measure of step 33 points at one, fix it
+in this phase. Else list it in the report.
+
+- Each autosave emits `notesChanged`, which runs the search again and resets the search results
+  and the notes list, so a list jumps to its top while the user types.
+- A search that matches all notes with many matches in each note: `lorem` on 2,000 notes took
+  1.05 s in a Debug build, in `snippet()`. If the measure of step 33 misses its target, compute
+  snippets only for the rows that show.
+- Each `TextBlock` row of the viewer makes a CheckBox and a marker Label, for tasks or not.
+- `ViewerLink::kind` is a string with six fixed names. `roleNames()` builds a hash on each call.
+  The app copies `plainTextOf` of the core. Test helpers are copied in four test programs.
+- The repository is released between `resetPlan` and `reset`. A failed keychain write is ignored.
+  A reset writes no log line. `copyTree` and the folder list follow folder links.
+- A failed publish leaves the empty repository on GitHub, so a retry with the same name gets 422.
+  The secondary limit of GitHub shows as a permission error. "Signed in" comes from the INI file,
+  not from the keychain. `clone_url` is not checked against the host of the API.
