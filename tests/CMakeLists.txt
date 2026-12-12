@@ -42,13 +42,15 @@ function(qtzettel_ui_test name)
 endfunction()
 
 qtzettel_ui_test(tst_editorcontroller)
+qtzettel_ui_test(tst_markdownhighlighter)
 qtzettel_ui_test(tst_notedocumentmodel)
 qtzettel_ui_test(tst_notelistmodel)
 qtzettel_ui_test(tst_repositorylistmodel)
 qtzettel_ui_test(tst_rightpanel)
 qtzettel_ui_test(tst_viewer)
 qtzettel_ui_test(tst_workspace)
-set_tests_properties(tst_editorcontroller tst_notedocumentmodel tst_viewer PROPERTIES
+set_tests_properties(tst_editorcontroller tst_markdownhighlighter tst_notedocumentmodel tst_viewer
+    PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_LOGGING_RULES=qt.qpa.fonts.warning=false")
 
 qtzettel_core_test(tst_filenames)

@@ -60,6 +60,18 @@ Item {
         onFailed: message => noteEditor.failed(message)
     }
 
+    MarkdownHighlighter {
+        textDocument: sourceText.textDocument
+        coloring: noteEditor.configuration.coloring
+        linkColor: noteEditor.maps.colors.colorLink
+        strongColor: noteEditor.maps.colors.primary.colorPrimaryText
+        emphasisColor: noteEditor.maps.colors.secondary.colorSecondaryText
+        codeColor: noteEditor.maps.colors.border.colorFillTertiary
+        secondaryColor: noteEditor.maps.colors.text.colorTextSecondary
+        errorColor: noteEditor.maps.colors.status.colorError
+        markColor: noteEditor.maps.colors.status.colorWarning
+    }
+
     ColumnLayout {
         anchors.fill: parent
         spacing: 0

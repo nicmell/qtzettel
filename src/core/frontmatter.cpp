@@ -11,11 +11,6 @@ namespace {
 
 constexpr QStringView fence = u"---";
 
-bool isFence(QStringView line) {
-  return line.startsWith(fence) &&
-         line.sliced(fence.size()).trimmed().isEmpty();
-}
-
 QStringView unquoted(QStringView text) {
   const bool quoted = text.size() >= 2 && text.front() == text.back() &&
                       (text.front() == u'"' || text.front() == u'\'');
@@ -175,6 +170,11 @@ private:
 };
 
 } // namespace
+
+bool Frontmatter::isFence(QStringView line) {
+  return line.startsWith(fence) &&
+         line.sliced(fence.size()).trimmed().isEmpty();
+}
 
 Frontmatter Frontmatter::parse(QStringView text) {
   Frontmatter frontmatter;

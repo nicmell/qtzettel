@@ -26,6 +26,7 @@ constexpr QAnyStringView autoSaveKey = u"editor/autoSave";
 constexpr QAnyStringView autoSavePauseKey = u"editor/autoSavePause";
 constexpr QAnyStringView firstCursorKey = u"editor/firstCursor";
 constexpr QAnyStringView lineWrapKey = u"editor/lineWrap";
+constexpr QAnyStringView coloringKey = u"editor/coloring";
 
 // Q-28
 constexpr int defaultAutoSavePause = 2000;
@@ -104,7 +105,19 @@ AppConfiguration::AppConfiguration(const QString &path, QObject *parent)
           m_settings.value(autoSavePauseKey, defaultAutoSavePause).toInt())),
       m_firstCursor(
           enumValue(m_settings, firstCursorKey, FirstCursor::LastEdit)),
-      m_lineWrap(m_settings.value(lineWrapKey, true).toBool()) {}
+      m_lineWrap(m_settings.value(lineWrapKey, true).toBool()),
+      m_coloring(m_settings.value(coloringKey, true).toBool()) {}
+
+bool AppConfiguration::coloring() const { return m_coloring; }
+
+void AppConfiguration::setColoring(bool colors) {
+  if (colors == m_coloring) {
+    return;
+  }
+  m_coloring = colors;
+  m_settings.setValue(coloringKey, colors);
+  Q_EMIT editorChanged();
+}
 
 bool AppConfiguration::opensInEditMode() const { return m_opensInEditMode; }
 

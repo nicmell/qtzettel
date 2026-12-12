@@ -38,7 +38,7 @@ starts.
   - [x] Step 17: right panel and information dialog
 - [ ] Phase 5: editor (`plans/phase-5-editor.md`)
   - [x] Step 18: editor and save
-  - [ ] Step 19: coloring in edit mode
+  - [x] Step 19: coloring in edit mode
   - [ ] Step 20: toolbar
   - [ ] Step 21: triggers, pickers and links
 - [ ] Phase 6: search (`plans/phase-6-search.md`)

@@ -44,6 +44,8 @@ class AppConfiguration : public QObject {
                  NOTIFY editorChanged FINAL)
   Q_PROPERTY(
       bool lineWrap READ lineWrap WRITE setLineWrap NOTIFY editorChanged FINAL)
+  Q_PROPERTY(
+      bool coloring READ coloring WRITE setColoring NOTIFY editorChanged FINAL)
 
 public:
   enum class ListLayout { Compact, Normal };
@@ -104,6 +106,9 @@ public:
   // EDIT-06
   [[nodiscard]] bool lineWrap() const;
   void setLineWrap(bool wraps);
+  // EDIT-06: edit mode colors the Markdown source.
+  [[nodiscard]] bool coloring() const;
+  void setColoring(bool colors);
 
   [[nodiscard]] NoteOrder noteOrder() const;
 
@@ -133,4 +138,5 @@ private:
   int m_autoSavePause;
   FirstCursor m_firstCursor;
   bool m_lineWrap;
+  bool m_coloring;
 };

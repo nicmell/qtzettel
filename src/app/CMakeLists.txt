@@ -24,6 +24,7 @@ qt_add_qml_module(qtzettel_ui
         destinationmodel.cpp destinationmodel.h
         editorcontroller.cpp editorcontroller.h
         linkrouter.cpp linkrouter.h
+        markdownhighlighter.cpp markdownhighlighter.h
         notedocumentmodel.cpp notedocumentmodel.h
         notelinkmodels.cpp notelinkmodels.h
         notelistmodel.cpp notelistmodel.h

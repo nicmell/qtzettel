@@ -22,11 +22,15 @@
 #include <QQmlComponent>
 #include <QQuickItem>
 #include <QQuickStyle>
+#include <QQuickTextDocument>
 #include <QQuickWindow>
 #include <QScopeGuard>
 #include <QSignalSpy>
 #include <QStyleHints>
 #include <QTest>
+#include <QTextBlock>
+#include <QTextDocument>
+#include <QTextLayout>
 #include <QUrl>
 #include <QUuid>
 #include <QVariant>
@@ -335,6 +339,7 @@ private Q_SLOTS:
   void panelKeepsItsTabAcrossWidthClasses();
   void informationShowsTheCountsOfTheNote();
   void textTypedBeforeACloseIsSaved();
+  void coloringOffRemovesAllFormats();
   void saveShots_data();
   void saveShots();
 };
@@ -1499,6 +1504,40 @@ void tst_App::textTypedBeforeACloseIsSaved() {
 
   QCOMPARE(contentOf(data.filePath(*repository, u"note.md"_s)),
            "Typed # Note\n"_ba);
+}
+
+void tst_App::coloringOffRemovesAllFormats() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "# Heading\n"));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QVERIFY(viewOfNote(app, window, u"note.md"_s));
+  auto *button = window->findChild<QQuickItem *>(u"editButton"_s);
+  auto *text = window->findChild<QQuickItem *>(u"editorText"_s);
+  QVERIFY(button);
+  QVERIFY(text);
+  click(window, button);
+  QTRY_COMPARE(text->property("text").toString(), u"# Heading\n"_s);
+  const auto *document =
+      text->property("textDocument").value<QQuickTextDocument *>();
+  QVERIFY(document);
+  const auto formatted = [document] {
+    return !document->textDocument()
+                ->firstBlock()
+                .layout()
+                ->formats()
+                .isEmpty();
+  };
+  QTRY_VERIFY(formatted());
+
+  app.configuration().setColoring(false);
+
+  QTRY_VERIFY(!formatted());
 }
 
 void tst_App::saveShots_data() {

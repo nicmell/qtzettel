@@ -310,6 +310,18 @@ Page {
                 onToggled: page.configuration.lineWrap = checked
             }
 
+            Label {
+                text: qsTr("Color the Markdown source")
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+
+            Switch {
+                objectName: "coloringSwitch"
+                checked: page.configuration.coloring
+                onToggled: page.configuration.coloring = checked
+            }
+
             SectionTitle {
                 text: qsTr("Attributes in the sidebar")
             }
