@@ -84,7 +84,7 @@ themes, fonts, shortcut remapping, languages and plugins.
 | D15 | Scope limits | In: text snippets. Out: saved searches, templates, shortcut remapping, a folder tree in the sidebar |
 | D16 | Layout | Three width classes: under 600 px, 600 to 899 px, 900 px and more. The right panel is fixed from 1200 px. `ControlSize.Touch` only on Android |
 | D17 | Fonts and icons | Lato for text and Phosphor regular icons, as in QtUiLib. The monospace font is not decided: use the system font behind one function |
-| D18 | Configuration folder | `.qtzettel` in the repository root, with a file `config` of `key = value` lines. The app does not read the folder of the reference app |
+| D18 | Configuration folder | `.qtzettel` in the repository root, with the JSON file `config.json`. The app does not read the folder of the reference app |
 | D19 | OpenSSL | OpenSSL 3 from Homebrew on macOS, found with `find_package(OpenSSL)`. On Android, the OpenSSL 3 of android_openssl of KDAB in the SDK: Qt Network loads the same libraries. The project builds no OpenSSL |
 | D20 | SSH host keys | A `known_hosts` file of the app. The app asks the user at the first connection. A changed key stops the sync |
 | D21 | Key types | ED25519, ECDSA and RSA. No DSA |
@@ -125,7 +125,7 @@ Rules:
 
 | Path | Content | Can the app rebuild it? |
 |---|---|---|
-| `<data>/repositories/<id>/` | The note files, `.qtzettel/config`, `.git/` | No. It is the source of truth |
+| `<data>/repositories/<id>/` | The note files, `.qtzettel/config.json`, `.git/` | No. It is the source of truth |
 | `<data>/repositories.json` | The list of repositories with their local properties | No |
 | `<data>/index/<id>.sqlite` | The index of a repository | Yes, from the files |
 | `<data>/state/<id>.sqlite` | Open counts, recent notes, history, cursor positions | No. It stays on the device |

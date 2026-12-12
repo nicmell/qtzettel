@@ -31,8 +31,8 @@ interface. These are steps 3 to 6 of the version 1 plan.
 | REPO-07 | The app must accept these note extensions: `md`, `org`, `txt`, `text`, `mkd`, `mdwn`, `mdown`, `mdtxt`, `mdtext` and `markdown`. |
 | REPO-13 | Each repository must have four more properties: `uid_regex`, `mount`, `excluded_paths` and `excluded_tags`. The app must store them in its configuration folder, under the path of the repository. |
 | REPO-14 | `uid_regex` is a regular expression. Its match in the file name must become the note ID. |
-| REPO-17 | `excluded_paths` is a comma-separated list of path patterns. Files and folders that match must not appear in the notes list. |
-| REPO-19 | `excluded_tags` is a comma-separated list of tags that the app must ignore in the repository. |
+| REPO-17 | `excluded_paths` is a list of path patterns. Files and folders that match must not appear in the notes list. |
+| REPO-19 | `excluded_tags` is a list of tags that the app must ignore in the repository. |
 | REPO-20 | Sync must carry the configuration folder to the other devices. |
 | NOTE-01 | The app must treat each file with a supported extension in a repository as a note. |
 | NOTE-07 | If the repository has a date format, the file name of a new note must contain the current date and time in that format. |
@@ -70,7 +70,7 @@ File formats:
   of the note.
 - A date pattern is a format of `QDateTime::toString()`, such as `yyyy`, `MM`, `dd`, `HH`, `mm`,
   `ss` and `ddd`. Text in single quotes is literal.
-- The repository configuration is a file of `key = value` lines.
+- The repository configuration is a JSON object in `.qtzettel/config.json`.
 
 The patterns of `excluded_paths` follow these rules:
 
@@ -79,10 +79,9 @@ The patterns of `excluded_paths` follow these rules:
 - A pattern is a wildcard of `QRegularExpression::wildcardToRegularExpression()` with
   `NonPathWildcardConversion`. `*` matches any run of characters, `/` too. `?` matches exactly
   one character, and `[...]` matches one character of a set.
-- Names can contain spaces, and a pattern can stand in quotes.
 
-Example: `excluded_paths = /archive/,/*.tmp,/draft-?.md`. With `uid_regex` set to `^\d{8}`, the
-file `20260305 Budget.md` gets the ID `20260305`.
+Example: `"excluded_paths": ["/archive/", "/*.tmp", "/draft-?.md"]`. With `uid_regex` set to
+`^\d{8}`, the file `20260305 Budget.md` gets the ID `20260305`.
 
 ## Design
 
@@ -94,7 +93,7 @@ file `20260305 Budget.md` gets the ID `20260305`.
 | `FileNames` | The rules for the name of a note file |
 | `NoteStore` | File work inside one repository, with paths relative to its root |
 | `safeWrite()` | A function that replaces a whole file through a temporary file and a rename |
-| `RepositoryConfig` | Reads and writes `.qtzettel/config`. Matches the exclusion patterns |
+| `RepositoryConfig` | Reads and writes `.qtzettel/config.json`. Matches the exclusion patterns |
 | `RecycleBin` | The bin of one repository |
 
 Rules for all of them:
@@ -200,14 +199,17 @@ order (`man 2 fsync`). After a power loss, the rename can then stay without the 
 copies and before the remove of the sources.
 
 Each file that the app writes goes through `safeWrite()`: notes, conflict copies,
-`repositories.json`, the index of the bin and `.qtzettel/config`.
+`repositories.json`, the index of the bin and `.qtzettel/config.json`.
 
 ### `RepositoryConfig`
 
-- The file is `.qtzettel/config` (D18). It holds `uid_regex`, `mount`, `excluded_paths` and
-  `excluded_tags`.
-- A save keeps each line that the type does not know. Another version of the app can write keys
-  that this version does not have.
+- The file is `.qtzettel/config.json` (D18), a JSON object. It holds the texts `uid_regex` and
+  `mount`, and the arrays of texts `excluded_paths` and `excluded_tags`.
+- A save reads the file again and changes only the keys that the app set. Each other key stays:
+  a key that another version of the app wrote, and a change from another device.
+- A value of another type reads as empty.
+- A file that does not hold a JSON object is an error, and a save does not change it. The JSON
+  parser of Qt also refuses a file that is not valid UTF-8.
 - `mount` has no effect on desktop. Keep its value.
 - `*` in a pattern also matches `/` (default REPO-17).
 - Tags in `excluded_tags` compare with no regard to letter case.
@@ -284,10 +286,10 @@ Tests in `tests/tst_repositoryconfig.cpp`.
 | `folderPatternExcludesItsContent` | `/archive/` hides the folder, and its notes still show |
 | `questionMarkMatchesOneCharacter` | `/draft-?.md` also hides `draft-10.md` |
 | `starMatchesAnyRun` | `/*.tmp` misses a file in a subfolder |
-| `quotedPatternKeepsItsComma` | A pattern in quotes with a comma splits into two patterns |
 | `uidRegexGivesTheNoteId` | `^\d{8}` on `20260305 Budget.md` gives no ID |
 | `brokenRegexGivesNoIdAndNoCrash` | A `uid_regex` that does not compile stops the scan |
-| `unknownLinesSurviveASave` | A save drops a key that another version of the app wrote |
+| `unknownKeysSurviveASave` | A save drops a key that another version of the app wrote |
+| `saveRefusesAFileThatIsNotJson` | A save over a file with the conflict markers of a merge replaces both versions |
 
 ### Step 6: `RecycleBin`
 
