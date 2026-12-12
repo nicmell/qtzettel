@@ -41,7 +41,7 @@ public:
   void setExcludedTags(const QStringList &tags);
 
   // REPO-17: true when a pattern of excluded_paths matches `path`, relative to
-  // the root of the repository.
+  // the root of the repository, or a folder that holds it.
   [[nodiscard]] bool isExcluded(QStringView path) const;
   // REPO-19, with no regard to letter case and Unicode form.
   [[nodiscard]] bool isExcludedTag(QStringView tag) const;
