@@ -3,7 +3,7 @@ set_target_properties(tst_app PROPERTIES MACOSX_BUNDLE FALSE)
 target_link_libraries(tst_app PRIVATE
     qtzettel_ui qtzettel_uiplugin
     QtUiLibplugin StorageKit::StorageKit StorageKitplugin
-    Qt6::QuickControls2 Qt6::Sql Qt6::Widgets Qt6::Test
+    Qt6::QuickControls2 Qt6::QuickTest Qt6::Sql Qt6::Widgets Qt6::Test
 )
 qtzettel_checks(tst_app)
 qtzettel_add_test(tst_app)

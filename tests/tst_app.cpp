@@ -39,9 +39,11 @@
 #include <QUrl>
 #include <QUuid>
 #include <QVariant>
+#include <QtQuickTest/quicktest.h>
 
 #include <algorithm>
 #include <optional>
+#include <tuple>
 #include <utility>
 
 using namespace Qt::StringLiterals;
@@ -87,10 +89,17 @@ void click(QQuickWindow *window, const QQuickItem *item) {
                     item->mapToScene(item->boundingRect().center()).toPoint());
 }
 
+// The delegate of row `index` of the view `list`, once the view made it, or
+// null. A view makes its delegates when it lays out, after a change of its
+// count.
 QQuickItem *rowAt(QQuickItem *list, int index) {
   QQuickItem *row = nullptr;
-  QMetaObject::invokeMethod(list, "itemAtIndex",
-                            Q_RETURN_ARG(QQuickItem *, row), Q_ARG(int, index));
+  std::ignore = QTest::qWaitFor([list, index, &row] {
+    QMetaObject::invokeMethod(list, "itemAtIndex",
+                              Q_RETURN_ARG(QQuickItem *, row),
+                              Q_ARG(int, index));
+    return row != nullptr;
+  });
   return row;
 }
 
@@ -287,6 +296,10 @@ std::optional<QPoint> linkPoint(QQuickItem *text) {
 
 // Clicks the first link of the text item `text`.
 bool clickLink(QQuickWindow *window, QQuickItem *text) {
+  // A layout that waits for its polish still moves the text.
+  if (!QQuickTest::qWaitForPolish(window)) {
+    return false;
+  }
   const std::optional<QPoint> point = linkPoint(text);
   if (point) {
     QTest::mouseClick(window, Qt::LeftButton, {}, *point);
