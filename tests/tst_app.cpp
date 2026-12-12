@@ -555,6 +555,7 @@ private Q_SLOTS:
   void sshKeyChangesOnTheSyncPage();
   void secondHostKeyQuestionWaitsForItsAnswer();
   void importDialogForgetsTheKey();
+  void removeTakesTheKeyThatTheDialogNamed();
   void saveShots_data();
   void saveShots();
 
@@ -2515,6 +2516,11 @@ QQuickItem *openKeyManager(QQuickWindow *window) {
       })) {
     return nullptr;
   }
+  auto *pages = window->findChild<QQuickItem *>(u"pages"_s);
+  if (pages == nullptr ||
+      !QTest::qWaitFor([pages] { return !pages->property("busy").toBool(); })) {
+    return nullptr;
+  }
   return window->findChild<QQuickItem *>(u"keyManagerPage"_s);
 }
 
@@ -3155,7 +3161,7 @@ void tst_App::sshKeyChangesOnTheSyncPage() {
   QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
   KeyListModel *keys = app.sync().keys();
   QTRY_COMPARE(keys->rowCount(), 2);
-  keys->remove(0);
+  keys->remove(first->key.id);
   QTRY_COMPARE(keys->rowCount(), 1);
   auto *pages = window->findChild<QQuickItem *>(u"pages"_s);
   auto *entry = window->findChild<QQuickItem *>(u"syncEntry"_s);
@@ -3255,6 +3261,45 @@ void tst_App::importDialogForgetsTheKey() {
 
   QTRY_COMPARE(text->property("text").toString(), QString());
   QCOMPARE(passphrase->property("text").toString(), QString());
+}
+
+void tst_App::removeTakesTheKeyThatTheDialogNamed() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const AppPaths paths(data.path());
+  QList<SshKey> made;
+  for (const QString &name : {u"A"_s, u"B"_s, u"C"_s}) {
+    const auto pair = KeyManager::generate(name, thursdayMorning());
+    QVERIFY2(pair, errorOf(pair).constData());
+    QVERIFY(KeyManager::add(paths, pair->key));
+    made.append(pair->key);
+  }
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QQuickItem *page = openKeyManager(window);
+  QVERIFY(page);
+  KeyListModel *keys = app.sync().keys();
+  QTRY_COMPARE(keys->rowCount(), 3);
+  QTRY_COMPARE(itemsNamed(page, u"keyRow"_s).size(), 3);
+  const QList<QQuickItem *> rows = itemsNamed(page, u"keyRow"_s);
+  auto *removeB = rows.at(1)->findChild<QQuickItem *>(u"removeKeyButton"_s);
+  auto *dialog = page->findChild<QQuickItem *>(u"removeKeyDialog"_s);
+  QVERIFY(removeB);
+  QVERIFY(dialog);
+  click(window, removeB);
+  QTRY_VERIFY(dialog->property("opened").toBool());
+  // The list changes while the dialog is open.
+  QVERIFY(app.workspace().removeSshKey(made.at(0).id).result());
+  keys->load();
+  QTRY_COMPARE(keys->rowCount(), 2);
+
+  QVERIFY(QMetaObject::invokeMethod(dialog, "accept"));
+
+  QTRY_COMPARE(keys->rowCount(), 1);
+  QCOMPARE(keys->data(keys->index(0), KeyListModel::NameRole).toString(),
+           u"C"_s);
 }
 
 void tst_App::saveShots_data() {

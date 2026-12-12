@@ -12,8 +12,8 @@ Page {
 
     required property KeyListModel keys
     readonly property MapTokens maps: Theme.maps as MapTokens
-    // The row of the key that the remove dialog asks about.
-    property int removedRow: -1
+    // The ID of the key that the remove dialog asks about.
+    property string removedKey
     // The index of the host that the remove dialog asks about.
     property int removedHost: -1
 
@@ -40,9 +40,9 @@ Page {
             page.forgetImport();
     }
 
-    function askRemove(row: int, name: string) {
-        const users = actions.usersOf(row);
-        page.removedRow = row;
+    function askRemove(keyId: string, name: string) {
+        const users = actions.usersOf(keyId);
+        page.removedKey = keyId;
         removeDialog.title = qsTr("Remove %1").arg(name);
         removeDialog.text = users.length === 0 ? qsTr("The private key goes away, and no copy of it stays in the app.") : qsTr("These repositories sync with this key: %1. Their sync fails until each gets another key on its sync page.").arg(users.join(", "));
         removeDialog.open();
@@ -161,7 +161,7 @@ Page {
                 ItemDelegate {
                     id: row
 
-                    required property int index
+                    required property string keyId
                     required property string name
                     required property string type
                     required property string publicKey
@@ -193,10 +193,11 @@ Page {
                         }
 
                         ToolButton {
+                            objectName: "removeKeyButton"
                             display: AbstractButton.IconOnly
                             text: qsTr("Remove %1").arg(row.name)
                             icon.source: "icons/trash.svg"
-                            onClicked: page.askRemove(row.index, row.name)
+                            onClicked: page.askRemove(row.keyId, row.name)
                         }
                     }
                 }
@@ -367,8 +368,9 @@ Page {
     ConfirmDialog {
         id: removeDialog
 
+        objectName: "removeKeyDialog"
         acceptText: qsTr("Remove")
-        onAccepted: actions.remove(page.removedRow)
+        onAccepted: actions.remove(page.removedKey)
     }
 
     ConfirmDialog {
