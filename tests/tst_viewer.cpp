@@ -119,6 +119,7 @@ private Q_SLOTS:
   void listValueShowsInAVariable();
   void contentsLeavesOutHeadingsInCode();
   void findStepsThroughAllMatches();
+  void newMatchesStartAtTheFirst();
   void openCountGoesUpOnceForEachOpen();
 };
 
@@ -318,6 +319,31 @@ void tst_Viewer::findStepsThroughAllMatches() {
 
   QCOMPARE(matches, (QList<int>{1, 2, 0}));
   QCOMPARE(rows, (QList<int>{0, 1, 0}));
+}
+
+void tst_Viewer::newMatchesStartAtTheFirst() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"hidden.md"_s, "||alpha||\n"));
+  QVERIFY(data.put(*repository, u"shown.md"_s, "alpha alpha\n"));
+  Viewer viewer(data);
+  QVERIFY(viewer.open(u"hidden.md"_s));
+  viewer.rows().setFindText(u"alpha"_s);
+  QCOMPARE(viewer.rows().matchCount(), 0);
+
+  QVERIFY(viewer.open(u"shown.md"_s));
+
+  QCOMPARE(viewer.rows().matchCount(), 2);
+  QCOMPARE(viewer.rows().currentMatch(), 0);
+  QVERIFY(viewer.open(u"hidden.md"_s));
+  QCOMPARE(viewer.rows().matchCount(), 0);
+
+  viewer.rows().showSpoiler(0);
+
+  QCOMPARE(viewer.rows().matchCount(), 1);
+  QCOMPARE(viewer.rows().currentMatch(), 0);
 }
 
 void tst_Viewer::openCountGoesUpOnceForEachOpen() {

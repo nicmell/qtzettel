@@ -236,6 +236,10 @@ private:
   void render(Row &row) const;
   [[nodiscard]] RenderedText renderText(const QList<InlineNode> &nodes,
                                         TextStart start) const;
+  // After a change of the matches: the first match when the current one is
+  // not a match, and -1 with no match. Renders the row of a new current match
+  // and emits nothing.
+  void settleCurrentMatch();
   void moveCurrentMatch(int offset);
   [[nodiscard]] const Row &rowAt(int row) const;
   // The row of the spoiler or the match `number`, with the first number of a

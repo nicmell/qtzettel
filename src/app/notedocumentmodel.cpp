@@ -522,6 +522,7 @@ void NoteDocumentModel::showSpoiler(int spoiler) {
   // The text of the spoiler can hold matches of the search.
   if (!m_findText.isEmpty()) {
     renderRows();
+    settleCurrentMatch();
     Q_EMIT dataChanged(index(0), index(rowCount() - 1), {TextRole, CellsRole});
     Q_EMIT findChanged();
     return;
@@ -668,10 +669,7 @@ void NoteDocumentModel::rebuild() {
   m_headings = std::move(headings);
   m_rows = std::move(rows);
   renderRows();
-  if (m_currentMatch >= m_matchCount) {
-    m_currentMatch = m_matchCount > 0 ? 0 : -1;
-    renderRow(currentMatchRow());
-  }
+  settleCurrentMatch();
   endResetModel();
   Q_EMIT rowsRebuilt(sameNote);
   Q_EMIT findChanged();
@@ -803,6 +801,22 @@ NoteDocumentModel::renderText(const QList<InlineNode> &nodes,
   return {.html = marked.html(),
           .nextSpoiler = marked.nextSpoiler(),
           .matches = static_cast<int>(matches.size())};
+}
+
+void NoteDocumentModel::settleCurrentMatch() {
+  int current = m_currentMatch;
+  if (m_findText.isEmpty() || m_matchCount == 0) {
+    current = -1;
+  } else if (current < 0 || current >= m_matchCount) {
+    current = 0;
+  }
+  if (current == m_currentMatch) {
+    return;
+  }
+  m_currentMatch = current;
+  if (const int row = currentMatchRow(); row >= 0) {
+    render(m_rows.at(static_cast<std::size_t>(row)));
+  }
 }
 
 void NoteDocumentModel::moveCurrentMatch(int offset) {
