@@ -78,12 +78,21 @@ QStringList NoteListModel::selectedPaths() const {
   return paths;
 }
 
+bool NoteListModel::selectionHasNote() const {
+  return !selectedNotes().isEmpty();
+}
+
 bool NoteListModel::selectionPinned() const {
-  return selectionHas(&Row::pinned);
+  const QList<const Row *> notes = selectedNotes();
+  return !notes.isEmpty() &&
+         std::ranges::all_of(notes, [](const Row *row) { return row->pinned; });
 }
 
 bool NoteListModel::selectionBookmarked() const {
-  return selectionHas(&Row::bookmarked);
+  const QList<const Row *> notes = selectedNotes();
+  return !notes.isEmpty() && std::ranges::all_of(notes, [](const Row *row) {
+    return row->bookmarked;
+  });
 }
 
 void NoteListModel::toggleSelected(int row) {
@@ -185,14 +194,16 @@ void NoteListModel::moveToBin(const QStringList &paths) {
 }
 
 void NoteListModel::setPinned(const QStringList &paths, bool pinned) {
-  if (m_workspace && !paths.isEmpty()) {
-    m_workspace->changeFrontmatter(paths, flagChange(u"pin"_s, pinned));
+  const QStringList notes = notePathsIn(paths);
+  if (m_workspace && !notes.isEmpty()) {
+    m_workspace->changeFrontmatter(notes, flagChange(u"pin"_s, pinned));
   }
 }
 
 void NoteListModel::setBookmarked(const QStringList &paths, bool bookmarked) {
-  if (m_workspace && !paths.isEmpty()) {
-    m_workspace->changeFrontmatter(paths,
+  const QStringList notes = notePathsIn(paths);
+  if (m_workspace && !notes.isEmpty()) {
+    m_workspace->changeFrontmatter(notes,
                                    flagChange(u"bookmark"_s, bookmarked));
   }
 }
@@ -317,9 +328,22 @@ void NoteListModel::show(const FolderContent &content) {
   }
 }
 
-bool NoteListModel::selectionHas(bool Row::*flag) const {
-  return !m_selected.isEmpty() &&
-         std::ranges::all_of(m_rows, [this, flag](const Row &row) {
-           return !m_selected.contains(row.path) || row.*flag;
-         });
+QList<const NoteListModel::Row *> NoteListModel::selectedNotes() const {
+  QList<const Row *> notes;
+  for (const Row &row : m_rows) {
+    if (row.kind == Kind::Note && m_selected.contains(row.path)) {
+      notes.append(&row);
+    }
+  }
+  return notes;
+}
+
+QStringList NoteListModel::notePathsIn(const QStringList &paths) const {
+  QStringList notes;
+  for (const Row &row : m_rows) {
+    if (row.kind == Kind::Note && paths.contains(row.path)) {
+      notes.append(row.path);
+    }
+  }
+  return notes;
 }

@@ -217,6 +217,7 @@ Page {
 
             BarButton {
                 objectName: "pinSelection"
+                enabled: notes.selectionHasNote
                 checkable: true
                 checked: notes.selectionPinned
                 text: notes.selectionPinned ? qsTr("Unpin") : qsTr("Pin")
@@ -226,6 +227,7 @@ Page {
 
             BarButton {
                 objectName: "bookmarkSelection"
+                enabled: notes.selectionHasNote
                 checkable: true
                 checked: notes.selectionBookmarked
                 text: notes.selectionBookmarked ? qsTr("Remove the bookmark") : qsTr("Bookmark")

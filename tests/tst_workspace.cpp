@@ -57,6 +57,7 @@ public:
   }
 
   Workspace &workspace() { return m_workspace; }
+  AppConfiguration &configuration() { return m_configuration; }
   NoteListModel &notes() { return m_notes; }
 
 private:
@@ -92,6 +93,7 @@ private Q_SLOTS:
   void deleteRunsTheExpiryOfTheBin();
   void saveDuringAScanUpdatesTheIndex();
   void expiryChangeKeepsTheBinItems();
+  void pinOfTheSelectionChangesOnlyNotes();
 };
 
 namespace {
@@ -363,6 +365,36 @@ void tst_Workspace::expiryChangeKeepsTheBinItems() {
   QTRY_COMPARE(session.workspace().binExpiryDays(), 0);
   QVERIFY(workerIsIdle(session.workspace()));
   QCOMPARE(columnOf(bin, BinModel::PathRole), QStringList{u"old.md"_s});
+}
+
+void tst_Workspace::pinOfTheSelectionChangesOnlyNotes() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "# A\n"));
+  QVERIFY(data.put(*repository, u"paper.pdf"_s, "%PDF-1.7\n"));
+  QVERIFY(data.put(*repository, u"Folder/inner.md"_s, "# Inner\n"));
+  Session session(data);
+  QSignalSpy failures(&session.workspace(), &Workspace::failed);
+  session.configuration().setShowsOtherFiles(true);
+  QTRY_COMPARE(pathsOf(session.notes()),
+               (QStringList{u"Folder"_s, u"a.md"_s, u"paper.pdf"_s}));
+  for (int row = 0; row < 3; ++row) {
+    session.notes().toggleSelected(row);
+  }
+
+  session.notes().setPinned(session.notes().selectedPaths(), true);
+  session.workspace().changeFrontmatter({u"paper.pdf"_s},
+                                        {.key = u"pin"_s, .value = u"true"_s});
+
+  QTRY_VERIFY(session.notes()
+                  .data(session.notes().index(1), NoteListModel::PinnedRole)
+                  .toBool());
+  QVERIFY(workerIsIdle(session.workspace()));
+  QCOMPARE(contentOf(data.filePath(*repository, u"paper.pdf"_s)),
+           "%PDF-1.7\n"_ba);
+  QCOMPARE(failures.count(), 1);
 }
 
 QTEST_GUILESS_MAIN(tst_Workspace)

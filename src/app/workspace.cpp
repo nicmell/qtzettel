@@ -514,6 +514,10 @@ std::expected<NotesChange, QString> binOn(WorkerState &state,
 
 std::expected<void, QString> changeOn(OpenRepository &open, const QString &path,
                                       const FrontmatterChange &change) {
+  if (!FileNames::isNoteName(nameOf(path))) {
+    return std::unexpected(
+        Workspace::tr("%1 is not a note, so it has no frontmatter").arg(path));
+  }
   const auto note = open.store.read(path);
   if (!note) {
     return std::unexpected(note.error());
