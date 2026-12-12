@@ -9,6 +9,7 @@
 #include <QObject>
 #include <QStringList>
 #include <QTest>
+#include <QUuid>
 
 #include <algorithm>
 
@@ -58,6 +59,7 @@ private Q_SLOTS:
   void currentFolderChipLimitsTheResults();
   void snippetTextIsEscaped();
   void oldAnswerIsDropped();
+  void folderOrRepositoryChangeClosesTheSearch();
 };
 
 void tst_SearchController::secondTagNarrowsTheResults() {
@@ -162,6 +164,39 @@ void tst_SearchController::oldAnswerIsDropped() {
 
   QTRY_COMPARE(pathsOf(session.results()), QStringList{u"b.md"_s});
   QVERIFY2(!shown.contains(u"a.md"_s), qPrintable(shown.join(u", "_s)));
+}
+
+void tst_SearchController::folderOrRepositoryChangeClosesTheSearch() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  const auto other = data.addRepository(u"Other"_s);
+  QVERIFY2(other, errorOf(other).constData());
+  QVERIFY(data.put(*repository, u"Sub/a.md"_s, "alpha\n"));
+  QVERIFY(data.put(*other, u"b.md"_s, "alpha\n"));
+  Session session(data);
+  QVERIFY(session.isOpen());
+  session.workspace().setRepositoryId(
+      repository->id.toString(QUuid::WithoutBraces));
+  QTRY_COMPARE(session.workspace().repositoryTitle(), u"Notes"_s);
+  session.search().setText(u"alpha"_s);
+  session.search().start();
+  QTRY_COMPARE(session.results().count(), 1);
+
+  session.workspace().setFolder(u"Sub"_s);
+
+  QVERIFY(!session.search().isActive());
+  QCOMPARE(session.results().state(), SearchResultModel::State::Idle);
+
+  session.search().setText(u"alpha"_s);
+  session.search().start();
+  QTRY_COMPARE(session.results().count(), 1);
+
+  session.workspace().setRepositoryId(other->id.toString(QUuid::WithoutBraces));
+
+  QTRY_COMPARE(session.workspace().repositoryTitle(), u"Other"_s);
+  QVERIFY(!session.search().isActive());
 }
 
 QTEST_MAIN(tst_SearchController)

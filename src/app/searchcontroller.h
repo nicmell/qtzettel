@@ -59,7 +59,8 @@ public:
   Q_INVOKABLE void begin();
   // SRCH-02: searches for the text and the filters.
   Q_INVOKABLE void start();
-  // Hides the search, and forgets its text and its filters.
+  // Hides the search, and forgets its text and its filters. A change of the
+  // folder or of the repository closes it too.
   Q_INVOKABLE void close();
   Q_INVOKABLE void removeTag(const QString &tag);
   Q_INVOKABLE void removeAuthor();

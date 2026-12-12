@@ -34,6 +34,10 @@ void SearchController::setWorkspace(Workspace *workspace) {
   if (workspace != nullptr) {
     connect(workspace, &Workspace::searchRequested, this,
             &SearchController::answer);
+    connect(workspace, &Workspace::folderChanged, this,
+            &SearchController::close);
+    connect(workspace, &Workspace::repositoryChanged, this,
+            &SearchController::close);
   }
   Q_EMIT workspaceChanged();
 }
