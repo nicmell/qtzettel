@@ -82,11 +82,12 @@ QHash<int, QByteArray> AttributeModel::roleNames() const {
 }
 
 void AttributeModel::load() {
+  const int load = ++m_load;
   if (!m_workspace || !m_configuration ||
       m_workspace->repositoryId().isEmpty()) {
+    show({});
     return;
   }
-  const int load = ++m_load;
   m_workspace->attributes(m_configuration->attributeKeys())
       .then(this, [this, load](
                       const std::expected<AttributeContent, QString> &content) {

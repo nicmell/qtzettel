@@ -77,10 +77,13 @@ QHash<int, QByteArray> BinModel::roleNames() const {
 }
 
 void BinModel::load() {
+  const int load = ++m_load;
   if (!m_workspace || m_workspace->repositoryId().isEmpty()) {
+    beginResetModel();
+    m_items.clear();
+    endResetModel();
     return;
   }
-  const int load = ++m_load;
   m_workspace->binItems().then(
       this, [this, load](const std::expected<QList<BinItem>, QString> &items) {
         if (load != m_load) {

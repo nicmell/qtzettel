@@ -54,10 +54,13 @@ QHash<int, QByteArray> NoteLinkModel::roleNames() const {
 }
 
 void NoteLinkModel::load() {
+  const int load = ++m_load;
   if (!m_workspace || m_workspace->repositoryId().isEmpty()) {
+    beginResetModel();
+    m_notes.clear();
+    endResetModel();
     return;
   }
-  const int load = ++m_load;
   fetch(*m_workspace)
       .then(this, [this, load](
                       const std::expected<QList<IndexedNote>, QString> &notes) {

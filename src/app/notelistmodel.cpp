@@ -261,11 +261,12 @@ QHash<int, QByteArray> NoteListModel::roleNames() const {
 }
 
 void NoteListModel::load() {
+  const int load = ++m_load;
   if (!m_workspace || !m_configuration ||
       m_workspace->repositoryId().isEmpty()) {
+    show({});
     return;
   }
-  const int load = ++m_load;
   m_workspace->listFolder(m_workspace->folder(), m_configuration->noteOrder())
       .then(this,
             [this, load](const std::expected<FolderContent, QString> &content) {

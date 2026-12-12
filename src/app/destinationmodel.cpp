@@ -106,11 +106,12 @@ QUuid DestinationModel::target() const {
 }
 
 void DestinationModel::load() {
+  const int load = ++m_load;
   const QUuid repository = target();
   if (!m_workspace || repository.isNull()) {
+    clearRows();
     return;
   }
-  const int load = ++m_load;
   const bool inside =
       repository == QUuid::fromString(m_workspace->repositoryId());
   m_workspace->foldersOf(repository)
