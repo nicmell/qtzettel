@@ -1,7 +1,9 @@
 pragma ComponentBehavior: Bound
 
+import QtQml
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Templates as T
 import QtUiLib
 import QtUiLib.Theme
 
@@ -13,8 +15,11 @@ Item {
     required property AppConfiguration configuration
     // True in edit mode.
     property alias active: controller.active
+    // EDIT-14 and Q-09: the window shows the text alone, in a centered column.
+    property bool focusMode: false
     readonly property MapTokens maps: Theme.maps as MapTokens
     readonly property real margin: noteEditor.width >= 600 ? noteEditor.maps.spacing.padding.paddingLG : noteEditor.maps.spacing.padding.paddingBase
+    readonly property real sideMargin: noteEditor.focusMode ? Math.max(noteEditor.margin, (noteEditor.width - 720) / 2) : noteEditor.margin
     // The state of the last save, as the header shows it.
     readonly property string saveState: {
         switch (controller.state) {
@@ -38,6 +43,13 @@ Item {
         controller.leave();
     }
 
+    function run(action: int) {
+        if (action === EditorActions.Action.FocusMode)
+            noteEditor.focusMode = !noteEditor.focusMode;
+        else
+            controller.run(action);
+    }
+
     // The first source line that shows.
     function topLine(): int {
         return controller.lineAt(sourceText.positionAt(0, flick.contentY));
@@ -45,11 +57,18 @@ Item {
 
     // Puts `line` at the top of the editor.
     function showLine(line: int) {
+        // The width of the text sets its wrapping, and an editor that just
+        // showed gets its width at the next frame.
+        column.ensurePolished();
         const top = sourceText.positionToRectangle(controller.positionOfLine(line)).y - sourceText.topPadding;
         flick.contentY = Math.max(0, Math.min(top, flick.contentHeight - flick.height));
     }
 
     objectName: "noteEditor"
+    onActiveChanged: {
+        if (!noteEditor.active)
+            noteEditor.focusMode = false;
+    }
 
     EditorController {
         id: controller
@@ -58,6 +77,26 @@ Item {
         configuration: noteEditor.configuration
         editor: sourceText
         onFailed: message => noteEditor.failed(message)
+    }
+
+    EditorActions {
+        id: actions
+    }
+
+    // KBD-01
+    Instantiator {
+        model: EditorActions {
+            withShortcuts: true
+        }
+
+        delegate: Shortcut {
+            required property int actionId
+            required property var shortcut
+
+            sequences: [shortcut]
+            enabled: noteEditor.active
+            onActivated: noteEditor.run(actionId)
+        }
     }
 
     MarkdownHighlighter {
@@ -73,6 +112,8 @@ Item {
     }
 
     ColumnLayout {
+        id: column
+
         anchors.fill: parent
         spacing: 0
 
@@ -149,15 +190,100 @@ Item {
                 selectByMouse: true
                 persistentSelection: true
                 font.family: controller.font.family
-                leftPadding: noteEditor.margin
-                rightPadding: noteEditor.margin
+                leftPadding: noteEditor.sideMargin
+                rightPadding: noteEditor.sideMargin
                 topPadding: noteEditor.margin
                 bottomPadding: noteEditor.margin
                 background: null
+                Keys.onReturnPressed: event => event.accepted = event.modifiers === Qt.NoModifier && controller.continueList()
+                Keys.onEnterPressed: event => event.accepted = event.modifiers === Qt.KeypadModifier && controller.continueList()
+                Keys.onTabPressed: noteEditor.run(EditorActions.Action.Indent)
+                Keys.onBacktabPressed: noteEditor.run(EditorActions.Action.Outdent)
+                Keys.onEscapePressed: event => {
+                    if (noteEditor.focusMode)
+                        noteEditor.focusMode = false;
+                    else
+                        event.accepted = false;
+                }
+
+                // EDIT-11
+                T.ContextMenu.menu: Menu {
+                    objectName: "selectionMenu"
+
+                    ActionItem {
+                        actionId: EditorActions.Action.Bold
+                    }
+
+                    ActionItem {
+                        actionId: EditorActions.Action.Italic
+                    }
+
+                    ActionItem {
+                        actionId: EditorActions.Action.Underline
+                    }
+
+                    ActionItem {
+                        actionId: EditorActions.Action.Highlight
+                    }
+
+                    MenuSeparator {}
+
+                    ActionItem {
+                        actionId: EditorActions.Action.Undo
+                        enabled: sourceText.canUndo && !controller.readOnly
+                    }
+
+                    ActionItem {
+                        actionId: EditorActions.Action.Redo
+                        enabled: sourceText.canRedo && !controller.readOnly
+                    }
+
+                    MenuSeparator {}
+
+                    ActionItem {
+                        actionId: EditorActions.Action.Cut
+                        enabled: sourceText.selectedText !== "" && !controller.readOnly
+                    }
+
+                    ActionItem {
+                        actionId: EditorActions.Action.Copy
+                        enabled: sourceText.selectedText !== ""
+                    }
+
+                    ActionItem {
+                        actionId: EditorActions.Action.Paste
+                        enabled: sourceText.canPaste && !controller.readOnly
+                    }
+
+                    ActionItem {
+                        actionId: EditorActions.Action.SelectAll
+                        enabled: true
+                    }
+                }
             }
 
             ScrollBar.vertical: ScrollBar {}
             ScrollBar.horizontal: ScrollBar {}
         }
+
+        EditorToolbar {
+            canUndo: sourceText.canUndo
+            canRedo: sourceText.canRedo
+            readOnly: controller.readOnly
+            locked: controller.locked
+            focusMode: noteEditor.focusMode
+            Layout.fillWidth: true
+            onTriggered: action => noteEditor.run(action)
+        }
+    }
+
+    component ActionItem: MenuItem {
+        id: item
+
+        required property int actionId
+
+        text: actions.nameOf(item.actionId)
+        enabled: !controller.readOnly
+        onTriggered: noteEditor.run(item.actionId)
     }
 }

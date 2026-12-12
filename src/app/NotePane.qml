@@ -16,6 +16,8 @@ Page {
     readonly property MapTokens maps: Theme.maps as MapTokens
     // The first line of the editor when edit mode opened.
     property int editorLine: -1
+    // EDIT-14
+    readonly property alias focusMode: editor.focusMode
 
     signal backRequested
     signal rightPanelRequested
@@ -73,6 +75,7 @@ Page {
     objectName: "notePane"
 
     header: ToolBar {
+        visible: !pane.focusMode
         contentHeight: backButton.implicitHeight
 
         RowLayout {

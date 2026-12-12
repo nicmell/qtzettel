@@ -87,7 +87,7 @@ ApplicationWindow {
 
         Rectangle {
             id: sidebarColumn
-            visible: window.expanded
+            visible: window.expanded && !notePane.focusMode
             color: window.palette.base
             Layout.preferredWidth: 232
             Layout.fillHeight: true
@@ -108,7 +108,7 @@ ApplicationWindow {
         spacing: window.maps.metrics.borderWidth
 
         NotesListPane {
-            visible: !window.compact || window.workspace.notePath === ""
+            visible: (!window.compact || window.workspace.notePath === "") && !notePane.focusMode
             workspace: window.workspace
             configuration: window.configuration
             showsMenuButton: !window.expanded
@@ -142,7 +142,7 @@ ApplicationWindow {
 
         Rectangle {
             id: rightColumn
-            visible: window.rightPanelFixed
+            visible: window.rightPanelFixed && !notePane.focusMode
             color: window.palette.base
             Layout.preferredWidth: 280
             Layout.fillHeight: true

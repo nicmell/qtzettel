@@ -64,6 +64,7 @@ qtzettel_core_test(tst_recyclebin)
 qtzettel_core_test(tst_repositoryconfig)
 qtzettel_core_test(tst_repositoryregistry)
 qtzettel_core_test(tst_searchquery)
+qtzettel_core_test(tst_textops)
 
 add_test(NAME qmlpreview-maps-app-qml COMMAND ${CMAKE_COMMAND}
     -DRSP=$<TARGET_PROPERTY:QtZettel,BINARY_DIR>/.rcc/qmlpreview/$<CONFIG>/QtZettel.rsp

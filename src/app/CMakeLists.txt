@@ -1,10 +1,15 @@
 qt_add_library(qtzettel_ui STATIC)
 qtuilib_phosphor_icons(phosphor_icons
     archive arrow-bend-up-right arrow-clockwise arrow-counter-clockwise arrow-down arrow-left
-    arrow-up arrows-clockwise bookmark-simple books caret-down caret-right caret-up caret-up-down
-    copy dots-three-vertical eye eye-slash file file-text folder folder-open folder-plus gear info
-    lightning list magnifying-glass pencil-simple plus push-pin rows sidebar-simple sort-ascending
-    sort-descending trash x
+    arrow-u-up-left arrow-u-up-right arrow-up arrows-clockwise bookmark-simple books caret-down
+    caret-right caret-up caret-up-down chat-centered-dots check-square checks clipboard
+    clipboard-text code code-block copy corners-out dots-three-vertical eye eye-closed eye-slash
+    file file-text folder folder-open folder-plus gear highlighter info lightning list
+    list-bullets list-numbers lock-simple magnifying-glass pencil-simple plus push-pin quotes rows
+    scissors selection-all sidebar-simple sort-ascending sort-descending square squares-four
+    table text-aa text-b text-h text-h-five text-h-four text-h-one text-h-six text-h-three
+    text-h-two text-italic text-strikethrough text-subscript text-superscript text-t
+    text-underline trash x
 )
 set(phosphor_license ${PROJECT_SOURCE_DIR}/external/qtuilib/node_modules/@phosphor-icons/core/LICENSE)
 set_source_files_properties(${phosphor_license} PROPERTIES QT_RESOURCE_ALIAS icons/LICENSE)
@@ -12,7 +17,7 @@ qt_add_qml_module(qtzettel_ui
     URI QtZettel
     QML_FILES
         AdaptiveDialog.qml Breadcrumb.qml CodeBlock.qml ConfigurationPage.qml ConfirmDialog.qml
-        DestinationPicker.qml FolderRow.qml IconButton.qml ImageBlock.qml Main.qml
+        DestinationPicker.qml EditorToolbar.qml FolderRow.qml IconButton.qml ImageBlock.qml Main.qml
         MarkdownView.qml NewNoteDialog.qml NoteEditor.qml NoteInfoDialog.qml NotePane.qml NoteRow.qml
         NotesListPane.qml RecycleBinPage.qml RenameDialog.qml RepositoriesPage.qml
         RepositoryForm.qml RightPanel.qml ShellState.qml Sidebar.qml TableBlock.qml TextBlock.qml
@@ -22,6 +27,7 @@ qt_add_qml_module(qtzettel_ui
         binmodel.cpp binmodel.h
         codefont.cpp codefont.h
         destinationmodel.cpp destinationmodel.h
+        editoractions.cpp editoractions.h
         editorcontroller.cpp editorcontroller.h
         linkrouter.cpp linkrouter.h
         markdownhighlighter.cpp markdownhighlighter.h

@@ -21,6 +21,7 @@ qt_add_library(qtzettel_core STATIC
     sqlconnection.cpp sqlconnection.h
     tasks.cpp tasks.h
     textkey.h
+    textops.cpp textops.h
     textvariables.cpp textvariables.h
 )
 target_include_directories(qtzettel_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

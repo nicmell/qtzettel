@@ -8,10 +8,12 @@
 #include <QQuickTextDocument>
 #include <QScopedValueRollback>
 #include <QTextBlock>
+#include <QTextCursor>
 #include <QVariant>
 
 #include <algorithm>
 #include <chrono>
+#include <utility>
 
 using namespace Qt::StringLiterals;
 
@@ -31,6 +33,67 @@ int firstCursorOf(const NoteContent &note, AppConfiguration::FirstCursor where,
     return 0;
   }
   return 0;
+}
+
+using Action = EditorActions::Action;
+
+// TB-04: the markup around the text of a mark. Q-11 for underline.
+std::optional<std::pair<QStringView, QStringView>> markupOf(Action action) {
+  switch (action) {
+  case Action::Bold:
+    return std::pair{u"**", u"**"};
+  case Action::Italic:
+    return std::pair{u"*", u"*"};
+  case Action::Strikethrough:
+    return std::pair{u"~~", u"~~"};
+  case Action::Highlight:
+    return std::pair{u"==", u"=="};
+  case Action::InlineCode:
+    return std::pair{u"`", u"`"};
+  case Action::Superscript:
+    return std::pair{u"^", u"^"};
+  case Action::Subscript:
+    return std::pair{u"~", u"~"};
+  case Action::Underline:
+    return std::pair{u"<u>", u"</u>"};
+  case Action::Spoiler:
+    return std::pair{u"||", u"||"};
+  case Action::Comment:
+    return std::pair{u"<!-- ", u" -->"};
+  default:
+    return std::nullopt;
+  }
+}
+
+constexpr int maxHeadingLevel = 6;
+static_assert(static_cast<int>(Action::Heading6) -
+                  static_cast<int>(Action::Heading1) + 1 ==
+              maxHeadingLevel);
+
+std::optional<int> headingLevelOf(Action action) {
+  if (action == Action::NoHeading) {
+    return 0;
+  }
+  const int level =
+      static_cast<int>(action) - static_cast<int>(Action::Heading1) + 1;
+  return level >= 1 && level <= maxHeadingLevel ? std::optional(level)
+                                                : std::nullopt;
+}
+
+// The method of the TextEdit that does `action`, or null.
+const char *editorMethodOf(Action action) {
+  switch (action) {
+  case Action::Undo:
+    return "undo";
+  case Action::Redo:
+    return "redo";
+  case Action::Cut:
+    return "cut";
+  case Action::Paste:
+    return "paste";
+  default:
+    return nullptr;
+  }
 }
 
 } // namespace
@@ -192,6 +255,55 @@ void EditorController::openCopy() {
     m_copyToOpen = m_conflictCopy;
     m_workspace->setNotePath(m_conflictCopy);
   }
+}
+
+void EditorController::run(EditorActions::Action action) {
+  if (!m_editor || !m_document) {
+    return;
+  }
+  if (action == Action::Lock) {
+    setLocked(!m_locked);
+    return;
+  }
+  if (action == Action::Copy || action == Action::SelectAll) {
+    QMetaObject::invokeMethod(m_editor,
+                              action == Action::Copy ? "copy" : "selectAll");
+    return;
+  }
+  if (isReadOnly()) {
+    return;
+  }
+  if (const char *method = editorMethodOf(action)) {
+    QMetaObject::invokeMethod(m_editor, method);
+    return;
+  }
+  if (const std::optional<TextChange> change = changeFor(action)) {
+    apply(*change);
+  }
+}
+
+bool EditorController::continueList() {
+  if (!m_editor || !m_document || isReadOnly() ||
+      m_editor->property("inputMethodComposing").toBool()) {
+    return false;
+  }
+  const TextRange selected = selection();
+  if (selected.start != selected.end) {
+    return false;
+  }
+  // The line alone, so that Enter in a long note copies no text.
+  const QTextBlock block =
+      m_document->findBlock(static_cast<int>(selected.start));
+  std::optional<TextChange> change =
+      TextOps::continueList(block.text(), selected.start - block.position());
+  if (!change) {
+    return false;
+  }
+  change->start += block.position();
+  change->selection.start += block.position();
+  change->selection.end += block.position();
+  apply(*change);
+  return true;
 }
 
 int EditorController::lineAt(int position) const {
@@ -367,6 +479,60 @@ void EditorController::placeCursor(int position) {
   if (m_editor) {
     m_editor->setProperty("cursorPosition", position);
   }
+}
+
+TextRange EditorController::selection() const {
+  return {.start = m_editor->property("selectionStart").toInt(),
+          .end = m_editor->property("selectionEnd").toInt()};
+}
+
+std::optional<TextChange>
+EditorController::changeFor(EditorActions::Action action) const {
+  const QString text = this->text();
+  const TextRange selected = selection();
+  if (const auto markup = markupOf(action)) {
+    return TextOps::wrap(text, selected, markup->first, markup->second);
+  }
+  if (const std::optional<int> level = headingLevelOf(action)) {
+    return TextOps::setHeading(text, selected, *level);
+  }
+  switch (action) {
+  case Action::CodeBlock:
+    return TextOps::wrapInCodeBlock(text, selected);
+  case Action::Quote:
+    return TextOps::toggleQuote(text, selected);
+  case Action::Task:
+    return TextOps::toggleTask(text, selected);
+  case Action::OrderedList:
+    return TextOps::toggleList(text, selected, ListKind::Ordered);
+  case Action::BulletList:
+    return TextOps::toggleList(text, selected, ListKind::Bullet);
+  case Action::TickAll:
+    return TextOps::setAllTasks(text, selected, true);
+  case Action::UntickAll:
+    return TextOps::setAllTasks(text, selected, false);
+  case Action::Table:
+    return TextOps::insertTable(text, selected);
+  case Action::Indent:
+    return TextOps::indent(text, selected);
+  case Action::Outdent:
+    return TextOps::outdent(text, selected);
+  default:
+    return std::nullopt;
+  }
+}
+
+void EditorController::apply(const TextChange &change) {
+  QTextCursor cursor(m_document);
+  cursor.beginEditBlock();
+  cursor.setPosition(static_cast<int>(change.start));
+  cursor.setPosition(static_cast<int>(change.start + change.length),
+                     QTextCursor::KeepAnchor);
+  cursor.insertText(change.text);
+  cursor.endEditBlock();
+  QMetaObject::invokeMethod(
+      m_editor, "select", Q_ARG(int, static_cast<int>(change.selection.start)),
+      Q_ARG(int, static_cast<int>(change.selection.end)));
 }
 
 int EditorController::cursorPosition() const {

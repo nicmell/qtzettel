@@ -1,7 +1,9 @@
 #pragma once
 
 #include "appconfiguration.h"
+#include "editoractions.h"
 #include "notestore.h"
+#include "textops.h"
 #include "workspace.h"
 
 #include <QFont>
@@ -14,6 +16,7 @@
 #include <QtQmlIntegration/qqmlintegration.h>
 
 #include <expected>
+#include <optional>
 #include <variant>
 
 // NOTE-02 and EDIT-03: edit mode of the note pane. Puts the open note of the
@@ -85,6 +88,11 @@ public:
   Q_INVOKABLE void leave();
   // NOTE-20: opens the conflict copy in edit mode.
   Q_INVOKABLE void openCopy();
+  // Runs `action` of the toolbar, of a menu or of a shortcut. Each change of
+  // the text is one step of the undo history.
+  Q_INVOKABLE void run(EditorActions::Action action);
+  // Enter at the end of a list item. False when Enter is a plain new line.
+  Q_INVOKABLE bool continueList();
   // The line of the text at `position`, from 0.
   Q_INVOKABLE [[nodiscard]] int lineAt(int position) const;
   // The position of the start of `line`, or of the last line.
@@ -127,6 +135,11 @@ private:
   void autoSave();
   void storeState();
   void placeCursor(int position);
+  [[nodiscard]] TextRange selection() const;
+  [[nodiscard]] std::optional<TextChange>
+  changeFor(EditorActions::Action action) const;
+  // Applies `change` in one edit block, and selects its selection.
+  void apply(const TextChange &change);
   [[nodiscard]] int cursorPosition() const;
   // The text of the document, with LF line endings.
   [[nodiscard]] QString text() const;

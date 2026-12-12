@@ -1,6 +1,7 @@
 #include "markdownhighlighter.h"
 
 #include "frontmatter.h"
+#include "textops.h"
 
 #include <QFont>
 #include <QList>
@@ -29,47 +30,14 @@ constexpr int commentState = 1;
 // fence, plus 1 for a fence of tildes.
 constexpr int codeState = 16;
 
-// A line of ``` or ~~~ that opens or closes a code block.
-struct Fence {
-  int length = 0;
-  bool tilde = false;
-};
-
-std::optional<Fence> fenceOf(QStringView line) {
-  constexpr qsizetype maxIndent = 3;
-  constexpr qsizetype minLength = 3;
-  qsizetype start = 0;
-  while (start < line.size() && line.at(start) == u' ') {
-    ++start;
-  }
-  if (start > maxIndent || start == line.size() ||
-      (line.at(start) != u'`' && line.at(start) != u'~')) {
-    return std::nullopt;
-  }
-  const QChar mark = line.at(start);
-  qsizetype end = start;
-  while (end < line.size() && line.at(end) == mark) {
-    ++end;
-  }
-  // The info string of a fence of backticks holds no backtick.
-  if (end - start < minLength ||
-      (mark == u'`' && line.sliced(end).contains(u'`'))) {
-    return std::nullopt;
-  }
-  return Fence{.length = static_cast<int>(end - start), .tilde = mark == u'~'};
+int stateOf(CodeFence fence) {
+  return codeState + static_cast<int>(2 * fence.length) +
+         (fence.mark == u'~' ? 1 : 0);
 }
 
-int stateOf(Fence fence) {
-  return codeState + (2 * fence.length) + (fence.tilde ? 1 : 0);
-}
-
-// True when `line` closes the code block of `state`: the mark of its fence, at
-// least as many times, and nothing else.
-bool closes(QStringView line, int state) {
-  const std::optional<Fence> fence = fenceOf(line);
-  return fence && stateOf(*fence) % 2 == state % 2 &&
-         fence->length >= (state - codeState) / 2 &&
-         line.trimmed().size() == fence->length;
+CodeFence fenceOf(int state) {
+  return {.mark = (state - codeState) % 2 == 1 ? u'~' : u'`',
+          .length = (state - codeState) / 2};
 }
 
 int headingLevelOf(QStringView line) {
@@ -231,7 +199,7 @@ void MarkdownHighlighter::highlightBlock(const QString &text) {
   const int previous = std::max(previousBlockState(), normalState);
   if (previous >= codeState) {
     setFormat(0, static_cast<int>(text.size()), codeFormat());
-    if (!closes(text, previous)) {
+    if (!TextOps::closesCodeBlock(text, fenceOf(previous))) {
       setCurrentBlockState(previous);
     }
     return;
@@ -251,7 +219,7 @@ void MarkdownHighlighter::highlightLine(const QString &text, int previous) {
     }
   }
   if (from == 0) {
-    if (const std::optional<Fence> fence = fenceOf(text)) {
+    if (const std::optional<CodeFence> fence = TextOps::codeFenceOf(text)) {
       setFormat(0, static_cast<int>(text.size()), codeFormat());
       setCurrentBlockState(stateOf(*fence));
       return;
