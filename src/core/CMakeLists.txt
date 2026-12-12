@@ -5,6 +5,7 @@ qt_add_library(qtzettel_core STATIC
     filenames.cpp filenames.h
     frontmatter.cpp frontmatter.h
     gitcredentials.cpp gitcredentials.h
+    githubclient.cpp githubclient.h
     gitlibrary.cpp gitlibrary.h
     gitrepository.cpp gitrepository.h
     htmlentities.cpp htmlentities.h

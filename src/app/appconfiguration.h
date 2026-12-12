@@ -1,5 +1,6 @@
 #pragma once
 
+#include "githubclient.h"
 #include "linkformatter.h"
 #include "noteindex.h"
 
@@ -130,6 +131,10 @@ public:
   [[nodiscard]] LinkFormat linkFormat() const;
 
   [[nodiscard]] NoteOrder noteOrder() const;
+
+  // GH-02: the account of the GitHub token. An empty login: no account.
+  [[nodiscard]] GitHubAccount gitHubAccount() const;
+  void setGitHubAccount(const GitHubAccount &account);
 
 Q_SIGNALS:
   void listLayoutChanged();

@@ -1,5 +1,6 @@
 #include "synccontroller.h"
 
+#include "githubclient.h"
 #include "remoteurl.h"
 
 #include <QVariant>
@@ -20,9 +21,13 @@ SyncSettings settingsFrom(const QVariantMap &setup, SyncSettings base) {
   base.remoteUrl = textOf(setup, u"url"_s);
   base.branch = textOf(setup, u"branch"_s);
   base.userName = textOf(setup, u"userName"_s);
-  base.credential = textOf(setup, u"password"_s).isEmpty()
-                        ? CredentialKind::None
-                        : CredentialKind::Password;
+  if (textOf(setup, u"credential"_s) == u"github") {
+    base.credential = CredentialKind::GitHub;
+  } else {
+    base.credential = textOf(setup, u"password"_s).isEmpty()
+                          ? CredentialKind::None
+                          : CredentialKind::Password;
+  }
   base.committerName = textOf(setup, u"committerName"_s);
   base.committerEmail = textOf(setup, u"committerEmail"_s);
   if (const QString message = textOf(setup, u"commitMessage"_s);
@@ -161,6 +166,10 @@ QStringList SyncController::resetFiles() const {
 
 bool SyncController::isCloning() const { return !m_clone.isNull(); }
 
+bool SyncController::usesGitHub() const {
+  return settings().credential == CredentialKind::GitHub;
+}
+
 void SyncController::syncNow() {
   m_service->request(current(), SyncTrigger::Button);
 }
@@ -205,11 +214,60 @@ void SyncController::clone(const QString &title, const QVariantMap &setup) {
   if (!m_clone.isNull()) {
     return;
   }
-  const QUuid id = QUuid::createUuid();
-  m_clone = id;
+  beginClone();
+  runClone(title, setup);
+}
+
+void SyncController::cloneWhenReady(
+    QFuture<std::expected<CloneRequest, QString>> prepared) {
+  if (!m_clone.isNull()) {
+    return;
+  }
+  beginClone();
+  prepared.then(this,
+                [this](const std::expected<CloneRequest, QString> &request) {
+                  if (!request) {
+                    endClone(request.error());
+                  } else if (m_cloneCancelled) {
+                    endClone(tr("Cancelled"));
+                  } else {
+                    runClone(request->title, request->setup);
+                  }
+                });
+}
+
+QUuid SyncController::beginClone() {
+  m_clone = QUuid::createUuid();
+  m_cloneCancelled = false;
   Q_EMIT cloningChanged();
-  const GitLogin login{.userName = sync.userName,
-                       .password = textOf(setup, u"password"_s)};
+  return m_clone;
+}
+
+void SyncController::runClone(const QString &title, const QVariantMap &setup) {
+  const SyncSettings sync = settingsFrom(setup, {});
+  if (const auto url = RemoteUrl::parse(sync.remoteUrl); !url) {
+    endClone(url.error());
+    return;
+  }
+  const QString password = textOf(setup, u"password"_s);
+  loginFor(sync, password)
+      .then(this,
+            [this, title, sync](const std::expected<GitLogin, QString> &found) {
+              if (!found) {
+                endClone(found.error());
+                return;
+              }
+              if (m_cloneCancelled) {
+                endClone(tr("Cancelled"));
+                return;
+              }
+              startClone(title, sync, *found);
+            });
+}
+
+void SyncController::startClone(const QString &title, const SyncSettings &sync,
+                                const GitLogin &login) {
+  const QUuid id = m_clone;
   m_service->clone(id, {.url = sync.remoteUrl, .branch = sync.branch}, login)
       .then(this, [this, id, title, sync,
                    login](const std::expected<void, QString> &made) {
@@ -242,7 +300,19 @@ void SyncController::clone(const QString &title, const QVariantMap &setup) {
       });
 }
 
-void SyncController::cancelClone() { m_service->cancelClone(m_clone); }
+QFuture<std::expected<GitLogin, QString>>
+SyncController::loginFor(const SyncSettings &sync, const QString &password) {
+  if (sync.credential == CredentialKind::GitHub) {
+    return gitHubLogin(*m_secrets, sync.userName);
+  }
+  return QtFuture::makeReadyValueFuture(std::expected<GitLogin, QString>(
+      GitLogin{.userName = sync.userName, .password = password}));
+}
+
+void SyncController::cancelClone() {
+  m_cloneCancelled = true;
+  m_service->cancelClone(m_clone);
+}
 
 void SyncController::planReset() {
   m_service->resetPlan(current()).then(

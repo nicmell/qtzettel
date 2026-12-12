@@ -2,6 +2,8 @@
 #include "appdata.h"
 #include "apppaths.h"
 #include "editoractions.h"
+#include "githubcontroller.h"
+#include "githubtesting.h"
 #include "gitlibrary.h"
 #include "gitrepository.h"
 #include "gittesting.h"
@@ -13,6 +15,7 @@
 #include "synccontroller.h"
 #include "syncservice.h"
 #include "testhelpers.h"
+#include "textkey.h"
 #include "timer.h"
 #include "workspace.h"
 
@@ -24,11 +27,15 @@
 #include <QFontMetricsF>
 #include <QGuiApplication>
 #include <QImage>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QKeySequence>
 #include <QList>
 #include <QLoggingCategory>
 #include <QMetaMethod>
 #include <QMetaObject>
+#include <QNetworkAccessManager>
 #include <QPainter>
 #include <QPdfWriter>
 #include <QPointingDevice>
@@ -65,7 +72,9 @@ namespace {
 // The objects of the main window, on a data folder of the test.
 class App {
 public:
-  explicit App(const AppData &data)
+  // `gitHub` is the base URL of the API of GitHub.
+  explicit App(const AppData &data,
+               const QUrl &gitHub = QUrl(u"http://127.0.0.1:1"_s))
       : m_workspace(data.path(), thursdayMorning),
         m_configuration(data.configurationPath()),
         m_service(SyncContext{.dataFolder = data.path(),
@@ -74,11 +83,18 @@ public:
                               .clock = thursdayMorning,
                               .timers = makeQtTimer,
                               .progress = {}}),
-        m_sync(&m_workspace, &m_service, &m_secrets) {}
+        m_sync(&m_workspace, &m_service, &m_secrets),
+        m_github({.workspace = &m_workspace,
+                  .service = &m_service,
+                  .sync = &m_sync,
+                  .secrets = &m_secrets,
+                  .configuration = &m_configuration,
+                  .client = GitHubClient(&m_network, gitHub)}) {}
 
   Workspace &workspace() { return m_workspace; }
   AppConfiguration &configuration() { return m_configuration; }
   SyncController &sync() { return m_sync; }
+  GitHubController &github() { return m_github; }
   [[nodiscard]] const MemoryStore &secrets() const { return m_secrets; }
 
   QQuickWindow *load(QSize size) {
@@ -87,7 +103,8 @@ public:
          {u"height"_s, size.height()},
          {u"workspace"_s, QVariant::fromValue(&m_workspace)},
          {u"configuration"_s, QVariant::fromValue(&m_configuration)},
-         {u"sync"_s, QVariant::fromValue(&m_sync)}});
+         {u"sync"_s, QVariant::fromValue(&m_sync)},
+         {u"github"_s, QVariant::fromValue(&m_github)}});
     m_engine.loadFromModule(u"QtZettel"_s, u"Main"_s);
     if (m_engine.rootObjects().size() != 1) {
       return nullptr;
@@ -101,6 +118,8 @@ private:
   MemoryStore m_secrets;
   SyncService m_service;
   SyncController m_sync;
+  QNetworkAccessManager m_network;
+  GitHubController m_github;
   // The window goes before the objects that it shows.
   QQmlApplicationEngine m_engine;
 };
@@ -517,6 +536,15 @@ private Q_SLOTS:
   void resetShowsItsFilesFirst();
   void resetButtonOpensOneDialog();
   void pullOnTheListStartsASyncWithItsTriggerOn();
+  void cancelledCloneLeavesNoRepository();
+  void pickerAsksForATokenWithNoAccount();
+  void filterNarrowsTheList();
+  void publishSetsTheRemoteAndPushes();
+  void failedPublishLeavesNoRemote();
+  void syncAfterSignOutAsksForAToken();
+  void titleOfACloneIsFree();
+  void cancelledCreateLeavesNoRepository();
+  void cloneDialogTakesTheCommitterOfTheAccount();
   void saveShots_data();
   void saveShots();
 
@@ -2497,6 +2525,63 @@ std::expected<Repository, QString> syncedRepository(const AppData &data,
   return *std::move(repository);
 }
 
+// Signs `app` in to the account of `server`.
+bool signIn(App &app, GitHubServer &server) {
+  server.on("GET", "/user",
+            {.status = 200,
+             .headers = {},
+             .body = R"({"login":"octocat","name":"The Octocat",)"
+                     R"("email":"octocat@example.com"})"});
+  app.github().signIn(u"ghp_t0kenOfTheTest"_s);
+  return QTest::qWaitFor([&app] { return app.github().isSignedIn(); });
+}
+
+// Makes `server` list the repositories with these full names and clone URLs.
+void listRepositories(GitHubServer &server,
+                      const QList<std::pair<QString, QString>> &repositories) {
+  QJsonArray page;
+  for (const auto &[fullName, cloneUrl] : repositories) {
+    page.append(QJsonObject{{u"full_name"_s, fullName},
+                            {u"private"_s, true},
+                            {u"clone_url"_s, cloneUrl},
+                            {u"default_branch"_s, u"main"_s}});
+  }
+  server.on("GET", "/user/repos?per_page=100",
+            {.status = 200,
+             .headers = {},
+             .body = QJsonDocument(page).toJson(QJsonDocument::Compact)});
+}
+
+// Makes `server` answer a create with a repository at `cloneUrl`.
+void answerCreate(GitHubServer &server, const QString &cloneUrl) {
+  server.on(
+      "POST", "/user/repos",
+      {.status = 201,
+       .headers = {},
+       .body = QJsonDocument(QJsonObject{{u"full_name"_s, u"octocat/notes"_s},
+                                         {u"private"_s, true},
+                                         {u"clone_url"_s, cloneUrl},
+                                         {u"default_branch"_s, u"main"_s}})
+                   .toJson(QJsonDocument::Compact)});
+}
+
+qsizetype repositoryFolders(const AppData &data) {
+  return QDir(data.path() + u"/repositories"_s)
+      .entryList(QDir::Dirs | QDir::NoDotAndDotDot)
+      .size();
+}
+
+// Opens the picker of GitHub repositories of `window`.
+QQuickItem *openPicker(QQuickWindow *window) {
+  auto *picker = window->findChild<QQuickItem *>(u"gitHubPicker"_s);
+  if (picker == nullptr || !QMetaObject::invokeMethod(picker, "open") ||
+      !QTest::qWaitFor(
+          [picker] { return picker->property("opened").toBool(); })) {
+    return nullptr;
+  }
+  return picker;
+}
+
 } // namespace
 
 void tst_App::networkErrorEndsTheRunningState() {
@@ -2726,6 +2811,231 @@ void tst_App::pullOnTheListStartsASyncWithItsTriggerOn() {
   click(window, refresh);
 
   QTRY_VERIFY(app.sync().logLines().join(u'\n').contains(u"b.md"_s));
+}
+
+void tst_App::cancelledCloneLeavesNoRepository() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const QString remote = QDir(data.path()).filePath(u"remote"_s);
+  const auto repository = syncedRepository(data, remote, {});
+  QVERIFY2(repository, errorOf(repository).constData());
+  GitHubServer server;
+  QVERIFY(server.isListening());
+  listRepositories(server, {{u"octocat/journal"_s, remote}});
+  App app(data, server.url());
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+  QVERIFY(signIn(app, server));
+  app.github().loadRepositories();
+  QTRY_COMPARE(app.github().repositories()->count(), 1);
+  QSignalSpy failed(&app.sync(), &SyncController::cloneFailed);
+
+  app.github().clone(0);
+  app.sync().cancelClone();
+
+  QVERIFY(failed.wait());
+  QTRY_COMPARE(app.workspace().repositories().size(), 1);
+  QCOMPARE(repositoryFolders(data), 1);
+}
+
+void tst_App::pickerAsksForATokenWithNoAccount() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+
+  QVERIFY(openPicker(window));
+
+  auto *signInButton = window->findChild<QQuickItem *>(u"pickerSignIn"_s);
+  auto *list = window->findChild<QQuickItem *>(u"gitHubRepositoryList"_s);
+  QVERIFY(signInButton);
+  QVERIFY(list);
+  QTRY_VERIFY(signInButton->isVisible());
+  QVERIFY(!list->isVisible());
+}
+
+void tst_App::filterNarrowsTheList() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  GitHubServer server;
+  QVERIFY(server.isListening());
+  listRepositories(server, {{u"octocat/notes"_s, u"/nowhere/notes"_s},
+                            {u"octo-org/Recipes"_s, u"/nowhere/recipes"_s},
+                            {u"octocat/journal"_s, u"/nowhere/journal"_s}});
+  App app(data, server.url());
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QVERIFY(signIn(app, server));
+  QVERIFY(openPicker(window));
+  auto *list = window->findChild<QQuickItem *>(u"gitHubRepositoryList"_s);
+  auto *filter = window->findChild<QQuickItem *>(u"gitHubFilter"_s);
+  QVERIFY(list);
+  QVERIFY(filter);
+  QTRY_COMPARE(list->property("count").toInt(), 3);
+  click(window, filter);
+  QTRY_VERIFY(filter->hasActiveFocus());
+
+  for (const char character : "rec"_L1) {
+    QTest::keyClick(window, character);
+  }
+
+  QTRY_COMPARE(list->property("count").toInt(), 1);
+}
+
+void tst_App::publishSetsTheRemoteAndPushes() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto notes = data.addRepository(u"Notes"_s);
+  QVERIFY2(notes, errorOf(notes).constData());
+  QVERIFY(data.put(*notes, u"a.md"_s, "# A\n"));
+  const QString remote = QDir(data.path()).filePath(u"remote"_s);
+  QVERIFY(makeBareRemote(remote));
+  GitHubServer server;
+  QVERIFY(server.isListening());
+  answerCreate(server, remote);
+  App app(data, server.url());
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+  QVERIFY(signIn(app, server));
+  QSignalSpy published(&app.github(), &GitHubController::published);
+
+  app.github().publish(u"notes"_s);
+
+  QVERIFY(published.wait());
+  QVERIFY(app.sync().isConfigured());
+  const QString copy = QDir(data.path()).filePath(u"copy"_s);
+  const auto cloned =
+      GitRepository::clone({.url = remote, .branch = u"main"_s}, copy, {});
+  QVERIFY2(cloned, errorOf(cloned).constData());
+  QCOMPARE(contentOf(QDir(copy).filePath(u"a.md"_s)), "# A\n"_ba);
+}
+
+void tst_App::failedPublishLeavesNoRemote() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto notes = data.addRepository(u"Notes"_s);
+  QVERIFY2(notes, errorOf(notes).constData());
+  QVERIFY(data.put(*notes, u"a.md"_s, "# A\n"));
+  GitHubServer server;
+  QVERIFY(server.isListening());
+  answerCreate(server, QDir(data.path()).filePath(u"nowhere"_s));
+  App app(data, server.url());
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+  QVERIFY(signIn(app, server));
+  QSignalSpy failed(&app.github(), &GitHubController::failed);
+
+  app.github().publish(u"notes"_s);
+
+  QVERIFY(failed.wait());
+  QCOMPARE(server.requests().last().method, "POST"_ba);
+  QVERIFY(!app.sync().isConfigured());
+  const auto registry = RepositoryRegistry::load(AppPaths(data.path()));
+  QVERIFY2(registry, errorOf(registry).constData());
+  QVERIFY(registry->repositories().constFirst().sync.remoteUrl.isEmpty());
+}
+
+void tst_App::syncAfterSignOutAsksForAToken() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  SyncSettings sync;
+  sync.credential = CredentialKind::GitHub;
+  sync.userName = u"octocat"_s;
+  const auto repository =
+      syncedRepository(data, QDir(data.path()).filePath(u"remote"_s), sync);
+  QVERIFY2(repository, errorOf(repository).constData());
+  GitHubServer server;
+  QVERIFY(server.isListening());
+  App app(data, server.url());
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QVERIFY(signIn(app, server));
+  app.github().signOut();
+  QTRY_VERIFY(!app.github().isSignedIn());
+  auto *pages = window->findChild<QQuickItem *>(u"pages"_s);
+  auto *entry = window->findChild<QQuickItem *>(u"syncEntry"_s);
+  QVERIFY(pages);
+  QVERIFY(entry);
+  QTRY_VERIFY(app.sync().isConfigured());
+  click(window, entry);
+  QTRY_COMPARE(pages->property("depth").toInt(), 2);
+
+  app.sync().syncNow();
+
+  QTRY_COMPARE(app.sync().state(), SyncController::State::Failed);
+  auto *signInButton = window->findChild<QQuickItem *>(u"syncSignIn"_s);
+  QVERIFY(signInButton);
+  QTRY_VERIFY(signInButton->isVisible());
+}
+
+void tst_App::titleOfACloneIsFree() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const QString remote = QDir(data.path()).filePath(u"remote"_s);
+  const auto repository = syncedRepository(data, remote, {});
+  QVERIFY2(repository, errorOf(repository).constData());
+  GitHubServer server;
+  QVERIFY(server.isListening());
+  listRepositories(server, {{u"octocat/notes"_s, remote}});
+  App app(data, server.url());
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+  QVERIFY(signIn(app, server));
+  app.github().loadRepositories();
+  QTRY_COMPARE(app.github().repositories()->count(), 1);
+  QSignalSpy cloned(&app.sync(), &SyncController::cloned);
+
+  app.github().clone(0);
+
+  QVERIFY(cloned.wait());
+  const QList<Repository> &repositories = app.workspace().repositories();
+  QCOMPARE(repositories.size(), 2);
+  QCOMPARE_NE(comparisonKey(repositories.at(0).title),
+              comparisonKey(repositories.at(1).title));
+  QCOMPARE(repositories.at(1).sync.credential, CredentialKind::GitHub);
+}
+
+void tst_App::cancelledCreateLeavesNoRepository() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const QString remote = QDir(data.path()).filePath(u"remote"_s);
+  const auto repository = syncedRepository(data, remote, {});
+  QVERIFY2(repository, errorOf(repository).constData());
+  GitHubServer server;
+  QVERIFY(server.isListening());
+  answerCreate(server, remote);
+  App app(data, server.url());
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+  QVERIFY(signIn(app, server));
+  QSignalSpy failed(&app.sync(), &SyncController::cloneFailed);
+
+  app.github().createAndClone(u"notes"_s);
+  app.sync().cancelClone();
+
+  QVERIFY(failed.wait());
+  QTRY_COMPARE(app.workspace().repositories().size(), 1);
+  QCOMPARE(repositoryFolders(data), 1);
+}
+
+void tst_App::cloneDialogTakesTheCommitterOfTheAccount() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  GitHubServer server;
+  QVERIFY(server.isListening());
+  App app(data, server.url());
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QVERIFY(signIn(app, server));
+  auto *dialog = window->findChild<QQuickItem *>(u"cloneDialog"_s);
+  QVERIFY(dialog);
+
+  QVERIFY(QMetaObject::invokeMethod(dialog, "open"));
+
+  QTRY_VERIFY(dialog->property("opened").toBool());
+  auto *committer = dialog->findChild<QQuickItem *>(u"committerName"_s);
+  QVERIFY(committer);
+  QCOMPARE(committer->property("text").toString(), u"The Octocat"_s);
 }
 
 void tst_App::saveShots_data() {

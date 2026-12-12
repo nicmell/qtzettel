@@ -10,13 +10,21 @@ AdaptiveDialog {
     id: dialog
 
     required property SyncController sync
+    required property GitHubController github
     property string repositoryTitle
+    // The clone that runs came from the setup of this dialog, and not from
+    // the picker of GitHub.
+    property bool startedHere
+
+    // A clone from the picker of GitHub failed.
+    signal gitHubCloneFailed(message: string)
 
     objectName: "cloneDialog"
     title: qsTr("Clone a Git repository")
     acceptText: qsTr("Clone")
     acceptEnabled: setupForm.complete && dialog.repositoryTitle.trim() !== "" && !dialog.sync.cloning
     onAccepted: {
+        dialog.startedHere = true;
         errorLabel.text = "";
         actions.clone(dialog.repositoryTitle, setupForm.setup());
     }
@@ -30,6 +38,7 @@ AdaptiveDialog {
     GitSetupForm {
         id: setupForm
 
+        github: dialog.github
         Layout.fillWidth: true
     }
 
@@ -54,10 +63,17 @@ AdaptiveDialog {
         }
 
         function onCloned() {
+            dialog.startedHere = false;
             setupForm.clearSecret();
         }
 
         function onCloneFailed(message: string) {
+            const startedHere = dialog.startedHere;
+            dialog.startedHere = false;
+            if (!startedHere) {
+                dialog.gitHubCloneFailed(message);
+                return;
+            }
             errorLabel.text = message;
             dialog.open();
         }

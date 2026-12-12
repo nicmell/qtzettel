@@ -5,6 +5,7 @@
 #include "syncservice.h"
 #include "workspace.h"
 
+#include <QFuture>
 #include <QList>
 #include <QObject>
 #include <QPointer>
@@ -15,15 +16,24 @@
 #include <QtQmlIntegration/qqmlintegration.h>
 
 #include <atomic>
+#include <expected>
 #include <memory>
 #include <optional>
+
+// The title and the setup of a clone.
+struct CloneRequest {
+  QString title;
+  QVariantMap setup;
+};
 
 // The Git sync of the open repository, for QML: its state, its settings, its
 // log, the setup of a remote, the clone of a new repository and the reset.
 // QML calls the actions through SyncActions.
 //
-// A setup is a map with the keys url, branch, userName, password,
-// committerName, committerEmail and commitMessage. A missing key is empty.
+// A setup is a map with the keys url, branch, userName, password, credential,
+// committerName, committerEmail and commitMessage. A missing key is empty. The
+// credential "github" takes the token of the GitHub account in place of the
+// password.
 class SyncController : public QObject {
   Q_OBJECT
   QML_ELEMENT
@@ -49,6 +59,7 @@ class SyncController : public QObject {
   Q_PROPERTY(QStringList logLines READ logLines NOTIFY changed FINAL)
   Q_PROPERTY(QStringList resetFiles READ resetFiles NOTIFY resetPlanned FINAL)
   Q_PROPERTY(bool cloning READ isCloning NOTIFY cloningChanged FINAL)
+  Q_PROPERTY(bool usesGitHub READ usesGitHub NOTIFY changed FINAL)
 
 public:
   enum class State {
@@ -89,6 +100,8 @@ public:
   // The files of the last plan of a reset.
   [[nodiscard]] QStringList resetFiles() const;
   [[nodiscard]] bool isCloning() const;
+  // GH-06: the remote takes the token of the GitHub account.
+  [[nodiscard]] bool usesGitHub() const;
 
   // SYNC-04
   void syncNow();
@@ -98,6 +111,9 @@ public:
   // The repository and its secret appear after the clone, so a failure, a
   // cancel or a quit leaves neither.
   void clone(const QString &title, const QVariantMap &setup);
+  // A clone whose title and setup arrive with `prepared`, such as a
+  // repository that GitHub makes first. A cancel before they arrive stops it.
+  void cloneWhenReady(QFuture<std::expected<CloneRequest, QString>> prepared);
   void cancelClone();
   // Q-26: lists the files that a reset changes, in resetFiles.
   void planReset();
@@ -120,6 +136,17 @@ private:
   [[nodiscard]] QUuid current() const;
   [[nodiscard]] SyncSettings settings() const;
   void saveSettings(const SyncSettings &sync);
+  // Marks a clone as running, and gives its repository.
+  QUuid beginClone();
+  // Clones the remote of `setup` as the repository `title` of the clone that
+  // runs.
+  void runClone(const QString &title, const QVariantMap &setup);
+  // Clones with `login`, then adds the repository and its secret.
+  void startClone(const QString &title, const SyncSettings &sync,
+                  const GitLogin &login);
+  // The login of a clone with `sync`.
+  QFuture<std::expected<GitLogin, QString>> loginFor(const SyncSettings &sync,
+                                                     const QString &password);
   // Ends the clone that runs, with `message` as its failure if it has one.
   void endClone(const QString &message);
 
@@ -129,6 +156,8 @@ private:
   std::optional<GitResetPlan> m_resetPlan;
   // The repository of the clone that runs, or null.
   QUuid m_clone;
+  // The user cancelled the clone that runs.
+  bool m_cloneCancelled = false;
 };
 
 // The actions of a SyncController, for a QML file that declares it.

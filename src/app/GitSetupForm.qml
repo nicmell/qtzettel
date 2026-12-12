@@ -9,8 +9,12 @@ import QtUiLib.Theme
 ColumnLayout {
     id: form
 
+    required property GitHubController github
     readonly property bool complete: urlField.text.trim() !== ""
     readonly property MapTokens maps: Theme.maps as MapTokens
+    // The user typed in the committer fields.
+    property bool committerNameTyped
+    property bool committerEmailTyped
 
     // The setup of SyncController.
     function setup(): var {
@@ -25,6 +29,15 @@ ColumnLayout {
         };
     }
 
+    // The committer of the GitHub account is the value of each committer
+    // field that the user has not typed in.
+    function fillCommitter() {
+        if (!form.committerNameTyped)
+            committerNameField.text = form.github.name !== "" ? form.github.name : form.github.login;
+        if (!form.committerEmailTyped)
+            committerEmailField.text = form.github.email;
+    }
+
     // After a success. A failure keeps the token, so the user does not type
     // it again.
     function clearSecret() {
@@ -32,6 +45,16 @@ ColumnLayout {
     }
 
     spacing: form.maps.spacing.margin.marginXS
+
+    Component.onCompleted: form.fillCommitter()
+
+    Connections {
+        target: form.github
+
+        function onAccountChanged() {
+            form.fillCommitter();
+        }
+    }
 
     FieldLabel {
         text: qsTr("Remote URL")
@@ -87,7 +110,9 @@ ColumnLayout {
     TextField {
         id: committerNameField
 
+        objectName: "committerName"
         Layout.fillWidth: true
+        onTextEdited: form.committerNameTyped = true
     }
 
     FieldLabel {
@@ -99,6 +124,7 @@ ColumnLayout {
 
         inputMethodHints: Qt.ImhEmailCharactersOnly
         Layout.fillWidth: true
+        onTextEdited: form.committerEmailTyped = true
     }
 
     FieldLabel {

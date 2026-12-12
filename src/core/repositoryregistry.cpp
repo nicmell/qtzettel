@@ -45,12 +45,22 @@ TitleSource titleSourceFromName(QStringView name) {
 
 QString idText(QUuid id) { return id.toString(QUuid::WithoutBraces); }
 
+constexpr std::array credentialNames{
+    std::pair{CredentialKind::None, QStringView(u"none")},
+    std::pair{CredentialKind::Password, QStringView(u"password")},
+    std::pair{CredentialKind::GitHub, QStringView(u"github")},
+};
+
 QString credentialName(CredentialKind kind) {
-  return kind == CredentialKind::Password ? u"password"_s : u"none"_s;
+  const auto *const found = std::ranges::find(
+      credentialNames, kind, &decltype(credentialNames)::value_type::first);
+  return found == credentialNames.end() ? u"none"_s : found->second.toString();
 }
 
 CredentialKind credentialFromName(QStringView name) {
-  return name == u"password" ? CredentialKind::Password : CredentialKind::None;
+  const auto *const found = std::ranges::find(
+      credentialNames, name, &decltype(credentialNames)::value_type::second);
+  return found == credentialNames.end() ? CredentialKind::None : found->first;
 }
 
 bool isSyncInterval(int minutes) {

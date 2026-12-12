@@ -17,9 +17,10 @@ qt_add_qml_module(qtzettel_ui
     URI QtZettel
     QML_FILES
         AdaptiveDialog.qml Breadcrumb.qml CloneDialog.qml CodeBlock.qml ConfigurationPage.qml
-        ConfirmDialog.qml DestinationPicker.qml EditorToolbar.qml FolderRow.qml GitSetupForm.qml
+        ConfirmDialog.qml DestinationPicker.qml EditorToolbar.qml FolderRow.qml GitHubAccountPage.qml
+        GitHubRepositoryPicker.qml GitSetupForm.qml
         IconButton.qml ImageBlock.qml Main.qml MarkdownView.qml NewNoteDialog.qml NoteEditor.qml
-        NoteInfoDialog.qml NotePane.qml NoteRow.qml NotesListPane.qml RecycleBinPage.qml
+        NoteInfoDialog.qml NotePane.qml NoteRow.qml NotesListPane.qml PublishDialog.qml RecycleBinPage.qml
         RenameDialog.qml RepositoriesPage.qml RepositoryForm.qml ResetDialog.qml RightPanel.qml
         SearchResultRow.qml ShellState.qml Sidebar.qml SnippetsPage.qml SortMenu.qml
         SyncLogPage.qml SyncPage.qml SyncStoppedDialog.qml TableBlock.qml TextBlock.qml
@@ -31,6 +32,8 @@ qt_add_qml_module(qtzettel_ui
         destinationmodel.cpp destinationmodel.h
         editoractions.cpp editoractions.h
         editorcontroller.cpp editorcontroller.h
+        githubcontroller.cpp githubcontroller.h
+        githubrepositorymodel.cpp githubrepositorymodel.h
         linkrouter.cpp linkrouter.h
         markdownhighlighter.cpp markdownhighlighter.h
         notedocumentmodel.cpp notedocumentmodel.h
@@ -52,7 +55,7 @@ qt_add_qml_module(qtzettel_ui
 )
 target_include_directories(qtzettel_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(qtzettel_ui
-    PUBLIC Qt6::Quick QtUiLib::QtUiLib qtzettel_core
+    PUBLIC Qt6::Quick Qt6::Network QtUiLib::QtUiLib qtzettel_core
     PRIVATE Qt6::Concurrent
 )
 qtzettel_checks(qtzettel_ui)
