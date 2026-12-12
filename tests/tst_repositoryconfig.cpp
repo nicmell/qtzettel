@@ -33,6 +33,8 @@ private Q_SLOTS:
   void patternOutsideTheBmpMatches();
   void patternThatCannotCompileMatchesNothing();
   void emptyPatternHidesNothing();
+  void bracketInAPatternIsLiteral_data();
+  void bracketInAPatternIsLiteral();
 };
 
 void tst_RepositoryConfig::init() { QTest::failOnWarning(); }
@@ -159,6 +161,24 @@ void tst_RepositoryConfig::emptyPatternHidesNothing() {
   config.setExcludedPaths({u"/archive/"_s, QString()});
 
   QVERIFY(!config.isExcluded(u"Ideas.md"));
+}
+
+void tst_RepositoryConfig::bracketInAPatternIsLiteral_data() {
+  QTest::addColumn<QString>("pattern");
+  QTest::addColumn<QString>("path");
+  QTest::newRow("brackets around a name")
+      << u"/[Archive]/"_s << u"[Archive]/Old.md"_s;
+  QTest::newRow("bracket with no end")
+      << u"/notes [old/"_s << u"notes [old/a.md"_s;
+}
+
+void tst_RepositoryConfig::bracketInAPatternIsLiteral() {
+  QFETCH(QString, pattern);
+  QFETCH(QString, path);
+  RepositoryConfig config;
+  config.setExcludedPaths({pattern});
+
+  QVERIFY(config.isExcluded(path));
 }
 
 QTEST_GUILESS_MAIN(tst_RepositoryConfig)

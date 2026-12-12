@@ -78,7 +78,10 @@ The patterns of `excluded_paths` follow these rules:
 - A pattern that ends with `/` matches a folder and all its content.
 - A pattern is a wildcard of `QRegularExpression::wildcardToRegularExpression()` with
   `NonPathWildcardConversion`. `*` matches any run of characters, `/` too. `?` matches exactly
-  one character, and `[...]` matches one character of a set.
+  one character.
+- Each other character matches itself. A pattern has no sets: `[` and `]` are part of a name, as
+  NOTE-09 allows.
+- An empty pattern matches nothing.
 
 Example: `"excluded_paths": ["/archive/", "/*.tmp", "/draft-?.md"]`. With `uid_regex` set to
 `^\d{8}`, the file `20260305 Budget.md` gets the ID `20260305`.

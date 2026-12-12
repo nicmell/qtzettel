@@ -46,6 +46,8 @@ QRegularExpression pathRegex(QStringView pattern) {
   if (folder) {
     glob.chop(1);
   }
+  // In the wildcard syntax, [[] is a literal [.
+  glob.replace(u'[', u"[[]"_s);
   QString regex = QRegularExpression::wildcardToRegularExpression(
       glob, QRegularExpression::NonPathWildcardConversion |
                 QRegularExpression::UnanchoredWildcardConversion);
