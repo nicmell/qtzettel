@@ -4,6 +4,7 @@
 
 #include <QByteArray>
 #include <QDateTime>
+#include <QDeadlineTimer>
 #include <QFuture>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -25,9 +26,11 @@ namespace {
 
 QString token() { return u"ghp_t0kenOfTheTest"_s; }
 
-// The result of `future`, once it arrives.
-template <typename T> std::optional<T> resultOf(const QFuture<T> &future) {
-  if (!QTest::qWaitFor([&future] { return future.isFinished(); }) ||
+// The result of `future`, once it arrives within `timeout`.
+template <typename T>
+std::optional<T> resultOf(const QFuture<T> &future,
+                          QDeadlineTimer timeout = QDeadlineTimer(5000)) {
+  if (!QTest::qWaitFor([&future] { return future.isFinished(); }, timeout) ||
       future.resultCount() == 0) {
     return std::nullopt;
   }
@@ -106,6 +109,8 @@ private Q_SLOTS:
   static void tokenDoesNotFollowARedirect();
   static void tokenIsInNoUrlAndNoLog();
   static void pageThatIsNotJsonStoresNoToken();
+  static void endlessPagesEnd_data();
+  static void endlessPagesEnd();
 };
 
 void TestGitHubClient::allPagesOfRepositoriesAreListed() {
@@ -320,6 +325,40 @@ void TestGitHubClient::pageThatIsNotJsonStoresNoToken() {
   QVERIFY(!signedIn->has_value());
   const std::expected<QString, QString> none = QString();
   QCOMPARE(resultOf(store.read(gitHubTokenKey())), none);
+}
+
+void TestGitHubClient::endlessPagesEnd_data() {
+  QTest::addColumn<int>("pages");
+  QTest::newRow("a page that links to itself") << 1;
+  QTest::newRow("a ring of 150 pages") << 150;
+}
+
+void TestGitHubClient::endlessPagesEnd() {
+  QFETCH(const int, pages);
+  GitHubServer server;
+  QVERIFY(server.isListening());
+  const auto target = [](int page) -> QByteArray {
+    return page == 1
+               ? "/user/repos?per_page=100"
+               : "/user/repos?per_page=100&page=" + QByteArray::number(page);
+  };
+  for (int page = 1; page <= pages; ++page) {
+    const int next = page == pages ? 1 : page + 1;
+    server.on("GET", target(page),
+              {.status = 200,
+               .headers = {{"Link", '<' + server.url().toEncoded() +
+                                        target(next) + ">; rel=\"next\""}},
+               .body = repositoryPage(page, 1)});
+  }
+  QNetworkAccessManager network;
+  const GitHubClient client(&network, server.url());
+
+  // A request to the local server takes about 45 ms.
+  const auto listed =
+      resultOf(client.repositories(token()), QDeadlineTimer(30'000));
+
+  QVERIFY(listed);
+  QVERIFY(server.requests().size() <= 100);
 }
 
 QTEST_GUILESS_MAIN(TestGitHubClient)

@@ -11,6 +11,7 @@
 #include <QNetworkRequest>
 #include <QObject>
 #include <QPromise>
+#include <QSet>
 #include <QTimeZone>
 
 #include <algorithm>
@@ -248,9 +249,27 @@ struct Listing {
   QString token;
   QList<GitHubRepository> found;
   Promise<QList<GitHubRepository>> promise;
+  QSet<QUrl> fetched;
 };
 
+// Pages of 100 repositories.
+constexpr qsizetype maxPages = 100;
+
+// Why the listing does not fetch `next`.
+std::optional<GitHubError> pageError(const Listing &listing, const QUrl &next) {
+  if (!sameOrigin(next, listing.baseUrl)) {
+    return errorOf(Kind::Other,
+                   GitHubClient::tr("GitHub gave a page on another host"));
+  }
+  if (listing.fetched.contains(next) || listing.fetched.size() >= maxPages) {
+    return errorOf(Kind::Other,
+                   GitHubClient::tr("GitHub gave pages with no end"));
+  }
+  return std::nullopt;
+}
+
 void fetchPage(const std::shared_ptr<Listing> &listing, const QUrl &url) {
+  listing->fetched.insert(url);
   onAnswer(listing->network->get(requestFor(url, listing->token)),
            [listing](const Answer &answer) {
              if (auto error = failureOf(answer, status::ok, Call::Read)) {
@@ -272,16 +291,15 @@ void fetchPage(const std::shared_ptr<Listing> &listing, const QUrl &url) {
                settle(*listing->promise,
                       std::expected<QList<GitHubRepository>, GitHubError>(
                           listing->found));
-             } else if (!sameOrigin(next, listing->baseUrl)) {
+               return;
+             }
+             if (auto error = pageError(*listing, next)) {
                settle(*listing->promise,
                       std::expected<QList<GitHubRepository>, GitHubError>(
-                          std::unexpected(errorOf(
-                              Kind::Other,
-                              GitHubClient::tr(
-                                  "GitHub gave a page on another host")))));
-             } else {
-               fetchPage(listing, next);
+                          std::unexpected(*error)));
+               return;
              }
+             fetchPage(listing, next);
            });
 }
 
@@ -317,7 +335,8 @@ GitHubClient::repositories(const QString &token) const {
               .baseUrl = m_baseUrl,
               .token = token,
               .found = {},
-              .promise = startedPromise<QList<GitHubRepository>>()});
+              .promise = startedPromise<QList<GitHubRepository>>(),
+              .fetched = {}});
   QUrl first = urlOf(m_baseUrl, u"/user/repos"_s);
   first.setQuery(u"per_page=100"_s);
   fetchPage(listing, first);
