@@ -21,8 +21,11 @@ Page {
     signal menuRequested
     signal failed(message: string)
 
-    // A click opens a row, and toggles it during a selection.
+    // A click opens a row, and toggles it during a selection. The keys of the
+    // list then act on that row.
     function activate(row: int) {
+        list.currentIndex = row;
+        list.forceActiveFocus();
         if (pane.selecting)
             notes.toggleSelected(row);
         else

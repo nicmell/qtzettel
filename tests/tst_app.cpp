@@ -163,6 +163,7 @@ private Q_SLOTS:
   void formSavesEachEditedField();
   void pickerWithAFailedLoadOffersNoTarget();
   void rowMenuActsOnItsRowAfterAReload();
+  void deleteAfterAClickActsOnTheClickedRow();
   void saveShots_data();
   void saveShots();
 };
@@ -708,6 +709,34 @@ void tst_App::rowMenuActsOnItsRowAfterAReload() {
   QTRY_COMPARE(list->property("count").toInt(), 2);
   QVERIFY(!QFile::exists(data.filePath(*repository, u"b.md"_s)));
   QVERIFY(QFile::exists(data.filePath(*repository, u"a.md"_s)));
+}
+
+void tst_App::deleteAfterAClickActsOnTheClickedRow() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  for (int number = 0; number < 5; ++number) {
+    QVERIFY(data.put(*repository, u"n%1.md"_s.arg(number), "# N\n",
+                     thursdayMorning().addDays(-number)));
+  }
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *list = window->findChild<QQuickItem *>(u"noteList"_s);
+  QVERIFY(list);
+  QTRY_COMPARE(list->property("count").toInt(), 5);
+  QQuickItem *fifth = rowAt(list, 4);
+  QVERIFY(fifth);
+  click(window, fifth);
+  QTRY_COMPARE(app.workspace().notePath(), u"n4.md"_s);
+
+  QTest::keyClick(window, Qt::Key_Delete);
+
+  QTRY_COMPARE(list->property("count").toInt(), 4);
+  QVERIFY(!QFile::exists(data.filePath(*repository, u"n4.md"_s)));
+  QVERIFY(QFile::exists(data.filePath(*repository, u"n0.md"_s)));
 }
 
 void tst_App::saveShots_data() {
