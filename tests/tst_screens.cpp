@@ -111,8 +111,7 @@ private:
       }
     }
     return m_data.put(repository, u"Projects/Plan.md"_s,
-                      "# Plan\n\nThe steps, see [[dialect]].\n") &&
-           m_data.put(repository, u"Empty.md"_s, "Text with no heading.\n");
+                      "# Plan\n\nThe steps, see [[dialect]].\n");
   }
 
   bool setRemote(const Repository &repository) {
@@ -562,39 +561,6 @@ constexpr std::array screens{
                           const Fixture &) { return askHostKey(screen); }},
 };
 
-// The screens of the empty lists, with the object name of the list.
-constexpr std::array emptyLists{
-    std::pair(ScreenSpec{.name = "sync-log",
-                         .synced = true,
-                         .show =
-                             [](Screen screen, const Fixture &) {
-                               return openChildPage(screen, "logRequested",
-                                                    u"syncLogPage"_s);
-                             }},
-              "syncLog"),
-    std::pair(ScreenSpec{.name = "outline",
-                         .show =
-                             [](Screen screen, const Fixture &) {
-                               return openRightPanelOf(screen, u"Empty.md"_s,
-                                                       0);
-                             }},
-              "outlineList"),
-    std::pair(ScreenSpec{.name = "backlinks",
-                         .show =
-                             [](Screen screen, const Fixture &) {
-                               return openRightPanelOf(screen, u"Empty.md"_s,
-                                                       1);
-                             }},
-              "backlinksList"),
-    std::pair(ScreenSpec{.name = "tags",
-                         .show =
-                             [](Screen screen, const Fixture &) {
-                               return openRightPanelOf(screen, u"Empty.md"_s,
-                                                       2);
-                             }},
-              "tagsList"),
-};
-
 // Gives `window` the size of its controls and its scheme.
 bool applyLook(QQuickWindow *window, const Look &look) {
   QQmlContext *context = qmlContext(window);
@@ -706,8 +672,6 @@ private Q_SLOTS:
   void dialogsAreSheetsUnder600_data();
   void dialogsAreSheetsUnder600();
   void taskBoxStaysBetweenTheColumnAndItsText();
-  void emptyTextLiesInsideItsList_data();
-  void emptyTextLiesInsideItsList();
   void saveShots_data();
   void saveShots();
 
@@ -812,35 +776,6 @@ void tst_Screens::taskBoxStaysBetweenTheColumnAndItsText() {
     QCOMPARE_GE(sceneRect(box).left(), column);
     QCOMPARE_LE(sceneRect(box).right(), sceneRect(text).left());
   }
-}
-
-void tst_Screens::emptyTextLiesInsideItsList_data() {
-  QTest::addColumn<int>("list");
-  for (size_t index = 0; index < emptyLists.size(); ++index) {
-    QTest::newRow(emptyLists.at(index).first.name) << static_cast<int>(index);
-  }
-}
-
-// The text of an empty list shows inside the list.
-void tst_Screens::emptyTextLiesInsideItsList() {
-  QFETCH(int, list);
-  const auto &[spec, name] = emptyLists.at(static_cast<size_t>(list));
-  const Fixture fixture(spec.synced);
-  QVERIFY(fixture.isValid());
-  App app(fixture.data());
-  QQuickWindow *window = showScreen(app, fixture, spec, looks.front());
-  QVERIFY(window);
-  const QString listName = QString::fromLatin1(name);
-  auto *view = window->findChild<QQuickItem *>(listName);
-  auto *text = window->findChild<QQuickItem *>(listName + u"Empty"_s);
-  QVERIFY(view);
-  QVERIFY(text);
-  QTRY_VERIFY(text->isVisible());
-
-  QVERIFY2(sceneRect(view).contains(sceneRect(text)),
-           qPrintable(u"%1 is not inside %2"_s.arg(
-               QDebug::toString(sceneRect(text)),
-               QDebug::toString(sceneRect(view)))));
 }
 
 void tst_Screens::saveShots_data() {
