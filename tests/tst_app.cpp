@@ -175,6 +175,16 @@ QQuickItem *viewOfNote(App &app, const QQuickWindow *window,
   return window->findChild<QQuickItem *>(u"markdownView"_s);
 }
 
+// Scrolls the Flickable `view` as far as it goes toward `item`, as a user
+// does.
+void scrollTo(QQuickItem *view, const QQuickItem *item) {
+  auto *content = view->property("contentItem").value<QQuickItem *>();
+  const qreal top = item->mapToItem(content, QPointF()).y();
+  const qreal bottom =
+      view->property("contentHeight").toReal() - view->height();
+  view->setProperty("contentY", std::clamp(top, 0.0, std::max(bottom, 0.0)));
+}
+
 // The row of the viewer `view` at the top of its area.
 int topRow(QQuickItem *view) {
   int row = -1;
@@ -2590,7 +2600,9 @@ void tst_App::connectClearsTheToken() {
   const QString remote = QDir(data.path()).filePath(u"remote"_s);
   QVERIFY(makeBareRemote(remote));
   App app(data);
-  QQuickWindow *window = app.load({1280, 800});
+  // The connect button lies below the bottom of the window, as with the
+  // touch size of Android.
+  QQuickWindow *window = app.load({1280, 480});
   QVERIFY(window);
   QVERIFY(QTest::qWaitForWindowExposed(window));
   QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
@@ -2611,6 +2623,10 @@ void tst_App::connectClearsTheToken() {
   QVERIFY(connect);
   QVERIFY(urls.constFirst()->setProperty("text", remote));
   QVERIFY(passwords.constFirst()->setProperty("text", u"token"_s));
+  auto *fields = window->findChild<QQuickItem *>(u"syncFields"_s);
+  QVERIFY(fields);
+  scrollTo(fields, connect);
+  QTRY_VERIFY(QRectF(QPointF(), window->size()).contains(sceneRect(connect)));
   QSignalSpy connected(&app.sync(), &SyncController::connected);
 
   click(window, connect);

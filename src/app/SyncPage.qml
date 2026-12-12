@@ -46,6 +46,7 @@ Page {
     }
 
     Flickable {
+        objectName: "syncFields"
         anchors.fill: parent
         clip: true
         contentHeight: fields.implicitHeight + 2 * page.maps.spacing.padding.paddingLG
