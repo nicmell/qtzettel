@@ -149,6 +149,8 @@ Write this list in the report, with what you learned. It is the input for the ne
   `org.qtproject.example.QtZettel`.
 - The safe areas. The left drawer covers the status bar.
 - Selection handles for touch in the editor.
+- The typed triggers with the composition of the input method. On the emulator, `[[` typed through
+  Gboard with `adb shell input text` opened no picker (measured on 2026-12-12).
 - The editor toolbar above the on-screen keyboard.
 - Sync in the background, with its conditions and notifications.
 - The Back button on the main screen, and the permission requests.

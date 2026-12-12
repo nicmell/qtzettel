@@ -13,9 +13,9 @@ The lead session:
 1. Makes sure that the plan agrees with the code and with the reports of the phases before it.
    The report of a phase is the description of its pull request.
 2. Gives the plan to the owner for review. Then it gives the whole plan to the coder agent:
-   `nick-rules:coder`, or `nick-rules:coder-deep` for a phase whose plan marks a step as hard. If
-   a step changes threads, deletes or moves files of the user, or changes a stored format, the
-   plan marks it as hard.
+   `nick-rules:coder`. If a step changes threads, deletes or moves files of the user, or changes a
+   stored format, the plan marks it as hard. Phase 5 ran on `nick-rules:coder-deep` for its hard
+   step. The owner chose `nick-rules:coder` for phases 7 to 10, hard steps included.
 3. After the last step, reads the commits and the output of their checks, and starts the review
    agents on the branch. It gives the findings that hold to the coder agent. The coder fixes
    these findings in the phase:

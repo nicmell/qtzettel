@@ -8,12 +8,18 @@ are steps 24, 25, 28 and 29 of the version 1 plan. SSH is phase 9.
 
 ## Before you start
 
-- Phases 0 to 5 are merged, and phase 6 is in review. The lead corrects this plan at the fork from
-  the report of phase 6.
+- Phases 0 to 5 are merged, and phase 6 is in review.
 - The branch `phase-7-git` starts from the tip of phase 6, in the lane `.claude/worktrees/lane-b`.
-  Before each step, run `git fetch origin`, and merge `origin/main` if it has new commits.
+  Before each step, run `git fetch origin`. If `origin/main` has new commits, merge it.
 - Steps 24 and 28 are hard: a sync changes and removes files of the user, and `SyncService` runs
-  work on threads. The phase runs on `nick-rules:coder-deep`.
+  work on threads. The phase runs on `nick-rules:coder`, as the owner decided for phases 7 to 10.
+- Phase 5 gives the editor. Before any work that leaves or changes the open note,
+  `Workspace::aboutToChangeNote` makes `EditorController` save, and each save names the
+  repository of its note. After an outside change, a clean editor loads the note again, and a
+  changed editor writes a conflict copy at its next save.
+- Phase 6 gives `WorkspaceModel` in `workspacemodel.h`: the base of the list models of the
+  workspace, with the `workspace` property, its reloads and a load number. A new list model of
+  this phase derives from it. An open search closes on each change of folder or repository.
 - Decisions that apply: D12, D13 and D19. D10, D20 and D21 apply to phase 9.
 - Mockups: the drawings "Git e GitHub" and "Dialoghi e stati" of the version 1 plan.
 - Tests of this phase use Git remotes in temporary folders. They need no network.
@@ -130,7 +136,8 @@ States of a repository: idle, queued, running, blocked and failed.
 - Triggers: the button, the start of the app, a refresh of the list, a save, and the schedule.
 - The save trigger waits 30 seconds after the last save. Then it starts one sync.
 - The schedule is a timer for each repository, with one of the intervals of SYNC-05.
-- Before a sync, `Workspace` saves the changed editor of that repository.
+- Before a sync, `Workspace` emits `aboutToChangeNote`, so that the editor of that repository
+  saves.
 - After a sync, `Workspace` gives the changed paths to `NoteIndex`, and tells the open editor.
 - A blocked repository does not sync again by itself. It waits for the user.
 - The log is `<data>/logs/<id>.log`: one line for each action, with the time, the action and the
