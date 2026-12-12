@@ -5,6 +5,7 @@
 #include "syncservice.h"
 #include "workspace.h"
 
+#include <QFuture>
 #include <QList>
 #include <QObject>
 #include <QPointer>
@@ -15,8 +16,15 @@
 #include <QtQmlIntegration/qqmlintegration.h>
 
 #include <atomic>
+#include <expected>
 #include <memory>
 #include <optional>
+
+// The title and the setup of a clone.
+struct CloneRequest {
+  QString title;
+  QVariantMap setup;
+};
 
 // The Git sync of the open repository, for QML: its state, its settings, its
 // log, the setup of a remote, the clone of a new repository and the reset.
@@ -102,6 +110,9 @@ public:
   // REPO-01: makes the repository `title`, a clone of the remote of `setup`.
   // A failure leaves no repository.
   void clone(const QString &title, const QVariantMap &setup);
+  // A clone whose title and setup arrive with `prepared`, such as a
+  // repository that GitHub makes first. A cancel before they arrive stops it.
+  void cloneWhenReady(QFuture<std::expected<CloneRequest, QString>> prepared);
   void cancelClone();
   // Q-26: lists the files that a reset changes, in resetFiles.
   void planReset();
@@ -124,6 +135,10 @@ private:
   [[nodiscard]] QUuid current() const;
   [[nodiscard]] SyncSettings settings() const;
   void saveSettings(const SyncSettings &sync);
+  // Adds the repository `title`, and clones the remote of `setup` into it.
+  void addClone(const QString &title, const QVariantMap &setup);
+  // Ends a clone that made no repository.
+  void endClone(const QString &message);
   // The login of the clone of `repository` with `sync`. Keeps `password`
   // in the SecretStore.
   QFuture<std::expected<GitLogin, QString>>

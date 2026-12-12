@@ -206,23 +206,44 @@ void SyncController::connectRemote(const QVariantMap &setup) {
 }
 
 void SyncController::clone(const QString &title, const QVariantMap &setup) {
-  const SyncSettings sync = settingsFrom(setup, {});
-  if (const auto url = RemoteUrl::parse(sync.remoteUrl); !url) {
-    Q_EMIT cloneFailed(url.error());
-    return;
-  }
   if (m_cloneCancel) {
     return;
   }
   m_cloneCancel = std::make_shared<std::atomic_bool>(false);
   Q_EMIT cloningChanged();
+  addClone(title, setup);
+}
+
+void SyncController::cloneWhenReady(
+    QFuture<std::expected<CloneRequest, QString>> prepared) {
+  if (m_cloneCancel) {
+    return;
+  }
+  m_cloneCancel = std::make_shared<std::atomic_bool>(false);
+  Q_EMIT cloningChanged();
+  prepared.then(this, [this, cancel = m_cloneCancel](
+                          const std::expected<CloneRequest, QString> &request) {
+    if (!request) {
+      endClone(request.error());
+    } else if (cancel->load()) {
+      endClone(tr("Cancelled"));
+    } else {
+      addClone(request->title, request->setup);
+    }
+  });
+}
+
+void SyncController::addClone(const QString &title, const QVariantMap &setup) {
+  const SyncSettings sync = settingsFrom(setup, {});
+  if (const auto url = RemoteUrl::parse(sync.remoteUrl); !url) {
+    endClone(url.error());
+    return;
+  }
   m_workspace->addRepository(title).then(
       this, [this, sync, password = textOf(setup, u"password"_s)](
                 const std::expected<QUuid, QString> &added) {
         if (!added) {
-          m_cloneCancel.reset();
-          Q_EMIT cloningChanged();
-          Q_EMIT cloneFailed(added.error());
+          endClone(added.error());
           return;
         }
         const QUuid id = *added;
@@ -236,6 +257,12 @@ void SyncController::clone(const QString &title, const QVariantMap &setup) {
               startClone(id, sync, *login);
             });
       });
+}
+
+void SyncController::endClone(const QString &message) {
+  m_cloneCancel.reset();
+  Q_EMIT cloningChanged();
+  Q_EMIT cloneFailed(message);
 }
 
 QFuture<std::expected<GitLogin, QString>>
@@ -338,9 +365,7 @@ void SyncController::dropClone(QUuid repository, const QString &message) {
   std::ignore = removeSecretsOf(*m_secrets, repository);
   m_workspace->removeRepository(repository)
       .then(this, [this, message](const std::expected<void, QString> &) {
-        m_cloneCancel.reset();
-        Q_EMIT cloningChanged();
-        Q_EMIT cloneFailed(message);
+        endClone(message);
       });
 }
 

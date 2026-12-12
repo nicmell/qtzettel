@@ -68,7 +68,8 @@ public:
   // GH-04: clones the shown repository of `row` as a new repository, through
   // SyncController::clone().
   void clone(int row);
-  // Makes a private repository `name` on GitHub, and clones it.
+  // Makes a private repository `name` on GitHub, and clones it. The cancel of
+  // the clone also stops the clone after the create.
   void createAndClone(const QString &name);
   // GH-05: makes a private repository `name` on GitHub, sets it as the remote
   // of the open repository and syncs. A failure leaves no remote.
@@ -85,8 +86,9 @@ private:
   void fail(const QString &message);
   // Gives the token to `next`, or fails with no token.
   void withToken(const std::function<void(const QString &)> &next);
-  // Starts SyncController::clone() of `repository`, with a free title.
-  void cloneRepository(const GitHubRepository &repository);
+  // The clone of `repository`, with a free title.
+  [[nodiscard]] CloneRequest
+  cloneRequestOf(const GitHubRepository &repository) const;
   void connectPublished(QUuid id, const SyncSettings &before,
                         const GitHubRepository &repository);
   // Waits for the first sync of the publish of `id`.

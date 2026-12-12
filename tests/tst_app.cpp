@@ -529,6 +529,7 @@ private Q_SLOTS:
   void failedPublishLeavesNoRemote();
   void syncAfterSignOutAsksForAToken();
   void titleOfACloneIsFree();
+  void cancelledCreateLeavesNoRepository();
   void saveShots_data();
   void saveShots();
 
@@ -2860,6 +2861,28 @@ void tst_App::titleOfACloneIsFree() {
   QCOMPARE_NE(comparisonKey(repositories.at(0).title),
               comparisonKey(repositories.at(1).title));
   QCOMPARE(repositories.at(1).sync.credential, CredentialKind::GitHub);
+}
+
+void tst_App::cancelledCreateLeavesNoRepository() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const QString remote = QDir(data.path()).filePath(u"remote"_s);
+  const auto repository = syncedRepository(data, remote, {});
+  QVERIFY2(repository, errorOf(repository).constData());
+  GitHubServer server;
+  QVERIFY(server.isListening());
+  answerCreate(server, remote);
+  App app(data, server.url());
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+  QVERIFY(signIn(app, server));
+  QSignalSpy failed(&app.sync(), &SyncController::cloneFailed);
+
+  app.github().createAndClone(u"notes"_s);
+  app.sync().cancelClone();
+
+  QVERIFY(failed.wait());
+  QTRY_COMPARE(app.workspace().repositories().size(), 1);
+  QCOMPARE(repositoryFolders(data), 1);
 }
 
 void tst_App::saveShots_data() {

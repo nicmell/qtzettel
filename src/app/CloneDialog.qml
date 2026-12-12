@@ -75,16 +75,6 @@ AdaptiveDialog {
         }
     }
 
-    // A create on GitHub before the clone failed.
-    Connections {
-        target: dialog.github
-
-        function onFailed() {
-            if (dialog.fromGitHub && !dialog.sync.cloning)
-                progressDialog.close();
-        }
-    }
-
     AdaptiveDialog {
         id: progressDialog
 

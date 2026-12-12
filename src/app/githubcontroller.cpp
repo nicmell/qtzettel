@@ -106,28 +106,42 @@ void GitHubController::loadRepositories() {
 
 void GitHubController::clone(int row) {
   if (const auto repository = m_repositories.at(row)) {
-    cloneRepository(*repository);
+    const CloneRequest request = cloneRequestOf(*repository);
+    m_sync->clone(request.title, request.setup);
   }
 }
 
 void GitHubController::createAndClone(const QString &name) {
+  using Request = std::expected<CloneRequest, QString>;
   if (m_busy) {
     return;
   }
   setBusy(true);
-  withToken([this, repositoryName = name.trimmed()](const QString &token) {
-    m_client.create(token, repositoryName)
-        .then(this,
-              [this](
-                  const std::expected<GitHubRepository, GitHubError> &created) {
-                setBusy(false);
-                if (!created) {
-                  fail(created.error().message);
-                  return;
+  m_sync->cloneWhenReady(
+      m_secrets->read(gitHubTokenKey())
+          .then(
+              this,
+              [this, repositoryName = name.trimmed()](
+                  const std::expected<QString, QString> &token)
+                  -> QFuture<Request> {
+                if (!token || token->isEmpty()) {
+                  setBusy(false);
+                  return QtFuture::makeReadyValueFuture(Request(std::unexpected(
+                      token ? tr("Sign in to GitHub first") : token.error())));
                 }
-                cloneRepository(*created);
-              });
-  });
+                return m_client.create(*token, repositoryName)
+                    .then(this,
+                          [this](
+                              const std::expected<GitHubRepository, GitHubError>
+                                  &created) -> Request {
+                            setBusy(false);
+                            if (!created) {
+                              return std::unexpected(created.error().message);
+                            }
+                            return cloneRequestOf(*created);
+                          });
+              })
+          .unwrap());
 }
 
 void GitHubController::publish(const QString &name) {
@@ -182,14 +196,15 @@ void GitHubController::withToken(
       });
 }
 
-void GitHubController::cloneRepository(const GitHubRepository &repository) {
+CloneRequest
+GitHubController::cloneRequestOf(const GitHubRepository &repository) const {
   const GitHubAccount account = m_configuration->gitHubAccount();
-  m_sync->clone(freeTitle(nameOf(repository.fullName)),
-                {{u"url"_s, repository.cloneUrl},
-                 {u"credential"_s, u"github"_s},
-                 {u"userName"_s, account.login},
-                 {u"committerName"_s, committerOf(account)},
-                 {u"committerEmail"_s, account.email}});
+  return {.title = freeTitle(nameOf(repository.fullName)),
+          .setup = {{u"url"_s, repository.cloneUrl},
+                    {u"credential"_s, u"github"_s},
+                    {u"userName"_s, account.login},
+                    {u"committerName"_s, committerOf(account)},
+                    {u"committerEmail"_s, account.email}}};
 }
 
 void GitHubController::connectPublished(QUuid id, const SyncSettings &before,
