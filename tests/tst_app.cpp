@@ -32,6 +32,7 @@
 #include <QVariant>
 
 #include <algorithm>
+#include <optional>
 #include <utility>
 
 using namespace Qt::StringLiterals;
@@ -209,8 +210,8 @@ bool showsAsText(const QQuickItem *text) {
   return qAbs(text->property("contentWidth").toReal() - width) < 0.5;
 }
 
-// Clicks the first link of the text item `text`.
-bool clickLink(QQuickWindow *window, QQuickItem *text) {
+// A point of the first link of the text item `text`, in the scene.
+std::optional<QPoint> linkPoint(QQuickItem *text) {
   constexpr int step = 4;
   for (int top = step / 2; top < static_cast<int>(text->height());
        top += step) {
@@ -220,13 +221,20 @@ bool clickLink(QQuickWindow *window, QQuickItem *text) {
       QMetaObject::invokeMethod(text, "linkAt", Q_RETURN_ARG(QString, link),
                                 Q_ARG(qreal, left), Q_ARG(qreal, top));
       if (!link.isEmpty()) {
-        QTest::mouseClick(window, Qt::LeftButton, {},
-                          text->mapToScene(QPointF(left, top)).toPoint());
-        return true;
+        return text->mapToScene(QPointF(left, top)).toPoint();
       }
     }
   }
-  return false;
+  return std::nullopt;
+}
+
+// Clicks the first link of the text item `text`.
+bool clickLink(QQuickWindow *window, QQuickItem *text) {
+  const std::optional<QPoint> point = linkPoint(text);
+  if (point) {
+    QTest::mouseClick(window, Qt::LeftButton, {}, *point);
+  }
+  return point.has_value();
 }
 
 // Writes the note `Viewer/dialect.md` with each element of the dialect, and
@@ -341,6 +349,8 @@ private Q_SLOTS:
   void resizeKeepsTheImageShown();
   void findShortcutSleepsUnderAPage();
   void backlinkInTheDrawerClosesTheDrawer();
+  void longPressOnALinkOnlyShowsItsMenu_data();
+  void longPressOnALinkOnlyShowsItsMenu();
   void saveShots_data();
   void saveShots();
 };
@@ -1660,6 +1670,56 @@ void tst_App::backlinkInTheDrawerClosesTheDrawer() {
 
   QTRY_COMPARE(app.workspace().notePath(), u"b.md"_s);
   QTRY_VERIFY(!drawer->property("opened").toBool());
+}
+
+void tst_App::longPressOnALinkOnlyShowsItsMenu_data() {
+  QTest::addColumn<QByteArray>("note");
+  QTest::newRow("text") << "[[b]]\n"_ba;
+  QTest::newRow("table") << "| Link |\n|---|\n| [[b]] |\n"_ba;
+}
+
+void tst_App::longPressOnALinkOnlyShowsItsMenu() {
+  QFETCH(QByteArray, note);
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, note));
+  QVERIFY(data.put(*repository, u"b.md"_s, "# B\n"));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QQuickItem *view = viewOfNote(app, window, u"a.md"_s);
+  QVERIFY(view);
+  QTRY_COMPARE(view->property("count").toInt(), 1);
+  QQuickItem *row = rowAt(view, 0);
+  QVERIFY(row);
+  auto *menu = window->findChild<QObject *>(u"linkMenu"_s);
+  QVERIFY(menu);
+  std::optional<QPoint> link;
+  const QList<QQuickItem *> items = visibleTree(row);
+  for (QQuickItem *item : items) {
+    const QMetaObject *type = item->metaObject();
+    for (int method = 0; method < type->methodCount() && !link; ++method) {
+      if (type->method(method).name() == "linkAt") {
+        link = linkPoint(item);
+      }
+    }
+  }
+  QVERIFY(link);
+
+  QTest::mousePress(window, Qt::LeftButton, {}, *link);
+  QTest::qWait(QGuiApplication::styleHints()->mousePressAndHoldInterval() +
+               200);
+  QTest::mouseRelease(window, Qt::LeftButton, {}, *link);
+
+  QTRY_VERIFY(menu->property("opened").toBool());
+  // The worker answers an open of the link before the refresh.
+  QSignalSpy refreshed(&app.workspace(), &Workspace::notesChanged);
+  app.workspace().refresh();
+  QVERIFY(refreshed.wait());
+  QCOMPARE(app.workspace().notePath(), u"a.md"_s);
 }
 
 void tst_App::saveShots_data() {
