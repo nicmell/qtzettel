@@ -76,7 +76,7 @@ Page {
             visible: !pane.selecting
             spacing: pane.maps.spacing.margin.marginXXS
 
-            BarButton {
+            IconButton {
                 id: menuButton
 
                 objectName: "menuButton"
@@ -91,7 +91,7 @@ Page {
                 Layout.fillWidth: true
             }
 
-            BarButton {
+            IconButton {
                 objectName: "searchButton"
                 // Phase 6 builds the search.
                 enabled: false
@@ -99,7 +99,7 @@ Page {
                 icon.source: "icons/magnifying-glass.svg"
             }
 
-            BarButton {
+            IconButton {
                 objectName: "sortButton"
                 text: qsTr("Sort")
                 icon.source: pane.configuration.sortDescending ? "icons/sort-descending.svg" : "icons/sort-ascending.svg"
@@ -152,7 +152,7 @@ Page {
                 }
             }
 
-            BarButton {
+            IconButton {
                 objectName: "layoutButton"
                 text: qsTr("Layout")
                 icon.source: "icons/rows.svg"
@@ -194,7 +194,7 @@ Page {
                 }
             }
 
-            BarButton {
+            IconButton {
                 objectName: "refreshButton"
                 text: qsTr("Refresh")
                 icon.source: "icons/arrow-clockwise.svg"
@@ -209,7 +209,7 @@ Page {
             visible: pane.selecting
             spacing: pane.maps.spacing.margin.marginXXS
 
-            BarButton {
+            IconButton {
                 text: qsTr("End the selection")
                 icon.source: "icons/x.svg"
                 onClicked: notes.clearSelection()
@@ -221,7 +221,7 @@ Page {
                 Layout.fillWidth: true
             }
 
-            BarButton {
+            IconButton {
                 objectName: "pinSelection"
                 enabled: notes.selectionHasNote
                 checkable: true
@@ -231,7 +231,7 @@ Page {
                 onClicked: notes.setPinned(notes.selectedPaths, !notes.selectionPinned)
             }
 
-            BarButton {
+            IconButton {
                 objectName: "bookmarkSelection"
                 enabled: notes.selectionHasNote
                 checkable: true
@@ -241,21 +241,21 @@ Page {
                 onClicked: notes.setBookmarked(notes.selectedPaths, !notes.selectionBookmarked)
             }
 
-            BarButton {
+            IconButton {
                 objectName: "copySelection"
                 text: qsTr("Copy to")
                 icon.source: "icons/copy.svg"
                 onClicked: pane.pick(notes.selectedPaths, false)
             }
 
-            BarButton {
+            IconButton {
                 objectName: "moveSelection"
                 text: qsTr("Move to")
                 icon.source: "icons/arrow-bend-up-right.svg"
                 onClicked: pane.pick(notes.selectedPaths, true)
             }
 
-            BarButton {
+            IconButton {
                 objectName: "deleteSelection"
                 text: qsTr("Delete")
                 icon.source: "icons/trash.svg"
@@ -533,12 +533,6 @@ Page {
 
     ButtonGroup {
         id: rowTextGroup
-    }
-
-    component BarButton: ToolButton {
-        display: AbstractButton.IconOnly
-        ToolTip.text: text
-        ToolTip.visible: hovered
     }
 
     component SortItem: MenuItem {

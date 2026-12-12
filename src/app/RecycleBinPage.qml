@@ -119,23 +119,17 @@ Page {
                         }
                     }
 
-                    ToolButton {
+                    IconButton {
                         objectName: "restoreButton"
-                        display: AbstractButton.IconOnly
                         text: qsTr("Restore")
                         icon.source: "icons/arrow-counter-clockwise.svg"
-                        ToolTip.text: text
-                        ToolTip.visible: hovered
                         onClicked: bin.restore(item.itemId)
                     }
 
-                    ToolButton {
+                    IconButton {
                         objectName: "deleteForeverButton"
-                        display: AbstractButton.IconOnly
                         text: qsTr("Delete forever")
                         icon.source: "icons/trash.svg"
-                        ToolTip.text: text
-                        ToolTip.visible: hovered
                         onClicked: {
                             confirmDelete.itemId = item.itemId;
                             confirmDelete.text = qsTr("Delete %1 forever? This cannot be undone.").arg(item.name);
