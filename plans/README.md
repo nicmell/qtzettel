@@ -27,10 +27,60 @@ The coder agent:
 5. Ticks the step in `TODO.md`, as its first lines say.
 6. Fixes each finding of the review in a new commit.
 7. At the end, writes the report that the section "Report back" of the plan asks for.
+8. In a pipeline, merges `main` into its branch at the end of its run.
+9. If the lead asks, also merges `main` between two steps.
 
 If a fact in a plan disagrees with the code, the code is right. Stop, and report the difference.
 
 A plan copies the requirements that it needs. You do not need the specification to build a phase.
+
+### Pipeline with the plan ahead
+
+If two phases can overlap, they run as a pipeline. The coder of phase n works while phase n-1 is
+in review and fix. The lead plans phase n+1 with the owner in that time too. Then the time of the
+plan and of the review leaves the critical path. A phase that cannot overlap runs alone, as above.
+
+Two lanes hold the work. A lane is a checkout of the repository:
+
+- An even phase works in the main checkout.
+- An odd phase works in the linked worktree `.claude/worktrees/lane-b`.
+- `git worktree add` makes that lane one time, and it stays. It needs
+  `git submodule update --init` and a configure of its own. Git does not move a worktree with
+  submodules.
+
+Branches:
+
+- After the coder of n-1 reports done with the gate green, the branch of phase n starts from the
+  tip of the branch of phase n-1.
+- The fixes of phase n-1 are new commits on its own branch, by the coder that built it.
+- Phase n gets those fixes only from `main`, with `git merge main`, after the pull request of
+  n-1 merges.
+
+Sync points:
+
+1. Fork: the coder of n-1 reports done. The lead starts the reviews of n-1. It compares the plan
+   of n, which the owner approved before, with the report of the coder of n-1. It corrects the
+   plan where they differ. Then it makes the branch of n in the free lane, commits the plan
+   there, and starts the coder of n.
+2. Forward: the pull request of n-1 merges. If a fix changes a file or a symbol that the plan of
+   n names, the lead tells the coder of n to merge `main` after its current step. Else the coder
+   merges `main` at the end of its run.
+3. Join: the coder of n reports done with `main` merged. The reviews of n start.
+
+Rules:
+
+- At most two phases are in flight. The coder of n+1 starts only after the pull request of n-1
+  merges.
+- Each lane has one writer. The lead writes in a lane only while no agent works there.
+- A plan that the owner approved early waits in the plan file of the lead session until its fork.
+- If a finding changes the plan of n, the coder of n stops before its next step. The plan goes
+  back to the owner.
+- Two lanes can compile at the same time. Before each compile, each coder looks at the free
+  memory, as `CLAUDE.md` asks.
+- The reviews of a phase read its lane. Give the lane path to the review agents and to the skills
+  `qt-cpp-review` and `qt-qml-review`, which read the directory of the lead.
+- The state of the pipeline is in git: `git worktree list`, the tips of the branches, `TODO.md`
+  and `gh pr list`. After a compaction of its context, the lead reads the state from there.
 
 The product follows a functional specification of a reference app. Work from these plans only. Do
 not search for the reference app, its user guide or its release notes.
