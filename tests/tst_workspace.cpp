@@ -103,6 +103,10 @@ private Q_SLOTS:
   void pickerRefusesATargetInsideTheSources();
   void pickerSendsToTheRepositoryThatItShows();
   void pickerClearsItsRowsWhenItsSourcesOrTargetChange();
+  void failedOpenLetsTheUserChooseAgain();
+  void failedStartStillListsTheRepositories();
+  void startSkipsARepositoryWhoseStateCannotOpen();
+  void failedSaveShowsWhatTheListHolds();
 };
 
 namespace {
@@ -510,6 +514,84 @@ void tst_Workspace::pickerClearsItsRowsWhenItsSourcesOrTargetChange() {
 
   QCOMPARE(afterThePaths, 0);
   QCOMPARE(afterTheTarget, 0);
+}
+
+void tst_Workspace::failedOpenLetsTheUserChooseAgain() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto notes = data.addRepository(u"Notes"_s);
+  QVERIFY2(notes, errorOf(notes).constData());
+  const auto archive = data.addRepository(u"Archive"_s);
+  QVERIFY2(archive, errorOf(archive).constData());
+  QVERIFY(data.put(*notes, u"a.md"_s, "# A\n"));
+  Session session(data);
+  QSignalSpy failures(&session.workspace(), &Workspace::failed);
+  QTRY_COMPARE(pathsOf(session.notes()), QStringList{u"a.md"_s});
+  QVERIFY(QDir(data.filePath(*archive, QString())).removeRecursively());
+
+  session.workspace().setRepositoryId(
+      archive->id.toString(QUuid::WithoutBraces));
+  QTRY_COMPARE(failures.count(), 1);
+  session.workspace().setRepositoryId(notes->id.toString(QUuid::WithoutBraces));
+
+  QTRY_COMPARE(session.workspace().repositoryId(),
+               notes->id.toString(QUuid::WithoutBraces));
+  QVERIFY(workerIsIdle(session.workspace()));
+  QCOMPARE(pathsOf(session.notes()), QStringList{u"a.md"_s});
+  QCOMPARE(failures.count(), 1);
+}
+
+void tst_Workspace::failedStartStillListsTheRepositories() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto notes = data.addRepository(u"Notes"_s);
+  QVERIFY2(notes, errorOf(notes).constData());
+  QVERIFY(data.addRepository(u"Archive"_s));
+  QVERIFY(QDir(data.filePath(*notes, QString())).removeRecursively());
+  Workspace workspace(data.path(), thursdayMorning);
+  QSignalSpy failures(&workspace, &Workspace::failed);
+
+  QTRY_COMPARE(failures.count(), 1);
+  QCOMPARE(workspace.repositories().size(), 2);
+}
+
+void tst_Workspace::startSkipsARepositoryWhoseStateCannotOpen() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto notes = data.addRepository(u"Notes"_s);
+  QVERIFY2(notes, errorOf(notes).constData());
+  const auto archive = data.addRepository(u"Archive"_s);
+  QVERIFY2(archive, errorOf(archive).constData());
+  // A folder where the file of the local state should be.
+  QVERIFY(QDir(data.path()).mkpath(AppPaths::state(archive->id)));
+
+  Workspace workspace(data.path(), thursdayMorning);
+
+  QTRY_COMPARE(workspace.repositoryId(),
+               notes->id.toString(QUuid::WithoutBraces));
+}
+
+void tst_Workspace::failedSaveShowsWhatTheListHolds() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto notes = data.addRepository(u"Notes"_s);
+  QVERIFY2(notes, errorOf(notes).constData());
+  Workspace workspace(data.path(), thursdayMorning);
+  QTRY_VERIFY(!workspace.repositoryId().isEmpty());
+  RepositorySettings settings{.id = notes->id,
+                              .title = u"Diary"_s,
+                              .properties = notes->properties,
+                              .uidRegex = {},
+                              .excludedPaths = {},
+                              .excludedTags = {}};
+  // The title changes first, and the extension of no note stops the save.
+  settings.properties.extension = u"exe"_s;
+
+  const auto saved = workspace.saveRepository(settings);
+
+  QTRY_VERIFY(saved.isFinished());
+  QVERIFY(!saved.result());
+  QCOMPARE(workspace.repositories().constFirst().title, u"Diary"_s);
 }
 
 QTEST_GUILESS_MAIN(tst_Workspace)

@@ -109,22 +109,27 @@ std::expected<Repository, QString> repositoryWithId(const WorkerState &state,
   return *found;
 }
 
+WorkerView viewOf(const WorkerState &state, const QString &error) {
+  return {.open = state.open ? state.open->repository : Repository(),
+          .repositories = state.registry ? state.registry->repositories()
+                                         : QList<Repository>(),
+          .start =
+              state.registry ? state.registry->startRepository() : std::nullopt,
+          .reopened = false,
+          .note = {},
+          .error = error};
+}
+
 // Closes the open repository first, so that its connections never outlive it.
-std::expected<OpenedRepository, QString>
-switchOn(WorkerState &state, const Repository &repository) {
-  if (!state.registry) {
-    return std::unexpected(noRepository());
-  }
+// After an error, no repository is open.
+WorkerView switchOn(WorkerState &state, const Repository &repository) {
   state.open.reset();
   auto open = openRepository(state, repository);
   if (!open) {
-    return std::unexpected(open.error());
+    return viewOf(state, open.error());
   }
   state.open.emplace(std::move(*open));
-  return OpenedRepository{.repository = repository,
-                          .repositories = state.registry->repositories(),
-                          .start = state.registry->startRepository(),
-                          .note = {}};
+  return viewOf(state, {});
 }
 
 // The repository and the note that the app opens at start.
@@ -134,8 +139,9 @@ struct StartChoice {
 };
 
 // REPO-06: the visible repository with the note opened last, and that note.
-std::expected<std::optional<StartChoice>, QString>
-lastOpenedNote(const WorkerState &state, const RepositoryRegistry &registry) {
+// A repository whose state cannot be read has no last note.
+std::optional<StartChoice> lastOpenedNote(const WorkerState &state,
+                                          const RepositoryRegistry &registry) {
   std::optional<StartChoice> choice;
   QDateTime latest;
   for (const Repository &repository : registry.repositories()) {
@@ -145,14 +151,8 @@ lastOpenedNote(const WorkerState &state, const RepositoryRegistry &registry) {
     // Each state closes on this thread at the end of its turn.
     const auto local =
         LocalState::open(state.paths, repository.id, state.clock);
-    if (!local) {
-      return std::unexpected(local.error());
-    }
-    const auto last = local->lastOpen();
-    if (!last) {
-      return std::unexpected(last.error());
-    }
-    if (*last && (!choice || (*last)->time > latest)) {
+    const auto last = local ? local->lastOpen() : std::nullopt;
+    if (last && *last && (!choice || (*last)->time > latest)) {
       choice = StartChoice{.repository = repository, .note = (*last)->path};
       latest = (*last)->time;
     }
@@ -162,8 +162,8 @@ lastOpenedNote(const WorkerState &state, const RepositoryRegistry &registry) {
 
 // REPO-06: the start repository, or else the note opened last, or else the
 // first visible repository.
-std::expected<StartChoice, QString>
-startChoiceOf(const WorkerState &state, const RepositoryRegistry &registry) {
+StartChoice startChoiceOf(const WorkerState &state,
+                          const RepositoryRegistry &registry) {
   const QList<Repository> &repositories = registry.repositories();
   if (const auto start = registry.startRepository()) {
     const auto found = std::ranges::find(repositories, *start, &Repository::id);
@@ -171,12 +171,8 @@ startChoiceOf(const WorkerState &state, const RepositoryRegistry &registry) {
       return StartChoice{.repository = *found, .note = {}};
     }
   }
-  const auto last = lastOpenedNote(state, registry);
-  if (!last) {
-    return std::unexpected(last.error());
-  }
-  if (*last) {
-    return **last;
+  if (auto last = lastOpenedNote(state, registry)) {
+    return *std::move(last);
   }
   const auto visible =
       std::ranges::find(repositories, false, &Repository::hidden);
@@ -186,14 +182,14 @@ startChoiceOf(const WorkerState &state, const RepositoryRegistry &registry) {
                      .note = {}};
 }
 
-std::expected<OpenedRepository, QString> startOn(WorkerState &state) {
+WorkerView startOn(WorkerState &state) {
   if (!QDir().mkpath(state.paths.baseUrl().toLocalFile())) {
-    return std::unexpected(Workspace::tr("Could not make the data folder %1")
-                               .arg(state.paths.baseUrl().toLocalFile()));
+    return viewOf(state, Workspace::tr("Could not make the data folder %1")
+                             .arg(state.paths.baseUrl().toLocalFile()));
   }
   auto loaded = RepositoryRegistry::load(state.paths);
   if (!loaded) {
-    return std::unexpected(loaded.error());
+    return viewOf(state, loaded.error());
   }
   RepositoryRegistry &registry = state.registry.emplace(std::move(*loaded));
   std::optional<NoteLocation> introduction;
@@ -201,41 +197,29 @@ std::expected<OpenedRepository, QString> startOn(WorkerState &state) {
   if (registry.repositories().isEmpty()) {
     auto first = registry.makeFirstRepository();
     if (!first) {
-      return std::unexpected(first.error());
+      return viewOf(state, first.error());
     }
     introduction = *std::move(first);
   }
-  auto choice =
+  const StartChoice choice =
       introduction
           ? StartChoice{.repository = registry.repositories().constFirst(),
                         .note = introduction->path}
           : startChoiceOf(state, registry);
-  if (!choice) {
-    return std::unexpected(choice.error());
+  WorkerView view = switchOn(state, choice.repository);
+  if (view.error.isEmpty()) {
+    view.note = choice.note;
   }
-  auto opened = switchOn(state, choice->repository);
-  if (opened) {
-    opened->note = choice->note;
-  }
-  return opened;
-}
-
-RegistryChange registryChangeOf(const RepositoryRegistry &registry) {
-  return {.repositories = registry.repositories(),
-          .start = registry.startRepository(),
-          .reopened = std::nullopt};
+  return view;
 }
 
 template <typename Change>
-std::expected<RegistryChange, QString> changeRegistryOn(WorkerState &state,
-                                                        Change change) {
+WorkerView changeRegistryOn(WorkerState &state, Change change) {
   if (!state.registry) {
-    return std::unexpected(noRepository());
+    return viewOf(state, noRepository());
   }
-  if (const auto changed = change(*state.registry); !changed) {
-    return std::unexpected(changed.error());
-  }
-  return registryChangeOf(*state.registry);
+  const auto changed = change(*state.registry);
+  return viewOf(state, changed.error_or({}));
 }
 
 // The order of the repositories after a move of `id` by `offset` places.
@@ -268,42 +252,39 @@ saveConfigurationOn(const WorkerState &state, QUuid id,
   return config->save(root);
 }
 
-std::expected<RegistryChange, QString>
-saveRepositoryOn(WorkerState &state, const RepositorySettings &settings) {
+WorkerView saveRepositoryOn(WorkerState &state,
+                            const RepositorySettings &settings) {
   if (!state.registry) {
-    return std::unexpected(noRepository());
+    return viewOf(state, noRepository());
   }
   RepositoryRegistry &registry = *state.registry;
   QUuid id = settings.id;
   if (id.isNull()) {
     const auto created = registry.create(settings.title);
     if (!created) {
-      return std::unexpected(created.error());
+      return viewOf(state, created.error());
     }
     id = created->id;
   } else if (const auto renamed = registry.rename(id, settings.title);
              !renamed) {
-    return std::unexpected(renamed.error());
+    return viewOf(state, renamed.error());
   }
   if (const auto set = registry.setProperties(id, settings.properties); !set) {
-    return std::unexpected(set.error());
+    return viewOf(state, set.error());
   }
   if (const auto saved = saveConfigurationOn(state, id, settings); !saved) {
-    return std::unexpected(saved.error());
+    return viewOf(state, saved.error());
   }
-  RegistryChange change = registryChangeOf(registry);
-  if (state.open && state.open->repository.id == id) {
-    const auto repository = repositoryWithId(state, id);
-    if (!repository) {
-      return std::unexpected(repository.error());
-    }
-    const auto reopened = switchOn(state, *repository);
-    if (!reopened) {
-      return std::unexpected(reopened.error());
-    }
-    change.reopened = reopened->repository;
+  if (!state.open || state.open->repository.id != id) {
+    return viewOf(state, {});
   }
-  return change;
+  const auto repository = repositoryWithId(state, id);
+  if (!repository) {
+    return viewOf(state, repository.error());
+  }
+  WorkerView view = switchOn(state, *repository);
+  view.reopened = view.error.isEmpty();
+  return view;
 }
 
 std::expected<RepositorySettings, QString> settingsOn(const WorkerState &state,
@@ -620,10 +601,9 @@ std::expected<NotesChange, QString> restoreOn(WorkerState &state, QUuid item) {
   return NotesChange{};
 }
 
-std::expected<OpenedRepository, QString> expiryOn(WorkerState &state,
-                                                  int days) {
+WorkerView expiryOn(WorkerState &state, int days) {
   if (!state.open || !state.registry) {
-    return std::unexpected(noRepository());
+    return viewOf(state, noRepository());
   }
   OpenRepository &open = *state.open;
   RepositoryProperties properties = open.repository.properties;
@@ -631,14 +611,11 @@ std::expected<OpenedRepository, QString> expiryOn(WorkerState &state,
   if (const auto set =
           state.registry->setProperties(open.repository.id, properties);
       !set) {
-    return std::unexpected(set.error());
+    return viewOf(state, set.error());
   }
   open.repository.properties = properties;
   open.bin = RecycleBin(state.paths, open.repository.id, days, state.clock);
-  return OpenedRepository{.repository = open.repository,
-                          .repositories = state.registry->repositories(),
-                          .start = state.registry->startRepository(),
-                          .note = {}};
+  return viewOf(state, {});
 }
 
 std::expected<QStringList, QString> foldersOn(const WorkerState &state,
@@ -717,23 +694,10 @@ void Workspace::setRepositoryId(const QString &id) {
   if (repository == m_repository.id) {
     return;
   }
-  onWorker(m_pool, *m_state,
-           [repository](
-               WorkerState &state) -> std::expected<OpenedRepository, QString> {
-             const auto found = repositoryWithId(state, repository);
-             if (!found) {
-               return std::unexpected(found.error());
-             }
-             return switchOn(state, *found);
-           })
-      .then(this,
-            [this](const std::expected<OpenedRepository, QString> &opened) {
-              if (!opened) {
-                Q_EMIT failed(opened.error());
-                return;
-              }
-              showRepository(*opened);
-            });
+  onWorker(m_pool, *m_state, [repository](WorkerState &state) {
+    const auto found = repositoryWithId(state, repository);
+    return found ? switchOn(state, *found) : viewOf(state, found.error());
+  }).then(this, [this](const WorkerView &view) { show(view); });
 }
 
 QString Workspace::repositoryTitle() const { return m_repository.title; }
@@ -746,20 +710,12 @@ void Workspace::setBinExpiryDays(int days) {
   if (days == binExpiryDays()) {
     return;
   }
-  onWorker(m_pool, *m_state,
-           [days](WorkerState &state) { return expiryOn(state, days); })
-      .then(this,
-            [this](const std::expected<OpenedRepository, QString> &changed) {
-              if (!changed) {
-                Q_EMIT failed(changed.error());
-                return;
-              }
-              m_repository = changed->repository;
-              m_repositories = changed->repositories;
-              Q_EMIT repositoryChanged();
-              Q_EMIT repositoriesChanged();
-              Q_EMIT binChanged();
-            });
+  onWorker(m_pool, *m_state, [days](WorkerState &state) {
+    return expiryOn(state, days);
+  }).then(this, [this](const WorkerView &view) {
+    show(view);
+    Q_EMIT binChanged();
+  });
 }
 
 int Workspace::maxBinExpiryDays() { return ::maxBinExpiryDays; }
@@ -782,9 +738,7 @@ void Workspace::setStartRepositoryId(const QString &id) {
     return changeRegistryOn(state, [&start](RepositoryRegistry &registry) {
       return registry.setStartRepository(start);
     });
-  }).then(this, [this](const std::expected<RegistryChange, QString> &change) {
-    showRegistry(change);
-  });
+  }).then(this, [this](const WorkerView &view) { show(view); });
 }
 
 void Workspace::createRepositoryAtOnce() {
@@ -792,9 +746,7 @@ void Workspace::createRepositoryAtOnce() {
     return changeRegistryOn(state, [](RepositoryRegistry &registry) {
       return registry.createAtOnce();
     });
-  }).then(this, [this](const std::expected<RegistryChange, QString> &change) {
-    showRegistry(change);
-  });
+  }).then(this, [this](const WorkerView &view) { show(view); });
 }
 
 void Workspace::setRepositoryHidden(QUuid id, bool hidden) {
@@ -802,9 +754,7 @@ void Workspace::setRepositoryHidden(QUuid id, bool hidden) {
     return changeRegistryOn(state, [id, hidden](RepositoryRegistry &registry) {
       return registry.setHidden(id, hidden);
     });
-  }).then(this, [this](const std::expected<RegistryChange, QString> &change) {
-    showRegistry(change);
-  });
+  }).then(this, [this](const WorkerView &view) { show(view); });
 }
 
 void Workspace::moveRepository(QUuid id, int offset) {
@@ -813,9 +763,7 @@ void Workspace::moveRepository(QUuid id, int offset) {
       return registry.reorder(
           orderAfterMove(registry.repositories(), id, offset));
     });
-  }).then(this, [this](const std::expected<RegistryChange, QString> &change) {
-    showRegistry(change);
-  });
+  }).then(this, [this](const WorkerView &view) { show(view); });
 }
 
 QFuture<std::expected<void, QString>>
@@ -825,11 +773,10 @@ Workspace::saveRepository(const RepositorySettings &settings) {
                     return saveRepositoryOn(state, settings);
                   })
       .then(this,
-            [this](const std::expected<RegistryChange, QString> &change)
-                -> std::expected<void, QString> {
-              showRegistry(change);
-              if (!change) {
-                return std::unexpected(change.error());
+            [this](const WorkerView &view) -> std::expected<void, QString> {
+              show(view);
+              if (!view.error.isEmpty()) {
+                return std::unexpected(view.error);
               }
               return {};
             });
@@ -1071,15 +1018,9 @@ Workspace::foldersOf(QUuid repository) {
 }
 
 void Workspace::start() {
-  onWorker(m_pool, *m_state, [](WorkerState &state) { return startOn(state); })
-      .then(this,
-            [this](const std::expected<OpenedRepository, QString> &started) {
-              if (!started) {
-                Q_EMIT failed(started.error());
-                return;
-              }
-              showRepository(*started);
-            });
+  onWorker(m_pool, *m_state, [](WorkerState &state) {
+    return startOn(state);
+  }).then(this, [this](const WorkerView &view) { show(view); });
 }
 
 void Workspace::showNote(const NoteContent &note) {
@@ -1124,33 +1065,28 @@ void Workspace::finish(const std::expected<NotesChange, QString> &change) {
   }
 }
 
-void Workspace::showRepository(const OpenedRepository &opened) {
-  m_repositories = opened.repositories;
-  m_startRepository = opened.start;
-  m_repository = opened.repository;
+void Workspace::show(const WorkerView &view) {
+  m_repositories = view.repositories;
+  m_startRepository = view.start;
   Q_EMIT repositoriesChanged();
-  Q_EMIT repositoryChanged();
-  setFolder({});
-  if (!m_note.path.isEmpty()) {
-    showNote({});
-  }
-  if (!opened.note.isEmpty()) {
-    setNotePath(opened.note);
-  }
-}
-
-void Workspace::showRegistry(
-    const std::expected<RegistryChange, QString> &change) {
-  if (!change) {
-    Q_EMIT failed(change.error());
-    return;
-  }
-  m_repositories = change->repositories;
-  m_startRepository = change->start;
-  Q_EMIT repositoriesChanged();
-  if (change->reopened) {
-    m_repository = *change->reopened;
+  const bool switched = view.open.id != m_repository.id;
+  if (view.open != m_repository) {
+    m_repository = view.open;
     Q_EMIT repositoryChanged();
+  }
+  if (switched) {
+    setFolder({});
+    if (!m_note.path.isEmpty()) {
+      showNote({});
+    }
+  }
+  if (view.reopened) {
     Q_EMIT notesChanged();
+  }
+  if (!view.error.isEmpty()) {
+    Q_EMIT failed(view.error);
+  }
+  if (!view.note.isEmpty()) {
+    setNotePath(view.note);
   }
 }

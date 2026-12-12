@@ -25,6 +25,9 @@ struct RepositoryProperties {
   QString extension = QStringLiteral("md");
   TitleSource titleSource = TitleSource::Default;
   int binExpiryDays = defaultBinExpiryDays;
+
+  friend bool operator==(const RepositoryProperties &,
+                         const RepositoryProperties &) = default;
 };
 
 struct Repository {
@@ -32,6 +35,8 @@ struct Repository {
   QString title;
   bool hidden = false;
   RepositoryProperties properties;
+
+  friend bool operator==(const Repository &, const Repository &) = default;
 };
 
 // A note of a repository, with its path relative to the root of the repository.

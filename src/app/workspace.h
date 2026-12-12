@@ -73,21 +73,20 @@ struct NotesChange {
   QStringList removed;
 };
 
-// A repository that opened, and the list of all repositories.
-struct OpenedRepository {
-  Repository repository;
+// What the worker holds after a change of the open repository or of the list
+// of repositories, and the error of the change. The main thread takes it also
+// after an error, so that a retry works.
+struct WorkerView {
+  // Null when no repository is open.
+  Repository open;
   QList<Repository> repositories;
   std::optional<QUuid> start;
+  // True when the change opened the open repository again, so that its index
+  // follows new settings.
+  bool reopened = false;
   // REPO-06 and GEN-10: a note to open at start.
   QString note;
-};
-
-// The list of repositories after a change.
-struct RegistryChange {
-  QList<Repository> repositories;
-  std::optional<QUuid> start;
-  // The open repository, when the change opened it again.
-  std::optional<Repository> reopened;
+  QString error;
 };
 
 // What the form of a repository edits: its properties, and the keys of
@@ -247,8 +246,7 @@ private:
   void showNote(const NoteContent &note);
   void reloadNote(const QString &path);
   void finish(const std::expected<NotesChange, QString> &change);
-  void showRepository(const OpenedRepository &opened);
-  void showRegistry(const std::expected<RegistryChange, QString> &change);
+  void show(const WorkerView &view);
 
   AppPaths m_paths;
   Clock m_clock;
