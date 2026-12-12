@@ -36,6 +36,7 @@ if(QTZETTEL_LINT)
     qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/githubtesting.h)
     qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/gittesting.h)
     qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/indexfixture.h)
+    qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/sshkeys.h)
     qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/testhelpers.h)
 endif()
 
@@ -76,6 +77,7 @@ set_tests_properties(tst_editorcontroller tst_markdownhighlighter tst_notedocume
 
 qtzettel_core_test(tst_filenames)
 qtzettel_core_test(tst_frontmatter)
+qtzettel_core_test(tst_keymanager)
 qtzettel_core_test(tst_linkformatter)
 qtzettel_core_test(tst_linkresolver)
 qtzettel_core_test(tst_markdownparser)

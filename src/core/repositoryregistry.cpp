@@ -49,6 +49,7 @@ constexpr std::array credentialNames{
     std::pair{CredentialKind::None, QStringView(u"none")},
     std::pair{CredentialKind::Password, QStringView(u"password")},
     std::pair{CredentialKind::GitHub, QStringView(u"github")},
+    std::pair{CredentialKind::Ssh, QStringView(u"ssh")},
 };
 
 QString credentialName(CredentialKind kind) {
@@ -73,6 +74,7 @@ QJsonObject toJson(const SyncSettings &sync) {
       {u"branch"_s, sync.branch},
       {u"userName"_s, sync.userName},
       {u"credential"_s, credentialName(sync.credential)},
+      {u"sshKey"_s, sync.sshKey.isNull() ? QString() : idText(sync.sshKey)},
       {u"committerName"_s, sync.committerName},
       {u"committerEmail"_s, sync.committerEmail},
       {u"commitMessage"_s, sync.commitMessage},
@@ -98,6 +100,7 @@ SyncSettings syncFromJson(const QJsonObject &object) {
       .userName = object.value(u"userName"_s).toString(),
       .credential =
           credentialFromName(object.value(u"credential"_s).toString()),
+      .sshKey = QUuid::fromString(object.value(u"sshKey"_s).toString()),
       .committerName = object.value(u"committerName"_s).toString(),
       .committerEmail = object.value(u"committerEmail"_s).toString(),
       .commitMessage =

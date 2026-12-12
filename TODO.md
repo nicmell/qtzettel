@@ -53,7 +53,7 @@ starts.
   - [x] Step 30: `GitHubClient`
   - [x] Step 31: GitHub interface
 - [ ] Phase 9: SSH (`plans/phase-9-ssh.md`)
-  - [ ] Step 26: `KeyManager`
+  - [x] Step 26: `KeyManager`
   - [ ] Step 27: SSH transport and interface
 - [ ] Phase 10: closing (`plans/phase-10-closing.md`)
   - [ ] Step 31a: fixes of QtUiLib
