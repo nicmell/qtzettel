@@ -602,6 +602,8 @@ void tst_GitRepository::cancelOfACloneLeavesNoFolder() {
                                  },
                              .cancel = &cancel,
                              .login = {}};
+  // The app clones into a folder that it made, which libgit2 leaves.
+  QVERIFY(QDir().mkpath(remote.device(u"b"_s)));
 
   const auto cloned = GitRepository::clone({.url = remote.url(), .branch = {}},
                                            remote.device(u"b"_s), transfer);

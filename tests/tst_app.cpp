@@ -79,6 +79,7 @@ public:
   Workspace &workspace() { return m_workspace; }
   AppConfiguration &configuration() { return m_configuration; }
   SyncController &sync() { return m_sync; }
+  [[nodiscard]] const MemoryStore &secrets() const { return m_secrets; }
 
   QQuickWindow *load(QSize size) {
     m_engine.setInitialProperties(
@@ -2522,6 +2523,7 @@ void tst_App::failedCloneLeavesNoRepository() {
                     {u"password"_s, u"token"_s}});
 
   QVERIFY(failed.wait());
+  QCOMPARE(app.secrets().keys(), QStringList());
   QTRY_COMPARE(app.workspace().repositories().size(), 1);
   QCOMPARE(QDir(data.path() + u"/repositories"_s)
                .entryList(QDir::Dirs | QDir::NoDotAndDotDot)

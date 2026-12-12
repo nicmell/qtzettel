@@ -43,11 +43,6 @@ QString passwordKey(QUuid repository) {
   return u"git/"_s + repository.toString(QUuid::WithoutBraces) + u"/password"_s;
 }
 
-QFuture<std::expected<void, QString>> removeSecretsOf(SecretStore &store,
-                                                      QUuid repository) {
-  return store.remove(passwordKey(repository));
-}
-
 KeychainStore::KeychainStore(QString service) : m_service(std::move(service)) {}
 
 QFuture<std::expected<QString, QString>>
@@ -98,3 +93,5 @@ QFuture<std::expected<void, QString>> MemoryStore::remove(const QString &key) {
   m_secrets.remove(key);
   return readyFuture(std::expected<void, QString>());
 }
+
+QStringList MemoryStore::keys() const { return m_secrets.keys(); }
