@@ -410,7 +410,7 @@ std::expected<void, QString> RepositoryRegistry::remove(QUuid id) {
   }
   for (const QString &path :
        {AppPaths::repository(id), AppPaths::trash(id), AppPaths::index(id),
-        AppPaths::state(id), AppPaths::log(id)}) {
+        AppPaths::state(id), AppPaths::log(id), AppPaths::oldLog(id)}) {
     if (const auto removed = removeTree(m_data, path); !removed) {
       return std::unexpected(removed.error());
     }

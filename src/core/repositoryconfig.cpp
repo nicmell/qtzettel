@@ -127,6 +127,8 @@ RepositoryConfig::RepositoryConfig(const QJsonObject &object)
       m_excludedTags(textsOf(object.value(excludedTagsKey))),
       m_excludedTagKeys(keysOf(m_excludedTags)) {}
 
+QString RepositoryConfig::filePath() { return configPath.toString(); }
+
 std::expected<RepositoryConfig, QString>
 RepositoryConfig::load(const QUrl &root) {
   const auto object = readObject(root);

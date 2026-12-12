@@ -1,0 +1,374 @@
+#include "syncservice.h"
+
+#include "apppaths.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QIODevice>
+#include <QtConcurrentRun>
+
+#include <algorithm>
+#include <chrono>
+#include <optional>
+#include <tuple>
+#include <utility>
+
+using namespace Qt::StringLiterals;
+
+namespace {
+
+QString kindText(GitChangeKind kind) {
+  switch (kind) {
+  case GitChangeKind::Added:
+    return u"added"_s;
+  case GitChangeKind::Deleted:
+    return u"deleted"_s;
+  case GitChangeKind::Modified:
+    return u"modified"_s;
+  }
+  return {};
+}
+
+QString logLine(const QDateTime &time, const QString &action,
+                const QString &detail) {
+  return time.toString(Qt::ISODate) + u'\t' + action + u'\t' + detail;
+}
+
+// SYNC-10: one line for each action of the sync, with its path.
+QStringList logLinesOf(const QDateTime &time,
+                       const std::expected<GitSyncResult, QString> &result) {
+  if (!result) {
+    return {logLine(time, u"failed"_s, result.error())};
+  }
+  if (result->blocked) {
+    return {logLine(time, u"blocked"_s,
+                    u"%1 of %2 tracked files are missing"_s.arg(
+                        QString::number(result->guard.missing),
+                        QString::number(result->guard.tracked)))};
+  }
+  QStringList lines;
+  lines.reserve(result->committed.size() + result->received.size() + 1);
+  for (const GitFileChange &change : result->committed) {
+    lines.append(
+        logLine(time, u"commit "_s + kindText(change.kind), change.path));
+  }
+  for (const GitFileChange &change : result->received) {
+    lines.append(
+        logLine(time, u"receive "_s + kindText(change.kind), change.path));
+  }
+  lines.append(logLine(time, u"synced"_s, {}));
+  return lines;
+}
+
+// Appends `lines` to the log at `current`. A log of maxLogSize or more
+// becomes `previous` first, in place of the one there.
+void appendLog(const QString &current, const QString &previous,
+               const QStringList &lines) {
+  if (QFileInfo(current).size() >= SyncService::maxLogSize) {
+    std::ignore = QFile::remove(previous);
+    std::ignore = QFile::rename(current, previous);
+  }
+  std::ignore = QDir().mkpath(QFileInfo(current).absolutePath());
+  QFile log(current);
+  if (!log.open(QIODevice::Append | QIODevice::Text)) {
+    return;
+  }
+  // Best effort: a sync does not fail for its log.
+  std::ignore = log.write((lines.join(u'\n') + u'\n').toUtf8());
+}
+
+QStringList linesOf(const QString &path) {
+  QFile file(path);
+  if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+    return {};
+  }
+  return QString::fromUtf8(file.readAll()).split(u'\n', Qt::SkipEmptyParts);
+}
+
+// What a sync thread does.
+struct SyncJob {
+  QString folder;
+  QString log;
+  QString oldLog;
+  GitSyncOptions options;
+  GitLogin login;
+  std::shared_ptr<std::atomic_bool> cancel;
+  std::function<void(const GitProgress &)> progress;
+};
+
+std::expected<GitSyncResult, QString> run(const SyncJob &job) {
+  const GitTransfer transfer{
+      .progress = job.progress, .cancel = job.cancel.get(), .login = job.login};
+  auto repository = GitRepository::open(job.folder);
+  auto result = repository ? repository->sync(job.options, transfer)
+                           : std::unexpected(repository.error());
+  if (!job.cancel->load()) {
+    appendLog(job.log, job.oldLog, logLinesOf(job.options.now, result));
+  }
+  return result;
+}
+
+} // namespace
+
+struct SyncService::Slot {
+  Repository repository;
+  SyncState state = SyncState::Idle;
+  // Queued or running.
+  bool busy = false;
+  // The trigger of a request during the run, which runs after it.
+  std::optional<SyncTrigger> again;
+  // The list of repositories no longer has it.
+  bool removed = false;
+  GitGuard guard;
+  QString error;
+  std::unique_ptr<Timer> saveTimer;
+  std::unique_ptr<Timer> scheduleTimer;
+  std::shared_ptr<std::atomic_bool> cancel =
+      std::make_shared<std::atomic_bool>(false);
+};
+
+SyncService::SyncService(SyncContext context, QObject *parent)
+    : QObject(parent), m_context(std::move(context)) {}
+
+SyncService::~SyncService() {
+  for (const std::shared_ptr<Slot> &slot : std::as_const(m_slots)) {
+    slot->cancel->store(true);
+    slot->saveTimer->stop();
+    slot->scheduleTimer->stop();
+  }
+  m_pool.waitForDone();
+}
+
+void SyncService::setRepositories(const QList<Repository> &repositories) {
+  const bool appStart = !m_started;
+  m_started = true;
+  for (const Repository &repository : repositories) {
+    std::shared_ptr<Slot> slot = m_slots.value(repository.id);
+    const bool added = !slot;
+    if (added) {
+      slot = std::make_shared<Slot>();
+      slot->saveTimer = m_context.timers();
+      slot->scheduleTimer = m_context.timers();
+      m_slots.insert(repository.id, slot);
+    }
+    const SyncSettings before = slot->repository.sync;
+    slot->repository = repository;
+    slot->removed = false;
+    const SyncSettings &after = repository.sync;
+    if (added || before.remoteUrl != after.remoteUrl ||
+        before.triggers.schedule != after.triggers.schedule ||
+        before.intervalMinutes != after.intervalMinutes) {
+      arm(*slot);
+    }
+    if (appStart) {
+      request(repository.id, SyncTrigger::AppStart);
+    }
+  }
+  const QList<QUuid> known = m_slots.keys();
+  for (const QUuid id : known) {
+    if (std::ranges::contains(repositories, id, &Repository::id)) {
+      continue;
+    }
+    Slot &slot = *m_slots.value(id);
+    slot.saveTimer->stop();
+    slot.scheduleTimer->stop();
+    if (slot.busy) {
+      slot.cancel->store(true);
+      slot.removed = true;
+    } else {
+      m_slots.remove(id);
+    }
+  }
+}
+
+void SyncService::request(QUuid repository, SyncTrigger trigger) {
+  const std::shared_ptr<Slot> slot = m_slots.value(repository);
+  if (!slot || !allows(*slot, trigger)) {
+    return;
+  }
+  if (trigger == SyncTrigger::Save) {
+    slot->saveTimer->start(saveDelay, [this, repository] {
+      enqueue(repository, SyncTrigger::Save);
+    });
+    return;
+  }
+  enqueue(repository, trigger);
+}
+
+void SyncService::enqueue(QUuid repository, SyncTrigger trigger) {
+  const std::shared_ptr<Slot> slot = m_slots.value(repository);
+  if (!slot || !allows(*slot, trigger)) {
+    return;
+  }
+  if (slot->busy) {
+    if (!slot->again || trigger == SyncTrigger::Button) {
+      slot->again = trigger;
+    }
+    return;
+  }
+  start(repository);
+}
+
+SyncState SyncService::state(QUuid repository) const {
+  const std::shared_ptr<Slot> slot = m_slots.value(repository);
+  return slot ? slot->state : SyncState::Idle;
+}
+
+GitGuard SyncService::guard(QUuid repository) const {
+  const std::shared_ptr<Slot> slot = m_slots.value(repository);
+  return slot ? slot->guard : GitGuard{};
+}
+
+QString SyncService::error(QUuid repository) const {
+  const std::shared_ptr<Slot> slot = m_slots.value(repository);
+  return slot ? slot->error : QString();
+}
+
+QStringList SyncService::logLines(QUuid repository) const {
+  const QDir data(m_context.dataFolder);
+  QStringList lines = linesOf(data.filePath(AppPaths::oldLog(repository))) +
+                      linesOf(data.filePath(AppPaths::log(repository)));
+  std::ranges::reverse(lines);
+  return lines;
+}
+
+bool SyncService::allows(const Slot &slot, SyncTrigger trigger) {
+  const SyncSettings &sync = slot.repository.sync;
+  if (sync.remoteUrl.isEmpty() || slot.removed) {
+    return false;
+  }
+  if (trigger == SyncTrigger::Button) {
+    return true;
+  }
+  if (slot.state == SyncState::Blocked) {
+    return false;
+  }
+  switch (trigger) {
+  case SyncTrigger::AppStart:
+    return sync.triggers.appStart;
+  case SyncTrigger::Refresh:
+    return sync.triggers.refresh;
+  case SyncTrigger::Save:
+    return sync.triggers.save;
+  case SyncTrigger::Schedule:
+    return sync.triggers.schedule;
+  case SyncTrigger::Button:
+    break;
+  }
+  return true;
+}
+
+void SyncService::arm(Slot &slot) {
+  const SyncSettings &sync = slot.repository.sync;
+  if (sync.remoteUrl.isEmpty() || !sync.triggers.schedule) {
+    slot.scheduleTimer->stop();
+    return;
+  }
+  const QUuid id = slot.repository.id;
+  slot.scheduleTimer->start(std::chrono::minutes(sync.intervalMinutes),
+                            [this, id] {
+                              request(id, SyncTrigger::Schedule);
+                              if (const auto found = m_slots.value(id)) {
+                                arm(*found);
+                              }
+                            });
+}
+
+void SyncService::start(QUuid repository) {
+  const std::shared_ptr<Slot> slot = m_slots.value(repository);
+  slot->busy = true;
+  setState(*slot, SyncState::Queued);
+  m_context.host->beforeSync(repository).then(this, [this, repository] {
+    const std::shared_ptr<Slot> current = m_slots.value(repository);
+    if (!current || current->removed) {
+      finish(repository, std::unexpected(tr("The repository is gone")));
+      return;
+    }
+    const SyncSettings &sync = current->repository.sync;
+    if (sync.credential != CredentialKind::Password) {
+      run(repository, {});
+      return;
+    }
+    m_context.secrets->read(passwordKey(repository))
+        .then(this, [this, repository, userName = sync.userName](
+                        const std::expected<QString, QString> &secret) {
+          if (!secret) {
+            finish(repository, std::unexpected(secret.error()));
+            return;
+          }
+          run(repository, {.userName = userName, .password = *secret});
+        });
+  });
+}
+
+void SyncService::run(QUuid repository, const GitLogin &login) {
+  const std::shared_ptr<Slot> slot = m_slots.value(repository);
+  setState(*slot, SyncState::Running);
+  const SyncSettings &sync = slot->repository.sync;
+  const QDir data(m_context.dataFolder);
+  const SyncJob job{
+      .folder = data.filePath(AppPaths::repository(repository)),
+      .log = data.filePath(AppPaths::log(repository)),
+      .oldLog = data.filePath(AppPaths::oldLog(repository)),
+      .options = {.branch = sync.branch,
+                  .message = sync.commitMessage,
+                  .committer = {.name = sync.committerName,
+                                .email = sync.committerEmail},
+                  .now = m_context.clock()},
+      .login = login,
+      .cancel = slot->cancel,
+      .progress =
+          [progress = m_context.progress, repository](const GitProgress &step) {
+            if (progress) {
+              progress(repository, step);
+            }
+          },
+  };
+  QtConcurrent::run(&m_pool, [job] { return ::run(job); })
+      .then(this, [this, repository](
+                      const std::expected<GitSyncResult, QString> &result) {
+        finish(repository, result);
+      });
+}
+
+void SyncService::finish(QUuid repository,
+                         const std::expected<GitSyncResult, QString> &result) {
+  const std::shared_ptr<Slot> slot = m_slots.value(repository);
+  if (!slot) {
+    return;
+  }
+  slot->busy = false;
+  if (slot->removed) {
+    m_slots.remove(repository);
+    return;
+  }
+  if (!result) {
+    slot->error = result.error();
+    setState(*slot, SyncState::Failed);
+  } else if (result->blocked) {
+    slot->guard = result->guard;
+    setState(*slot, SyncState::Blocked);
+  } else {
+    QStringList changed;
+    changed.reserve(result->received.size());
+    for (const GitFileChange &change : result->received) {
+      changed.append(change.path);
+    }
+    if (!changed.isEmpty()) {
+      m_context.host->afterSync(repository, changed);
+    }
+    setState(*slot, SyncState::Idle);
+  }
+  if (const std::optional<SyncTrigger> again = std::exchange(slot->again, {})) {
+    enqueue(repository, *again);
+  }
+}
+
+void SyncService::setState(Slot &slot, SyncState state) {
+  if (slot.state == state) {
+    return;
+  }
+  slot.state = state;
+  Q_EMIT stateChanged(slot.repository.id);
+}

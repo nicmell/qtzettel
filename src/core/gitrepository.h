@@ -35,7 +35,8 @@ struct GitSyncOptions {
   QString branch;
   // GIT-05: the commit message, with the variables of replaceVariables().
   QString message;
-  // The author and the committer. An empty name commits as QtZettel.
+  // The author and the committer. An empty name commits as QtZettel, and an
+  // empty email as qtzettel@localhost, because libgit2 refuses both.
   GitIdentity committer;
   // The time of the commit and of the date patterns of the message.
   QDateTime now;

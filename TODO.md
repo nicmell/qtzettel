@@ -47,7 +47,7 @@ starts.
 - [ ] Phase 7: Git over HTTPS (`plans/phase-7-git.md`)
   - [x] Step 24: `GitRepository`
   - [x] Step 25: credentials and `SecretStore`
-  - [ ] Step 28: `SyncService`
+  - [x] Step 28: `SyncService`
   - [ ] Step 29: sync interface
 - [ ] Phase 8: GitHub (`plans/phase-8-github.md`)
   - [ ] Step 30: `GitHubClient`

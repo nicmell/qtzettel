@@ -237,6 +237,7 @@ private Q_SLOTS:
   void refusedPushKeepsTheLocalCommit();
   void cloneWithNoBranchUsesTheRemoteDefault();
   void commitMessageHasTheDate();
+  void syncWithNoCommitterCommits();
   void noChangeMakesNoCommit();
   void ignoredFilesStayLocal();
   void temporaryFileOfASaveStaysLocal();
@@ -448,6 +449,21 @@ void tst_GitRepository::commitMessageHasTheDate() {
   QVERIFY2(synced, errorOf(synced).constData());
 
   QCOMPARE(remote.headMessage().trimmed(), u"Sync 2026-03-05 09:15"_s);
+}
+
+void tst_GitRepository::syncWithNoCommitterCommits() {
+  const Remote remote;
+  QVERIFY(remote.isValid() && remote.make());
+  auto first = remote.firstDevice();
+  QVERIFY2(first, errorOf(first).constData());
+  QVERIFY(writeFile(remote.device(u"a/b.md"_s), "b"));
+  GitSyncOptions options = syncOptions();
+  options.committer = {};
+
+  const auto synced = first->sync(options, {});
+
+  QVERIFY2(synced, errorOf(synced).constData());
+  QCOMPARE(remote.remoteFiles(), (QStringList{u"a.md"_s, u"b.md"_s}));
 }
 
 void tst_GitRepository::noChangeMakesNoCommit() {

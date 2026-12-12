@@ -395,9 +395,12 @@ std::expected<OwnedSignature, QString>
 signatureOf(const GitSyncOptions &options) {
   const QString name =
       options.committer.name.isEmpty() ? u"QtZettel"_s : options.committer.name;
+  const QString email = options.committer.email.isEmpty()
+                            ? u"qtzettel@localhost"_s
+                            : options.committer.email;
   git_signature *signature = nullptr;
   if (git_signature_new(&signature, name.toUtf8().constData(),
-                        options.committer.email.toUtf8().constData(),
+                        email.toUtf8().constData(),
                         options.now.toSecsSinceEpoch(),
                         options.now.offsetFromUtc() / secondsPerMinute) != 0) {
     return failure();
@@ -715,6 +718,9 @@ std::expected<PushResult, QString> push(git_repository *repository,
                                         const GitTransfer &transfer,
                                         Exchange &exchange) {
   report(transfer, {.stage = GitStage::Push, .done = 0, .total = 0});
+  if (isCancelled(transfer)) {
+    return std::unexpected(cancelled());
+  }
   const auto local = localBranch(repository);
   const auto remote = origin(repository);
   if (!local || !remote) {

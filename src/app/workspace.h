@@ -11,6 +11,7 @@
 #include "recyclebin.h"
 #include "repository.h"
 #include "snippetstore.h"
+#include "syncservice.h"
 
 #include <QDateTime>
 #include <QFuture>
@@ -159,7 +160,7 @@ struct NoteSearch {
 // destroys the registry, the store, the index, the local state and the bin.
 // Each change of the notes updates the store, the index and the local state
 // together.
-class Workspace : public QObject {
+class Workspace : public QObject, public SyncHost {
   Q_OBJECT
   QML_ELEMENT
   QML_UNCREATABLE("main.cpp makes the workspace")
@@ -278,6 +279,11 @@ public:
   void requestSearch(const AttributeValue &value);
   // For tests: runs `task` on the worker thread, after the work before it.
   void runOnWorker(std::function<void()> task);
+
+  // The editor saves, and the future ends after its save.
+  QFuture<void> beforeSync(QUuid repository) override;
+  // SYNC-11: reads the changed notes of the open repository again.
+  void afterSync(QUuid repository, const QStringList &changed) override;
 
   [[nodiscard]] QFuture<std::expected<FolderContent, QString>>
   listFolder(const QString &folder, NoteOrder order);

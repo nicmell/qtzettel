@@ -24,11 +24,13 @@ qt_add_library(qtzettel_core STATIC
     searchquery.cpp searchquery.h
     secretstore.cpp secretstore.h
     snippetstore.cpp snippetstore.h
+    syncservice.cpp syncservice.h
     sqlconnection.cpp sqlconnection.h
     tasks.cpp tasks.h
     textkey.h
     textops.cpp textops.h
     textvariables.cpp textvariables.h
+    timer.cpp timer.h
     triggerdetector.cpp triggerdetector.h
 )
 target_include_directories(qtzettel_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

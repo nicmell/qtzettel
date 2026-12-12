@@ -931,6 +931,33 @@ QString pathAfter(const QString &path, const PathChange &change) {
 
 } // namespace
 
+namespace {
+
+// SYNC-11: reads the notes that a sync changed again.
+std::expected<NotesChange, QString> indexAfterSync(WorkerState &state,
+                                                   QUuid repository,
+                                                   const QStringList &changed) {
+  if (!state.open || state.open->repository.id != repository) {
+    return NotesChange{};
+  }
+  NoteIndex &index = state.open->index;
+  // A new configuration changes what the index holds of each note.
+  if (changed.contains(RepositoryConfig::filePath())) {
+    if (const auto scanned = index.scan(); !scanned) {
+      return std::unexpected(scanned.error());
+    }
+    return NotesChange{};
+  }
+  for (const QString &path : changed) {
+    if (const auto updated = index.updateNote(path); !updated) {
+      return std::unexpected(updated.error());
+    }
+  }
+  return NotesChange{};
+}
+
+} // namespace
+
 Workspace::Workspace(const QString &dataFolder, Clock clock, QObject *parent)
     : QObject(parent), m_paths(dataFolder), m_clock(clock),
       m_state(std::make_unique<WorkerState>(
@@ -1055,6 +1082,28 @@ Workspace::saveRepository(const RepositorySettings &settings) {
 void Workspace::runOnWorker(std::function<void()> task) {
   onWorker(m_pool, *m_state,
            [job = std::move(task)](const WorkerState &) { job(); });
+}
+
+QFuture<void> Workspace::beforeSync(QUuid) {
+  Q_EMIT aboutToChangeNote();
+  return onWorker(m_pool, *m_state, [](const WorkerState &) {});
+}
+
+void Workspace::afterSync(QUuid repository, const QStringList &changed) {
+  if (repository != m_repository.id) {
+    return;
+  }
+  onWorker(m_pool, *m_state,
+           [repository, changed](WorkerState &state) {
+             return indexAfterSync(state, repository, changed);
+           })
+      .then(this,
+            [this, changed](const std::expected<NotesChange, QString> &change) {
+              finish(change);
+              if (changed.contains(m_note.path)) {
+                reloadNote(m_note.path);
+              }
+            });
 }
 
 void Workspace::requestSearch(const AttributeValue &value) {
