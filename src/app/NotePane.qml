@@ -5,7 +5,7 @@ import QtQuick.Layouts
 import QtUiLib
 import QtUiLib.Theme
 
-// The open note, in view mode.
+// The open note, in view mode or in edit mode.
 Page {
     id: pane
 
@@ -14,11 +14,13 @@ Page {
     required property bool showsBackButton
     required property bool showsRightPanelButton
     readonly property MapTokens maps: Theme.maps as MapTokens
+    // The first line of the editor when edit mode opened.
+    property int editorLine: -1
+    // EDIT-14
+    readonly property alias focusMode: editor.focusMode
 
     signal backRequested
     signal rightPanelRequested
-    // NOTE-03: phase 5 opens edit mode.
-    signal editRequested
     // LINK-05
     signal folderShown
     signal failed(message: string)
@@ -31,18 +33,59 @@ Page {
         findField.forceActiveFocus();
     }
 
+    // The next match in the mode that shows, or the one before it.
+    function findNext(backward: bool) {
+        if (editor.active)
+            editor.findNext(findField.text, regexSwitch.checked, backward);
+        else if (backward)
+            markdown.findPrevious();
+        else
+            markdown.findNext();
+    }
+
     function closeFind() {
         findBar.visible = false;
     }
 
     // NAV-27
     function showLine(line: int) {
-        markdown.showLine(line);
+        if (editor.active)
+            editor.showLine(line);
+        else
+            markdown.showLine(line);
+    }
+
+    // NOTE-02 and NOTE-03: a switch of mode keeps the first visible source
+    // line. With no scroll in edit mode, view mode comes back to its place.
+    function setEditing(editing: bool) {
+        if (editing === editor.active)
+            return;
+        if (editing) {
+            markdown.keepPlace();
+            pane.closeFind();
+            editor.active = true;
+            editor.showLine(markdown.keptLine);
+            pane.editorLine = editor.topLine();
+        } else {
+            const line = editor.topLine();
+            editor.active = false;
+            if (line !== pane.editorLine) {
+                markdown.keptLine = line;
+                markdown.keptOffset = 0;
+            }
+            markdown.showKeptPlace();
+        }
+    }
+
+    // EDIT-04
+    function leave() {
+        editor.leave();
     }
 
     objectName: "notePane"
 
     header: ToolBar {
+        visible: !pane.focusMode
         contentHeight: backButton.implicitHeight
 
         RowLayout {
@@ -67,9 +110,26 @@ Page {
                 Layout.fillWidth: true
             }
 
+            Label {
+                objectName: "saveState"
+                visible: editor.active
+                variant: Label.BodySmall
+                text: editor.saveState
+                color: pane.maps.colors.text.colorTextSecondary
+            }
+
+            // NOTE-02
+            BarButton {
+                objectName: "editButton"
+                enabled: pane.workspace.notePath !== ""
+                text: editor.active ? qsTr("View mode") : qsTr("Edit mode")
+                icon.source: editor.active ? "icons/eye.svg" : "icons/pencil-simple.svg"
+                onClicked: pane.setEditing(!editor.active)
+            }
+
             BarButton {
                 objectName: "findButton"
-                enabled: pane.workspace.notePath !== ""
+                enabled: pane.workspace.notePath !== "" && !editor.active
                 text: qsTr("Find in the note")
                 icon.source: "icons/magnifying-glass.svg"
                 onClicked: pane.openFind()
@@ -150,7 +210,7 @@ Page {
 
     Shortcut {
         sequences: [StandardKey.Find]
-        enabled: pane.visible && pane.workspace.notePath !== ""
+        enabled: pane.visible && pane.workspace.notePath !== "" && !editor.active
         onActivated: pane.openFind()
     }
 
@@ -166,62 +226,119 @@ Page {
             visible: false
             Layout.fillWidth: true
 
-            RowLayout {
+            ColumnLayout {
                 anchors.fill: parent
                 spacing: pane.maps.spacing.margin.marginXXS
 
-                TextField {
-                    id: findField
-
-                    objectName: "findField"
-                    placeholderText: qsTr("Find in the note")
+                RowLayout {
+                    spacing: pane.maps.spacing.margin.marginXXS
                     Layout.fillWidth: true
-                    onAccepted: markdown.findNext()
-                    Keys.onEscapePressed: pane.closeFind()
+
+                    TextField {
+                        id: findField
+
+                        objectName: "findField"
+                        placeholderText: qsTr("Find in the note")
+                        Layout.fillWidth: true
+                        onAccepted: pane.findNext(false)
+                        Keys.onEscapePressed: pane.closeFind()
+                    }
+
+                    Label {
+                        visible: findField.text !== "" && !editor.active
+                        variant: Label.BodySmall
+                        text: markdown.matchCount > 0 ? qsTr("%1 of %2").arg(markdown.currentMatch + 1).arg(markdown.matchCount) : qsTr("No match")
+                        color: pane.maps.colors.text.colorTextSecondary
+                    }
+
+                    BarButton {
+                        enabled: editor.active ? findField.text !== "" : markdown.matchCount > 0
+                        text: qsTr("Previous match")
+                        icon.source: "icons/caret-up.svg"
+                        onClicked: pane.findNext(true)
+                    }
+
+                    BarButton {
+                        objectName: "nextMatchButton"
+                        enabled: editor.active ? findField.text !== "" : markdown.matchCount > 0
+                        text: qsTr("Next match")
+                        icon.source: "icons/caret-down.svg"
+                        onClicked: pane.findNext(false)
+                    }
+
+                    BarButton {
+                        text: qsTr("End the search")
+                        icon.source: "icons/x.svg"
+                        onClicked: pane.closeFind()
+                    }
                 }
 
-                Label {
-                    visible: findField.text !== ""
-                    variant: Label.BodySmall
-                    text: markdown.matchCount > 0 ? qsTr("%1 of %2").arg(markdown.currentMatch + 1).arg(markdown.matchCount) : qsTr("No match")
-                    color: pane.maps.colors.text.colorTextSecondary
-                }
+                // The replace of edit mode, with regular expressions and an
+                // empty replacement.
+                RowLayout {
+                    visible: editor.active
+                    spacing: pane.maps.spacing.margin.marginXXS
+                    Layout.fillWidth: true
 
-                BarButton {
-                    enabled: markdown.matchCount > 0
-                    text: qsTr("Previous match")
-                    icon.source: "icons/caret-up.svg"
-                    onClicked: markdown.findPrevious()
-                }
+                    TextField {
+                        id: replaceField
 
-                BarButton {
-                    objectName: "nextMatchButton"
-                    enabled: markdown.matchCount > 0
-                    text: qsTr("Next match")
-                    icon.source: "icons/caret-down.svg"
-                    onClicked: markdown.findNext()
-                }
+                        objectName: "replaceField"
+                        placeholderText: qsTr("Replace with")
+                        Layout.fillWidth: true
+                        Keys.onEscapePressed: pane.closeFind()
+                    }
 
-                BarButton {
-                    text: qsTr("End the search")
-                    icon.source: "icons/x.svg"
-                    onClicked: pane.closeFind()
+                    Switch {
+                        id: regexSwitch
+
+                        objectName: "regexSwitch"
+                        text: qsTr("Regular expression")
+                    }
+
+                    Button {
+                        objectName: "replaceButton"
+                        enabled: findField.text !== ""
+                        text: qsTr("Replace")
+                        onClicked: editor.replace(findField.text, replaceField.text, regexSwitch.checked)
+                    }
+
+                    Button {
+                        objectName: "replaceAllButton"
+                        enabled: findField.text !== ""
+                        text: qsTr("Replace all")
+                        onClicked: editor.replaceAll(findField.text, replaceField.text, regexSwitch.checked)
+                    }
                 }
             }
         }
 
-        MarkdownView {
-            id: markdown
-
-            workspace: pane.workspace
-            configuration: pane.configuration
-            findText: findBar.visible ? findField.text : ""
+        StackLayout {
+            currentIndex: editor.active ? 1 : 0
             Layout.fillWidth: true
             Layout.fillHeight: true
-            onEditRequested: pane.editRequested()
-            onFolderShown: pane.folderShown()
-            onFailed: message => pane.failed(message)
-            onNotified: message => pane.notified(message)
+
+            MarkdownView {
+                id: markdown
+
+                workspace: pane.workspace
+                configuration: pane.configuration
+                findText: findBar.visible && !editor.active ? findField.text : ""
+                onEditRequested: pane.setEditing(true)
+                onFolderShown: pane.folderShown()
+                onFailed: message => pane.failed(message)
+                onNotified: message => pane.notified(message)
+            }
+
+            NoteEditor {
+                id: editor
+
+                workspace: pane.workspace
+                configuration: pane.configuration
+                onFailed: message => pane.failed(message)
+                onNotified: message => pane.notified(message)
+                onFindRequested: pane.openFind()
+            }
         }
     }
 

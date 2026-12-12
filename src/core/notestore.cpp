@@ -34,30 +34,34 @@ QByteArray encodedAs(QString text,
   return encoder.encode(text);
 }
 
+QByteArray encoded(QStringView text, const NoteFile &file) {
+  QString lines = text.toString();
+  if (file.lineEnding == LineEnding::CrLf) {
+    lines.replace(u'\n', u"\r\n"_s);
+  }
+  return encodedAs(std::move(lines), file.byteOrderMark);
+}
+
 Note decoded(QByteArrayView bytes, const NoteStamp &stamp) {
   const std::optional<QStringConverter::Encoding> byteOrderMark =
       QStringConverter::encodingForData(bytes);
   QStringDecoder decoder(byteOrderMark.value_or(QStringConverter::Utf8),
                          QStringDecoder::Flag::Stateless);
-  QString text = decoder.decode(bytes);
-  const bool lossless = encodedAs(text, byteOrderMark) == bytes;
-  const qsizetype newline = text.indexOf(u'\n');
-  const bool crlf = newline > 0 && text.at(newline - 1) == u'\r';
+  const QString raw = decoder.decode(bytes);
+  const qsizetype newline = raw.indexOf(u'\n');
+  const bool crlf = newline > 0 && raw.at(newline - 1) == u'\r';
+  QString text = raw;
   text.replace(u"\r\n"_s, u"\n"_s);
-  return {.text = text,
-          .file = {.stamp = stamp,
-                   .lineEnding = crlf ? LineEnding::CrLf : LineEnding::Lf,
-                   .byteOrderMark = byteOrderMark,
-                   .lossless = lossless}};
-}
-
-QByteArray encoded(QStringView text, const NoteFile &file) {
-  QString lines = text.toString();
-  lines.replace(u"\r\n"_s, u"\n"_s);
-  if (file.lineEnding == LineEnding::CrLf) {
-    lines.replace(u'\n', u"\r\n"_s);
-  }
-  return encodedAs(std::move(lines), file.byteOrderMark);
+  NoteFile file{.stamp = stamp,
+                .lineEnding = crlf ? LineEnding::CrLf : LineEnding::Lf,
+                .byteOrderMark = byteOrderMark,
+                .lossless = true,
+                .mixedLineEndings = false};
+  // A save gives each line the ending of the first one.
+  file.lossless = encoded(text, file) == bytes;
+  file.mixedLineEndings =
+      !file.lossless && encodedAs(raw, byteOrderMark) == bytes;
+  return {.text = text, .file = file};
 }
 
 bool changedSince(const StorageKit::Dir &root, const QString &path,
@@ -338,7 +342,10 @@ std::expected<std::variant<NoteStamp, ConflictCopy>, QString>
 NoteStore::save(const QString &path, QStringView text, const NoteFile &file) {
   if (!file.lossless) {
     return std::unexpected(
-        tr("%1 is not valid text, so it is read-only").arg(path));
+        file.mixedLineEndings
+            ? tr("%1 ends its lines in different ways, so it is read-only")
+                  .arg(path)
+            : tr("%1 is not valid text, so it is read-only").arg(path));
   }
   const QByteArray bytes = encoded(text, file);
   if (changedSince(m_root, path, file.stamp)) {
@@ -353,10 +360,14 @@ NoteStore::save(const QString &path, QStringView text, const NoteFile &file) {
     const QString copy =
         pathIn(folder, names->takeFileName(FileNames::conflictCopyName(
                            nameOf(path), m_clock())));
-    if (const auto written = safeWrite(m_root, copy, bytes); !written) {
+    const auto written = safeWrite(m_root, copy, bytes);
+    if (!written) {
       return std::unexpected(written.error());
     }
-    return ConflictCopy{.path = copy};
+    return ConflictCopy{.path = copy,
+                        .stamp = {.size = bytes.size(),
+                                  .modified = *written,
+                                  .hash = hashOf(bytes)}};
   }
   const auto modified = safeWrite(m_root, path, bytes);
   if (!modified) {
@@ -366,7 +377,8 @@ NoteStore::save(const QString &path, QStringView text, const NoteFile &file) {
       .size = bytes.size(), .modified = *modified, .hash = hashOf(bytes)};
 }
 
-std::expected<QString, QString> NoteStore::createNote(const NewNote &note) {
+std::expected<QString, QString>
+NoteStore::createNote(const NewNote &note, const std::optional<QString> &text) {
   if (note.title.trimmed().isEmpty() && m_properties.dateFormat.isEmpty()) {
     return std::unexpected(tr("A new note needs a title"));
   }
@@ -378,12 +390,14 @@ std::expected<QString, QString> NoteStore::createNote(const NewNote &note) {
   const NewNoteName name =
       FileNames::newNoteName(note.title, m_properties, now);
   QString path = pathIn(note.folder, names->takeFileName(name.fileName));
-  const QString text =
-      replaceVariables(m_properties.defaultText, {.title = note.title,
-                                                  .id = name.id,
-                                                  .fileName = nameOf(path),
-                                                  .now = now});
-  if (const auto written = safeWrite(m_root, path, text.toUtf8()); !written) {
+  const QString content = text ? *text
+                               : replaceVariables(m_properties.defaultText,
+                                                  {.title = note.title,
+                                                   .id = name.id,
+                                                   .fileName = nameOf(path),
+                                                   .now = now});
+  if (const auto written = safeWrite(m_root, path, content.toUtf8());
+      !written) {
     return std::unexpected(written.error());
   }
   return path;

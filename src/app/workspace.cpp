@@ -51,6 +51,15 @@ struct NoteRead {
   QList<NoteStamp> earlier;
 };
 
+// The last save of the editor: the stamp of the read that its text starts
+// from, and the stamp of what it wrote.
+struct EditorSave {
+  QUuid repository;
+  QString path;
+  NoteStamp from;
+  NoteStamp written;
+};
+
 } // namespace
 
 struct WorkerState {
@@ -60,6 +69,9 @@ struct WorkerState {
   std::optional<OpenRepository> open;
   // A task tap saves over it.
   std::optional<NoteRead> note;
+  // The editor sends each save with the read that its text starts from, also
+  // before it hears of the save before it.
+  std::optional<EditorSave> editorSave;
 };
 
 namespace {
@@ -524,6 +536,8 @@ std::expected<NoteContent, QString> readOn(WorkerState &state,
       .openCount = openCounts->value(path),
       .links = std::move(*links),
       .images = {},
+      // Best effort: a note opens also without its editor state.
+      .editor = open.state.editorState(path).value_or(EditorState{}),
   };
   content.metadata =
       readMetadata({.fileName = nameOf(path),
@@ -580,6 +594,89 @@ std::expected<NoteContent, QString> toggleOn(WorkerState &state,
     state.note->earlier = std::move(earlier);
   }
   return read;
+}
+
+// What the worker did for a save of the editor.
+struct EditorSaveDone {
+  std::expected<std::variant<NoteStamp, ConflictCopy>, QString> saved;
+  // The open note, read again after the save.
+  std::optional<NoteContent> note;
+  // An error after the save, which kept the text.
+  QString error;
+};
+
+// The read that a save of the editor checks: the one that its text starts
+// from, or what the save before it wrote.
+NoteFile baseOf(const WorkerState &state, const NoteEdit &edit) {
+  NoteFile file = edit.file;
+  if (state.editorSave && state.editorSave->repository == edit.repository &&
+      state.editorSave->path == edit.path &&
+      state.editorSave->from == edit.file.stamp) {
+    file.stamp = state.editorSave->written;
+  }
+  return file;
+}
+
+std::expected<std::variant<NoteStamp, ConflictCopy>, QString>
+saveIn(WorkerState &state, NoteStore &store, const NoteEdit &edit) {
+  auto saved = store.save(edit.path, edit.text, baseOf(state, edit));
+  if (saved) {
+    if (const auto *stamp = std::get_if<NoteStamp>(&*saved)) {
+      state.editorSave = EditorSave{.repository = edit.repository,
+                                    .path = edit.path,
+                                    .from = edit.file.stamp,
+                                    .written = *stamp};
+    }
+  }
+  return saved;
+}
+
+EditorSaveDone saveOn(WorkerState &state, const NoteEdit &edit) {
+  if (!state.open) {
+    return {.saved = std::unexpected(noRepository()),
+            .note = std::nullopt,
+            .error = {}};
+  }
+  OpenRepository &open = *state.open;
+  // The repository closed after the edit: its index reads the note at its
+  // next open.
+  if (edit.repository != open.repository.id) {
+    const auto repository = repositoryWithId(state, edit.repository);
+    if (!repository) {
+      return {.saved = std::unexpected(repository.error()),
+              .note = std::nullopt,
+              .error = {}};
+    }
+    NoteStore store(rootOf(state.paths, repository->id), repository->properties,
+                    state.clock);
+    return {
+        .saved = saveIn(state, store, edit), .note = std::nullopt, .error = {}};
+  }
+  EditorSaveDone done{.saved = saveIn(state, open.store, edit),
+                      .note = std::nullopt,
+                      .error = {}};
+  if (!done.saved) {
+    return done;
+  }
+  QStringList changed{edit.path};
+  if (const auto *copy = std::get_if<ConflictCopy>(&*done.saved)) {
+    changed.append(copy->path);
+  }
+  for (const QString &path : std::as_const(changed)) {
+    if (const auto updated = open.index.updateNote(path);
+        !updated && done.error.isEmpty()) {
+      done.error = updated.error();
+    }
+  }
+  if (state.note && state.note->path == edit.path) {
+    auto read = readOn(state, edit.path);
+    if (read) {
+      done.note = *std::move(read);
+    } else if (done.error.isEmpty()) {
+      done.error = read.error();
+    }
+  }
+  return done;
 }
 
 std::expected<NotesChange, QString> createOn(WorkerState &state,
@@ -836,12 +933,13 @@ QString pathAfter(const QString &path, const PathChange &change) {
 
 Workspace::Workspace(const QString &dataFolder, Clock clock, QObject *parent)
     : QObject(parent), m_paths(dataFolder), m_clock(clock),
-      m_state(
-          std::make_unique<WorkerState>(WorkerState{.paths = m_paths,
-                                                    .clock = std::move(clock),
-                                                    .registry = std::nullopt,
-                                                    .open = std::nullopt,
-                                                    .note = std::nullopt})) {
+      m_state(std::make_unique<WorkerState>(
+          WorkerState{.paths = m_paths,
+                      .clock = std::move(clock),
+                      .registry = std::nullopt,
+                      .open = std::nullopt,
+                      .note = std::nullopt,
+                      .editorSave = std::nullopt})) {
   m_pool.setMaxThreadCount(1);
   m_pool.setExpiryTimeout(-1);
   start();
@@ -865,6 +963,7 @@ void Workspace::setRepositoryId(const QString &id) {
   if (repository == m_repository.id) {
     return;
   }
+  Q_EMIT aboutToChangeNote();
   onWorker(m_pool, *m_state, [repository](WorkerState &state) {
     const auto found = repositoryWithId(state, repository);
     return found ? switchOn(state, *found) : viewOf(state, found.error());
@@ -975,6 +1074,7 @@ void Workspace::setFolder(const QString &folder) {
 QString Workspace::notePath() const { return m_note.path; }
 
 void Workspace::setNotePath(const QString &path) {
+  Q_EMIT aboutToChangeNote();
   if (path.isEmpty()) {
     closeNote();
     return;
@@ -1014,6 +1114,7 @@ int Workspace::noteLoad() const { return m_noteLoad; }
 QDateTime Workspace::now() const { return m_clock(); }
 
 void Workspace::toggleTask(int line) {
+  Q_EMIT aboutToChangeNote();
   onWorker(m_pool, *m_state,
            [shown = NoteRead{.path = m_note.path,
                              .text = m_note.text,
@@ -1032,6 +1133,38 @@ void Workspace::toggleTask(int line) {
         }
         if (note->path == m_note.path) {
           showNote(*note);
+        }
+      });
+}
+
+QFuture<std::expected<std::variant<NoteStamp, ConflictCopy>, QString>>
+Workspace::saveNote(const NoteEdit &edit) {
+  return onWorker(m_pool, *m_state,
+                  [edit](WorkerState &state) { return saveOn(state, edit); })
+      .then(this, [this, request = m_noteRequest](EditorSaveDone done) {
+        Q_EMIT notesChanged();
+        if (!done.error.isEmpty()) {
+          Q_EMIT failed(done.error);
+        }
+        if (done.note && request == m_noteRequest &&
+            done.note->path == m_note.path) {
+          showNote(*done.note);
+        }
+        return std::move(done.saved);
+      });
+}
+
+void Workspace::setEditorState(const QString &path, EditorState state) {
+  onWorker(m_pool, *m_state,
+           [path, state](WorkerState &worker) -> std::expected<void, QString> {
+             if (!worker.open) {
+               return std::unexpected(noRepository());
+             }
+             return worker.open->state.setEditorState(path, state);
+           })
+      .then(this, [this](const std::expected<void, QString> &stored) {
+        if (!stored) {
+          Q_EMIT failed(stored.error());
         }
       });
 }
@@ -1079,6 +1212,31 @@ void Workspace::createNote(const NewNote &note) {
   });
 }
 
+QFuture<std::expected<QString, QString>>
+Workspace::addNote(const NewNote &note, const std::optional<QString> &text) {
+  return onWorker(
+             m_pool, *m_state,
+             [note,
+              text](WorkerState &state) -> std::expected<QString, QString> {
+               if (!state.open) {
+                 return std::unexpected(noRepository());
+               }
+               auto path = state.open->store.createNote(note, text);
+               if (!path) {
+                 return std::unexpected(path.error());
+               }
+               if (const auto updated = state.open->index.updateNote(*path);
+                   !updated) {
+                 return std::unexpected(updated.error());
+               }
+               return *std::move(path);
+             })
+      .then(this, [this](std::expected<QString, QString> path) {
+        Q_EMIT notesChanged();
+        return path;
+      });
+}
+
 void Workspace::createFleetingNote() {
   onWorker(m_pool, *m_state, [folder = m_folder](WorkerState &state) {
     const bool dated =
@@ -1111,6 +1269,7 @@ void Workspace::makeFolder(const QString &name) {
 }
 
 void Workspace::rename(const Renaming &renaming) {
+  Q_EMIT aboutToChangeNote();
   onWorker(m_pool, *m_state, [renaming](WorkerState &state) {
     return renameOn(state, renaming);
   }).then(this, [this](const std::expected<NotesChange, QString> &change) {
@@ -1119,6 +1278,7 @@ void Workspace::rename(const Renaming &renaming) {
 }
 
 void Workspace::moveToBin(const QStringList &paths) {
+  Q_EMIT aboutToChangeNote();
   onWorker(m_pool, *m_state, [paths](WorkerState &state) {
     return binOn(state, paths);
   }).then(this, [this](const std::expected<NotesChange, QString> &change) {
@@ -1128,6 +1288,7 @@ void Workspace::moveToBin(const QStringList &paths) {
 
 void Workspace::changeFrontmatter(const QStringList &paths,
                                   const FrontmatterChange &change) {
+  Q_EMIT aboutToChangeNote();
   onWorker(m_pool, *m_state, [paths, change](WorkerState &state) {
     return changeAllOn(state, paths, change);
   }).then(this, [this](const std::expected<NotesChange, QString> &result) {
@@ -1136,6 +1297,7 @@ void Workspace::changeFrontmatter(const QStringList &paths,
 }
 
 void Workspace::transfer(const Transfer &transfer) {
+  Q_EMIT aboutToChangeNote();
   onWorker(m_pool, *m_state, [transfer](WorkerState &state) {
     return transferOn(state, transfer);
   }).then(this, [this](const std::expected<NotesChange, QString> &change) {
@@ -1232,6 +1394,33 @@ QFuture<std::expected<QList<BinItem>, QString>> Workspace::binItems() {
         }
         return state.open->bin.items();
       });
+}
+
+QFuture<std::expected<QList<IndexedNote>, QString>> Workspace::allNotes() {
+  return onWorker(m_pool, *m_state,
+                  [](const WorkerState &state)
+                      -> std::expected<QList<IndexedNote>, QString> {
+                    if (!state.open) {
+                      return std::unexpected(noRepository());
+                    }
+                    return state.open->index.allNotes();
+                  });
+}
+
+QFuture<std::expected<QList<Snippet>, QString>> Workspace::snippets() {
+  return onWorker(m_pool, *m_state, [](const WorkerState &state) {
+    return SnippetStore::load(state.paths);
+  });
+}
+
+void Workspace::saveSnippets(const QList<Snippet> &snippets) {
+  onWorker(m_pool, *m_state, [snippets](const WorkerState &state) {
+    return SnippetStore::save(state.paths, snippets);
+  }).then(this, [this](const std::expected<void, QString> &saved) {
+    if (!saved) {
+      Q_EMIT failed(saved.error());
+    }
+  });
 }
 
 QFuture<std::expected<QStringList, QString>>

@@ -96,6 +96,8 @@ public:
   [[nodiscard]] std::expected<QList<IndexedNote>, QString>
   notesIn(const QString &folder, NoteOrder order,
           const OpenCounts &openCounts) const;
+  // Each note of the repository.
+  [[nodiscard]] std::expected<QList<IndexedNote>, QString> allNotes() const;
   // Q-14: the notes with `bookmark: true` or `star: true`.
   [[nodiscard]] std::expected<QList<IndexedNote>, QString>
   bookmarkedNotes() const;

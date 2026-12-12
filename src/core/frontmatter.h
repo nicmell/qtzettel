@@ -49,6 +49,8 @@ public:
   // is on line 0. A block with a line that is not a key ends at its closing
   // line, as a good block does.
   static Frontmatter parse(QStringView text);
+  // A line of `---`, which opens and closes the block.
+  static bool isFence(QStringView line);
 
   // The lines of the block with its two `---` lines: the body starts at this
   // line. 0 for a text with no block.

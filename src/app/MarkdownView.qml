@@ -28,7 +28,7 @@ ListView {
     property int keptLine: -1
     property real keptOffset: 0
 
-    // NOTE-03: phase 5 opens edit mode.
+    // NOTE-03
     signal editRequested
     // LINK-05
     signal folderShown
@@ -52,6 +52,24 @@ ListView {
 
     function topRow(): int {
         return view.indexAt(1, view.contentY + view.topMargin + 1);
+    }
+
+    // Keeps the source line at the top in keptLine, and how far the view is
+    // scrolled into the row of that line in keptOffset.
+    function keepPlace() {
+        const row = view.topRow();
+        const item = view.itemAtIndex(row);
+        view.keptLine = document.lineAt(row);
+        view.keptOffset = item ? view.contentY - item.y : 0;
+    }
+
+    // Shows the kept line at the top, at the kept offset in its row.
+    function showKeptPlace() {
+        const row = document.rowForLine(view.keptLine);
+        view.showRow(row);
+        const item = view.itemAtIndex(row);
+        if (item && document.lineAt(row) === view.keptLine)
+            view.contentY = item.y + view.keptOffset;
     }
 
     function zoomBy(factor: real) {
@@ -93,6 +111,7 @@ ListView {
 
         workspace: view.workspace
         configuration: view.configuration
+        shown: view.visible
         linkColor: view.maps.colors.colorLink
         invalidLinkColor: view.maps.colors.status.colorErrorText
         markColor: view.maps.colors.status.colorWarningBg
@@ -100,22 +119,12 @@ ListView {
         spoilerColor: view.maps.colors.text.colorTextTertiary
         matchColor: view.maps.colors.highlight.bg
         currentMatchColor: view.maps.colors.highlight.activeBg
-        onModelAboutToBeReset: {
-            const row = view.topRow();
-            const item = view.itemAtIndex(row);
-            view.keptLine = document.lineAt(row);
-            view.keptOffset = item ? view.contentY - item.y : 0;
-        }
+        onModelAboutToBeReset: view.keepPlace()
         onRowsRebuilt: sameNote => {
-            if (!sameNote) {
+            if (sameNote)
+                view.showKeptPlace();
+            else
                 view.positionViewAtBeginning();
-                return;
-            }
-            const row = document.rowForLine(view.keptLine);
-            view.showRow(row);
-            const item = view.itemAtIndex(row);
-            if (item && document.lineAt(row) === view.keptLine)
-                view.contentY = item.y + view.keptOffset;
         }
         onFindChanged: {
             if (document.currentMatchRow >= 0)

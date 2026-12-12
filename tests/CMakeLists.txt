@@ -8,10 +8,6 @@ target_link_libraries(tst_app PRIVATE
 qtzettel_checks(tst_app)
 qtzettel_add_test(tst_app)
 set_tests_properties(tst_app PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
-if(ANDROID)
-    # The offscreen platform looks for its fonts in a folder of the APK, which has none.
-    set_property(TEST tst_app APPEND PROPERTY ENVIRONMENT QT_QPA_FONTDIR=/system/fonts)
-endif()
 
 qt_add_executable(tst_libraries tst_libraries.cpp)
 target_link_libraries(tst_libraries PRIVATE qtzettel_core git2 md4c Qt6::Test)
@@ -41,17 +37,23 @@ function(qtzettel_ui_test name)
     qtzettel_add_test(${name})
 endfunction()
 
+qtzettel_ui_test(tst_editorcontroller)
+qtzettel_ui_test(tst_markdownhighlighter)
 qtzettel_ui_test(tst_notedocumentmodel)
 qtzettel_ui_test(tst_notelistmodel)
 qtzettel_ui_test(tst_repositorylistmodel)
 qtzettel_ui_test(tst_rightpanel)
+qtzettel_ui_test(tst_pickermodel)
+qtzettel_ui_test(tst_snippetmodel)
 qtzettel_ui_test(tst_viewer)
 qtzettel_ui_test(tst_workspace)
-set_tests_properties(tst_notedocumentmodel tst_viewer PROPERTIES
+set_tests_properties(tst_editorcontroller tst_markdownhighlighter tst_notedocumentmodel tst_viewer
+    PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_LOGGING_RULES=qt.qpa.fonts.warning=false")
 
 qtzettel_core_test(tst_filenames)
 qtzettel_core_test(tst_frontmatter)
+qtzettel_core_test(tst_linkformatter)
 qtzettel_core_test(tst_linkresolver)
 qtzettel_core_test(tst_markdownparser)
 qtzettel_core_test(tst_noteindex)
@@ -61,6 +63,9 @@ qtzettel_core_test(tst_recyclebin)
 qtzettel_core_test(tst_repositoryconfig)
 qtzettel_core_test(tst_repositoryregistry)
 qtzettel_core_test(tst_searchquery)
+qtzettel_core_test(tst_snippetstore)
+qtzettel_core_test(tst_textops)
+qtzettel_core_test(tst_triggerdetector)
 
 add_test(NAME qmlpreview-maps-app-qml COMMAND ${CMAKE_COMMAND}
     -DRSP=$<TARGET_PROPERTY:QtZettel,BINARY_DIR>/.rcc/qmlpreview/$<CONFIG>/QtZettel.rsp
@@ -77,4 +82,13 @@ if(ANDROID)
         -DAPK=${app_apk}
         -DFILES=${abi_libs}/libplugins_sqldrivers_qsqlite_${CMAKE_ANDROID_ARCH_ABI}.so
         -P ${PROJECT_SOURCE_DIR}/cmake/ApkContentsCheck.cmake)
+
+    # The offscreen platform looks for its fonts in a folder of the APK, which has none.
+    get_property(tests DIRECTORY PROPERTY TESTS)
+    foreach(test IN LISTS tests)
+        get_test_property(${test} ENVIRONMENT environment)
+        if("QT_QPA_PLATFORM=offscreen" IN_LIST environment)
+            set_property(TEST ${test} APPEND PROPERTY ENVIRONMENT QT_QPA_FONTDIR=/system/fonts)
+        endif()
+    endforeach()
 endif()

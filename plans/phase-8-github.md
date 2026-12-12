@@ -8,7 +8,11 @@ repository on GitHub. These are steps 30 and 31 of the version 1 plan.
 
 ## Before you start
 
-- Phases 0 to 7 are merged.
+- Phases 0 to 6 are merged, and phase 7 is in review. The lead corrects this plan at the fork
+  from the report of phase 7.
+- The branch `phase-8-github` starts from the tip of phase 7, in the main checkout. Before each
+  step, run `git fetch origin`, and merge `origin/main` if it has new commits.
+- Phase 7 syncs over HTTPS only. SSH comes in phase 9, after this phase.
 - Decision that applies: D11. The app uses a personal access token only. It has no OAuth flow.
 - Mockup: the drawing "Git e GitHub" of the version 1 plan, panels "GitHub account" and "Choose a
   repository".
@@ -133,7 +137,18 @@ remotes in temporary folders.
 | `syncAfterSignOutAsksForAToken` | After a sign-out, the sync fails with a libgit2 error text |
 | `titleOfACloneIsFree` | A clone of `notes` with a repository `notes` in the app makes two equal titles |
 
-Do one test by hand with a real token: sign in, list, clone, change a note, sync, and publish.
+### Checklist by hand
+
+The owner runs this list in one sitting, after the pull request of this phase merges. The pull
+requests of phases 7 and 8 merge without it. Write the list into the report, with the build to
+run and the steps:
+
+1. Phase 7: a repository with a real HTTPS remote and a token. Change a note, sync, and make sure
+   that the commit arrives on the remote. Change the note on the remote, sync, and make sure that
+   the change arrives in the app.
+2. Phase 8: sign in with a real token, list the repositories, clone one, change a note, sync, and
+   publish a local repository.
+3. Sign out, and make sure that the sync of a repository from GitHub asks for a token.
 
 ## Traps
 
@@ -158,5 +173,7 @@ Do one test by hand with a real token: sign in, list, clone, change a note, sync
 
 - The declarations of `GitHubClient`.
 - The headers and the API version that the documentation gave.
-- The result of the test by hand.
+- The checklist by hand for the owner.
 - Each difference from this plan, with its reason.
+- The surface that phase 9 uses: the credential kinds, the setup form, and the new public types
+  and their properties.

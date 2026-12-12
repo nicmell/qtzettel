@@ -10,6 +10,7 @@
 #include "notestore.h"
 #include "recyclebin.h"
 #include "repository.h"
+#include "snippetstore.h"
 
 #include <QDateTime>
 #include <QFuture>
@@ -27,6 +28,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <variant>
 
 struct WorkerState;
 
@@ -59,6 +61,17 @@ struct NoteContent {
   // VIEW-14: each image source of the note with no URI scheme, and the path of
   // its file in the repository, or an empty path for a missing file.
   QHash<QString, QString> images;
+  // EDIT-02: what edit mode kept of the note.
+  EditorState editor;
+};
+
+// The text of the editor for a note, and the read that the text starts from.
+struct NoteEdit {
+  // The repository of the note, which need not be the open one.
+  QUuid repository;
+  QString path;
+  QString text;
+  NoteFile file;
 };
 
 // NAV-04 and NAV-14: notes and folders of the open repository that go to a
@@ -206,6 +219,10 @@ public:
   void createNote(const QString &title);
   // Q-06: makes the note, and opens it.
   void createNote(const NewNote &note);
+  // EDIT-16 and LINK-15: makes the note with `text`, or with the default
+  // text, and leaves the open note open. Gives the path of the new note.
+  [[nodiscard]] QFuture<std::expected<QString, QString>>
+  addNote(const NewNote &note, const std::optional<QString> &text);
   // A note named after the clock, in the date format of the repository or in
   // yyyyMMddHHmmss.
   void createFleetingNote();
@@ -219,6 +236,14 @@ public:
   // copy. A note that the app read again after it keeps the change too, and
   // the tap fails and shows that read.
   void toggleTask(int line);
+  // NOTE-19 and NOTE-20: saves the text of the editor, or writes it to a
+  // conflict copy next to the note when the note changed after the read of
+  // `edit.file`. Updates the index, and reads the open note again.
+  [[nodiscard]] QFuture<
+      std::expected<std::variant<NoteStamp, ConflictCopy>, QString>>
+  saveNote(const NoteEdit &edit);
+  // EDIT-02
+  void setEditorState(const QString &path, EditorState state);
   // NAV-16: changes the line of one key of each note.
   void changeFrontmatter(const QStringList &paths,
                          const FrontmatterChange &change);
@@ -258,11 +283,20 @@ public:
   [[nodiscard]] QFuture<std::expected<QList<IndexedNote>, QString>>
   backlinks(const QString &path);
   [[nodiscard]] QFuture<std::expected<QList<BinItem>, QString>> binItems();
+  // Each note of the open repository.
+  [[nodiscard]] QFuture<std::expected<QList<IndexedNote>, QString>> allNotes();
+  // SNIP-01
+  [[nodiscard]] QFuture<std::expected<QList<Snippet>, QString>> snippets();
+  // SNIP-03
+  void saveSnippets(const QList<Snippet> &snippets);
   // Each folder of `repository`, with the root as an empty path.
   [[nodiscard]] QFuture<std::expected<QStringList, QString>>
   foldersOf(QUuid repository);
 
 Q_SIGNALS:
+  // The open note is about to close, or its file to change. An editor saves
+  // its text now, so that the worker saves it first.
+  void aboutToChangeNote();
   void repositoryChanged();
   void repositoriesChanged();
   void folderChanged();

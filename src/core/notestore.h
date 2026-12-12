@@ -41,14 +41,17 @@ struct NoteFile {
   // The encoding that the byte order mark at the start of the file names. A
   // file with no mark is UTF-8.
   std::optional<QStringConverter::Encoding> byteOrderMark = std::nullopt;
-  // Q-36: false when the encoding of the text does not give back the bytes of
-  // the file, as for a file that is not valid UTF-8. Such a file opens
-  // read-only.
+  // Q-36: false when a save of the text does not give back the bytes of the
+  // file, as for a file that is not valid UTF-8, or one whose lines end in
+  // different ways. Such a file opens read-only.
   bool lossless = true;
+  // True when only the endings of some lines keep a save from giving back the
+  // bytes.
+  bool mixedLineEndings = false;
 };
 
 struct Note {
-  // With LF line endings and no byte order mark.
+  // With LF line endings and no byte order mark. A CR that ends no line stays.
   QString text;
   NoteFile file;
 };
@@ -57,6 +60,8 @@ struct Note {
 // after the read.
 struct ConflictCopy {
   QString path;
+  // The stamp of the copy.
+  NoteStamp stamp;
 };
 
 // A note that the user asks for, with the title that the user typed.
@@ -91,12 +96,15 @@ public:
   list(const QString &folder) const;
   [[nodiscard]] std::expected<Note, QString> read(const QString &path) const;
   // NOTE-19 and NOTE-20: writes `text` to a conflict copy next to the note when
-  // the note changed or went away after the read of `file`.
+  // the note changed or went away after the read of `file`. `text` has the
+  // line endings of Note::text.
   std::expected<std::variant<NoteStamp, ConflictCopy>, QString>
   save(const QString &path, QStringView text, const NoteFile &file);
-  // Writes the new note with the default text of the repository. Returns its
-  // path.
-  std::expected<QString, QString> createNote(const NewNote &note);
+  // Writes the new note with `text`, or with the default text of the
+  // repository. Returns its path.
+  std::expected<QString, QString>
+  createNote(const NewNote &note,
+             const std::optional<QString> &text = std::nullopt);
   // Refuses a name that exists. Returns the new path.
   std::expected<QString, QString> rename(const Renaming &renaming);
   // Makes one folder. Returns its path.

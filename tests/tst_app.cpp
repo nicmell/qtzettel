@@ -1,5 +1,7 @@
 #include "appconfiguration.h"
 #include "appdata.h"
+#include "editoractions.h"
+#include "notedocumentmodel.h"
 #include "notelistmodel.h"
 #include "testhelpers.h"
 #include "workspace.h"
@@ -12,6 +14,7 @@
 #include <QFontMetricsF>
 #include <QGuiApplication>
 #include <QImage>
+#include <QKeySequence>
 #include <QList>
 #include <QLoggingCategory>
 #include <QMetaMethod>
@@ -23,11 +26,15 @@
 #include <QQmlComponent>
 #include <QQuickItem>
 #include <QQuickStyle>
+#include <QQuickTextDocument>
 #include <QQuickWindow>
 #include <QScopeGuard>
 #include <QSignalSpy>
 #include <QStyleHints>
 #include <QTest>
+#include <QTextBlock>
+#include <QTextDocument>
+#include <QTextLayout>
 #include <QUrl>
 #include <QUuid>
 #include <QVariant>
@@ -161,6 +168,54 @@ QList<QQuickItem *> itemsNamed(QQuickItem *root, const QString &name) {
   std::ranges::sort(items, {},
                     [](const QQuickItem *item) { return sceneRect(item).y(); });
   return items;
+}
+
+// The text of the editor, after `app` opens the note at `path` in edit mode.
+QQuickItem *editorOfNote(App &app, QQuickWindow *window, const QString &path) {
+  if (viewOfNote(app, window, path) == nullptr) {
+    return nullptr;
+  }
+  auto *button = window->findChild<QQuickItem *>(u"editButton"_s);
+  auto *text = window->findChild<QQuickItem *>(u"editorText"_s);
+  if (button == nullptr || text == nullptr) {
+    return nullptr;
+  }
+  click(window, button);
+  return QTest::qWaitFor([text] { return text->hasActiveFocus(); }) ? text
+                                                                    : nullptr;
+}
+
+// The key sequences of the Shortcut `shortcut`, each once.
+QList<QKeySequence> sequencesOf(const QObject *shortcut) {
+  QList<QKeySequence> sequences;
+  QVariantList values = shortcut->property("sequences").toList();
+  if (values.isEmpty()) {
+    values.append(shortcut->property("sequence"));
+  }
+  for (const QVariant &value : std::as_const(values)) {
+    if (value.typeId() == QMetaType::QString) {
+      sequences.append(QKeySequence::fromString(value.toString()));
+    } else if (value.isValid()) {
+      sequences.append(QKeySequence::keyBindings(
+          static_cast<QKeySequence::StandardKey>(value.toInt())));
+    }
+  }
+  sequences.removeIf([](const QKeySequence &key) { return key.isEmpty(); });
+  std::ranges::sort(sequences);
+  sequences.erase(std::ranges::unique(sequences).begin(), sequences.end());
+  return sequences;
+}
+
+// The visible item named `name` below `root` whose property `actionId` is
+// `action`, or null.
+QQuickItem *buttonOf(QQuickItem *root, const QString &name,
+                     EditorActions::Action action) {
+  const QList<QQuickItem *> items = itemsNamed(root, name);
+  const auto found =
+      std::ranges::find_if(items, [action](const QQuickItem *item) {
+        return item->property("actionId").toInt() == static_cast<int>(action);
+      });
+  return found == items.cend() ? nullptr : *found;
 }
 
 // The rows of the group `group` of the attributes of the sidebar, as
@@ -354,6 +409,14 @@ private Q_SLOTS:
   void longPressOnALinkOnlyShowsItsMenu();
   void touchTapOpensNoMenu_data();
   void touchTapOpensNoMenu();
+  void textTypedBeforeACloseIsSaved();
+  void coloringOffRemovesAllFormats();
+  void eachActionIsOneUndoStep();
+  void groupOpensItsMembers();
+  void noTwoActionsShareAKey();
+  void notePickerOffersToCreateAMissingNote();
+  void escapeLeavesTheTypedText();
+  void viewTakesTheSavedTextOnlyWhenItShows();
   void saveShots_data();
   void saveShots();
 };
@@ -1794,6 +1857,253 @@ void tst_App::touchTapOpensNoMenu() {
     QVERIFY(popup);
     QVERIFY(!popup->property("visible").toBool());
   }
+}
+
+void tst_App::textTypedBeforeACloseIsSaved() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "# Note\n"));
+  {
+    App app(data);
+    app.configuration().setAutoSavePause(60'000);
+    QQuickWindow *window = app.load({1280, 800});
+    QVERIFY(window);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    QVERIFY(viewOfNote(app, window, u"note.md"_s));
+    auto *button = window->findChild<QQuickItem *>(u"editButton"_s);
+    auto *text = window->findChild<QQuickItem *>(u"editorText"_s);
+    QVERIFY(button);
+    QVERIFY(text);
+    click(window, button);
+    QTRY_VERIFY(text->hasActiveFocus());
+    QTRY_COMPARE(text->property("text").toString(), u"# Note\n"_s);
+    for (const char key : {'T', 'y', 'p', 'e', 'd', ' '}) {
+      QTest::keyClick(window, key);
+    }
+    QTRY_COMPARE(text->property("text").toString(), u"Typed # Note\n"_s);
+
+    window->close();
+  }
+
+  QCOMPARE(contentOf(data.filePath(*repository, u"note.md"_s)),
+           "Typed # Note\n"_ba);
+}
+
+void tst_App::coloringOffRemovesAllFormats() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "# Heading\n"));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QVERIFY(viewOfNote(app, window, u"note.md"_s));
+  auto *button = window->findChild<QQuickItem *>(u"editButton"_s);
+  auto *text = window->findChild<QQuickItem *>(u"editorText"_s);
+  QVERIFY(button);
+  QVERIFY(text);
+  click(window, button);
+  QTRY_COMPARE(text->property("text").toString(), u"# Heading\n"_s);
+  const auto *document =
+      text->property("textDocument").value<QQuickTextDocument *>();
+  QVERIFY(document);
+  const auto formatted = [document] {
+    return !document->textDocument()
+                ->firstBlock()
+                .layout()
+                ->formats()
+                .isEmpty();
+  };
+  QTRY_VERIFY(formatted());
+
+  app.configuration().setColoring(false);
+
+  QTRY_VERIFY(!formatted());
+}
+
+void tst_App::eachActionIsOneUndoStep() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "Text\n"));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QQuickItem *text = editorOfNote(app, window, u"note.md"_s);
+  QVERIFY(text);
+  QTRY_COMPARE(text->property("text").toString(), u"Text\n"_s);
+  QVERIFY(text->setProperty("cursorPosition", 4));
+  QTest::keySequence(window,
+                     EditorActions::shortcutOf(EditorActions::Action::Table));
+  QTRY_VERIFY(text->property("text").toString().contains(u"| --- |"_s));
+
+  QVERIFY(QMetaObject::invokeMethod(text, "undo"));
+
+  QCOMPARE(text->property("text").toString(), u"Text\n"_s);
+}
+
+void tst_App::groupOpensItsMembers() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "Title\n"));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QQuickItem *text = editorOfNote(app, window, u"note.md"_s);
+  QVERIFY(text);
+  QTRY_COMPARE(text->property("text").toString(), u"Title\n"_s);
+  auto *toolbar = window->findChild<QQuickItem *>(u"editorToolbar"_s);
+  QVERIFY(toolbar);
+  QQuickItem *group =
+      buttonOf(toolbar, u"toolbarButton"_s, EditorActions::Action::Headings);
+  QVERIFY(group);
+  QTRY_COMPARE(sceneRect(toolbar).bottom(), 800.0);
+  click(window, group);
+  auto *grid = window->findChild<QObject *>(u"actionGrid"_s);
+  QVERIFY(grid);
+  QTRY_VERIFY(grid->property("opened").toBool());
+  QQuickItem *member = buttonOf(window->contentItem(), u"groupMember"_s,
+                                EditorActions::Action::Heading2);
+  QVERIFY(member);
+  // The grid shows the members of the group.
+  QTRY_COMPARE_GT(member->x(), 0.0);
+
+  click(window, member);
+
+  QTRY_COMPARE(text->property("text").toString(), u"## Title\n"_s);
+}
+
+void tst_App::noTwoActionsShareAKey() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "Text\n"));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QVERIFY(editorOfNote(app, window, u"note.md"_s));
+
+  QStringList keys;
+  QStringList shared;
+  const QList<QObject *> objects = window->findChildren<QObject *>();
+  for (const QObject *object : objects) {
+    if (!object->inherits("QQuickShortcut") ||
+        !object->property("enabled").toBool()) {
+      continue;
+    }
+    const QList<QKeySequence> sequences = sequencesOf(object);
+    for (const QKeySequence &sequence : sequences) {
+      const QString key = sequence.toString(QKeySequence::PortableText);
+      (keys.contains(key) ? shared : keys).append(key);
+    }
+  }
+
+  QVERIFY2(shared.isEmpty(), qPrintable(shared.join(u", "_s)));
+  QCOMPARE_GT(keys.size(), 30);
+}
+
+void tst_App::notePickerOffersToCreateAMissingNote() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "Text\n"));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QQuickItem *text = editorOfNote(app, window, u"note.md"_s);
+  QVERIFY(text);
+  QTRY_COMPARE(text->property("text").toString(), u"Text\n"_s);
+  QVERIFY(text->setProperty("cursorPosition", 4));
+  for (const char key : {'[', '[', 'L', 'i', 's', 'b', 'o', 'n'}) {
+    QTest::keyClick(window, key);
+  }
+  auto *picker = window->findChild<QObject *>(u"picker"_s);
+  auto *rows = window->findChild<QQuickItem *>(u"pickerRows"_s);
+  QVERIFY(picker);
+  QVERIFY(rows);
+  QTRY_VERIFY(picker->property("opened").toBool());
+  QTRY_COMPARE(rows->property("count").toInt(), 1);
+
+  QTest::keyClick(window, Qt::Key_Return);
+
+  QTRY_VERIFY(QFile::exists(data.filePath(*repository, u"Lisbon.md"_s)));
+  QTRY_COMPARE(text->property("text").toString(), u"Text[[Lisbon]]\n"_s);
+}
+
+void tst_App::escapeLeavesTheTypedText() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "Text\n"));
+  QVERIFY(data.put(*repository, u"plan.md"_s, "# Plan\n"));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QQuickItem *text = editorOfNote(app, window, u"note.md"_s);
+  QVERIFY(text);
+  QTRY_COMPARE(text->property("text").toString(), u"Text\n"_s);
+  QVERIFY(text->setProperty("cursorPosition", 4));
+  for (const char key : {'[', '[', 'P', 'l', 'a'}) {
+    QTest::keyClick(window, key);
+  }
+  auto *picker = window->findChild<QObject *>(u"picker"_s);
+  QVERIFY(picker);
+  QTRY_VERIFY(picker->property("opened").toBool());
+
+  QTest::keyClick(window, Qt::Key_Escape);
+
+  QTRY_VERIFY(!picker->property("opened").toBool());
+  QCOMPARE(text->property("text").toString(), u"Text[[Pla\n"_s);
+}
+
+void tst_App::viewTakesTheSavedTextOnlyWhenItShows() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "Text\n"));
+  App app(data);
+  app.configuration().setAutoSavePause(20);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QQuickItem *text = editorOfNote(app, window, u"note.md"_s);
+  QVERIFY(text);
+  QTRY_COMPARE(text->property("text").toString(), u"Text\n"_s);
+  auto *view = window->findChild<QQuickItem *>(u"markdownView"_s);
+  QVERIFY(view);
+  auto *rows = view->property("model").value<NoteDocumentModel *>();
+  QVERIFY(rows);
+  QSignalSpy rebuilds(rows, &NoteDocumentModel::rowsRebuilt);
+
+  QTest::keyClick(window, 'x');
+
+  QTRY_COMPARE(contentOf(data.filePath(*repository, u"note.md"_s)),
+               "xText\n"_ba);
+  QTRY_COMPARE(app.workspace().noteText(), u"xText\n"_s);
+  QCOMPARE(rebuilds.count(), 0);
+
+  click(window, window->findChild<QQuickItem *>(u"editButton"_s));
+
+  QTRY_VERIFY(rows->index(0)
+                  .data(NoteDocumentModel::TextRole)
+                  .toString()
+                  .contains(u"xText"_s));
 }
 
 void tst_App::saveShots_data() {

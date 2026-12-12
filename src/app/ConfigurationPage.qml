@@ -14,6 +14,8 @@ Page {
     readonly property MapTokens maps: Theme.maps as MapTokens
 
     signal closeRequested
+    // SNIP-03
+    signal snippetsRequested
 
     function withoutKey(removed: string): list<string> {
         const keys = page.configuration.attributeKeys;
@@ -216,6 +218,177 @@ Page {
                 objectName: "inlineMathSwitch"
                 checked: page.configuration.inlineMath
                 onToggled: page.configuration.inlineMath = checked
+            }
+
+            SectionTitle {
+                text: qsTr("Editor")
+            }
+
+            // NOTE-02
+            Label {
+                text: qsTr("Open notes in edit mode")
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+
+            Switch {
+                objectName: "editModeSwitch"
+                checked: page.configuration.opensInEditMode
+                onToggled: page.configuration.opensInEditMode = checked
+            }
+
+            // EDIT-03
+            Label {
+                text: qsTr("Save after a pause in typing")
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+
+            RowLayout {
+                spacing: page.maps.spacing.margin.marginSM
+
+                Switch {
+                    objectName: "autoSaveSwitch"
+                    checked: page.configuration.autoSave
+                    onToggled: page.configuration.autoSave = checked
+                }
+
+                SpinBox {
+                    enabled: page.configuration.autoSave
+                    from: 1
+                    to: 60
+                    value: Math.round(page.configuration.autoSavePause / 1000)
+                    onValueModified: page.configuration.autoSavePause = value * 1000
+                }
+
+                Label {
+                    text: qsTr("seconds")
+                }
+            }
+
+            // EDIT-01
+            Label {
+                text: qsTr("Cursor of an opened note")
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+
+            ComboBox {
+                textRole: "text"
+                valueRole: "value"
+                currentIndex: count > 0 ? indexOfValue(page.configuration.firstCursor) : -1
+                model: [
+                    {
+                        value: AppConfiguration.FirstCursor.LastEdit,
+                        text: qsTr("Last edit position")
+                    },
+                    {
+                        value: AppConfiguration.FirstCursor.Start,
+                        text: qsTr("Start of the note")
+                    },
+                    {
+                        value: AppConfiguration.FirstCursor.End,
+                        text: qsTr("End of the note")
+                    },
+                    {
+                        value: AppConfiguration.FirstCursor.None,
+                        text: qsTr("No cursor")
+                    }
+                ]
+                Layout.fillWidth: true
+                onActivated: page.configuration.firstCursor = currentValue
+            }
+
+            // EDIT-06
+            Label {
+                text: qsTr("Wrap long lines")
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+
+            Switch {
+                objectName: "lineWrapSwitch"
+                checked: page.configuration.lineWrap
+                onToggled: page.configuration.lineWrap = checked
+            }
+
+            Label {
+                text: qsTr("Color the Markdown source")
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+
+            Switch {
+                objectName: "coloringSwitch"
+                checked: page.configuration.coloring
+                onToggled: page.configuration.coloring = checked
+            }
+
+            // EDIT-15
+            Label {
+                text: qsTr("Typed triggers open their pickers")
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+
+            Switch {
+                objectName: "triggersSwitch"
+                checked: page.configuration.triggers
+                onToggled: page.configuration.triggers = checked
+            }
+
+            // LINK-12
+            Label {
+                text: qsTr("Note links")
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+
+            ComboBox {
+                textRole: "text"
+                valueRole: "value"
+                currentIndex: count > 0 ? indexOfValue(page.configuration.linkStyle) : -1
+                model: [
+                    {
+                        value: AppConfiguration.LinkStyle.WikiName,
+                        text: "[[filename]]"
+                    },
+                    {
+                        value: AppConfiguration.LinkStyle.WikiNameAndTitle,
+                        text: "[[filename|title]]"
+                    },
+                    {
+                        value: AppConfiguration.LinkStyle.Markdown,
+                        text: "[title](filename.md)"
+                    }
+                ]
+                Layout.fillWidth: true
+                onActivated: page.configuration.linkStyle = currentValue
+            }
+
+            // LINK-13
+            Label {
+                text: qsTr("Links start at the root of the repository")
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+
+            Switch {
+                objectName: "linksFromRootSwitch"
+                checked: page.configuration.linksFromRoot
+                onToggled: page.configuration.linksFromRoot = checked
+            }
+
+            Label {
+                text: qsTr("Text snippets")
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+
+            Button {
+                objectName: "snippetsButton"
+                text: qsTr("Edit")
+                onClicked: page.snippetsRequested()
             }
 
             SectionTitle {

@@ -21,6 +21,19 @@ constexpr QAnyStringView sortDescendingKey = u"list/sortDescending";
 constexpr QAnyStringView otherFilesKey = u"list/otherFiles";
 constexpr QAnyStringView attributeKeysKey = u"sidebar/attributeKeys";
 constexpr QAnyStringView inlineMathKey = u"viewer/inlineMath";
+constexpr QAnyStringView opensInEditModeKey = u"editor/opensInEditMode";
+constexpr QAnyStringView autoSaveKey = u"editor/autoSave";
+constexpr QAnyStringView autoSavePauseKey = u"editor/autoSavePause";
+constexpr QAnyStringView firstCursorKey = u"editor/firstCursor";
+constexpr QAnyStringView lineWrapKey = u"editor/lineWrap";
+constexpr QAnyStringView coloringKey = u"editor/coloring";
+constexpr QAnyStringView triggersKey = u"editor/triggers";
+constexpr QAnyStringView linkStyleKey = u"editor/linkStyle";
+constexpr QAnyStringView linksFromRootKey = u"editor/linksFromRoot";
+
+// Q-28
+constexpr int defaultAutoSavePause = 2000;
+constexpr int maxAutoSavePause = 60'000;
 
 // An enum is stored by the name of its value.
 template <typename Enum>
@@ -51,6 +64,10 @@ QStringList keysIn(const QStringList &keys) {
 }
 
 int previewLinesIn(int lines) { return std::clamp(lines, 1, previewLineLimit); }
+
+int autoSavePauseIn(int milliseconds) {
+  return std::clamp(milliseconds, 1, maxAutoSavePause);
+}
 
 SortKey coreKeyOf(AppConfiguration::SortKey key) {
   switch (key) {
@@ -84,7 +101,134 @@ AppConfiguration::AppConfiguration(const QString &path, QObject *parent)
       m_showsOtherFiles(m_settings.value(otherFilesKey, false).toBool()),
       m_attributeKeys(
           keysIn(m_settings.value(attributeKeysKey).toStringList())),
-      m_inlineMath(m_settings.value(inlineMathKey, true).toBool()) {}
+      m_inlineMath(m_settings.value(inlineMathKey, true).toBool()),
+      m_opensInEditMode(m_settings.value(opensInEditModeKey, false).toBool()),
+      m_autoSave(m_settings.value(autoSaveKey, true).toBool()),
+      m_autoSavePause(autoSavePauseIn(
+          m_settings.value(autoSavePauseKey, defaultAutoSavePause).toInt())),
+      m_firstCursor(
+          enumValue(m_settings, firstCursorKey, FirstCursor::LastEdit)),
+      m_lineWrap(m_settings.value(lineWrapKey, true).toBool()),
+      m_coloring(m_settings.value(coloringKey, true).toBool()),
+      m_triggers(m_settings.value(triggersKey, true).toBool()),
+      m_linkStyle(enumValue(m_settings, linkStyleKey, LinkStyle::WikiName)),
+      m_linksFromRoot(m_settings.value(linksFromRootKey, false).toBool()) {}
+
+bool AppConfiguration::triggers() const { return m_triggers; }
+
+void AppConfiguration::setTriggers(bool enabled) {
+  if (enabled == m_triggers) {
+    return;
+  }
+  m_triggers = enabled;
+  m_settings.setValue(triggersKey, enabled);
+  Q_EMIT editorChanged();
+}
+
+AppConfiguration::LinkStyle AppConfiguration::linkStyle() const {
+  return m_linkStyle;
+}
+
+void AppConfiguration::setLinkStyle(LinkStyle style) {
+  if (style == m_linkStyle) {
+    return;
+  }
+  m_linkStyle = style;
+  setEnumValue(m_settings, linkStyleKey, style);
+  Q_EMIT editorChanged();
+}
+
+bool AppConfiguration::linksFromRoot() const { return m_linksFromRoot; }
+
+void AppConfiguration::setLinksFromRoot(bool fromRoot) {
+  if (fromRoot == m_linksFromRoot) {
+    return;
+  }
+  m_linksFromRoot = fromRoot;
+  m_settings.setValue(linksFromRootKey, fromRoot);
+  Q_EMIT editorChanged();
+}
+
+LinkFormat AppConfiguration::linkFormat() const {
+  switch (m_linkStyle) {
+  case LinkStyle::WikiNameAndTitle:
+    return LinkFormat::WikiNameAndTitle;
+  case LinkStyle::Markdown:
+    return LinkFormat::Markdown;
+  case LinkStyle::WikiName:
+    return LinkFormat::WikiName;
+  }
+  return LinkFormat::WikiName;
+}
+
+bool AppConfiguration::coloring() const { return m_coloring; }
+
+void AppConfiguration::setColoring(bool colors) {
+  if (colors == m_coloring) {
+    return;
+  }
+  m_coloring = colors;
+  m_settings.setValue(coloringKey, colors);
+  Q_EMIT editorChanged();
+}
+
+bool AppConfiguration::opensInEditMode() const { return m_opensInEditMode; }
+
+void AppConfiguration::setOpensInEditMode(bool opens) {
+  if (opens == m_opensInEditMode) {
+    return;
+  }
+  m_opensInEditMode = opens;
+  m_settings.setValue(opensInEditModeKey, opens);
+  Q_EMIT editorChanged();
+}
+
+bool AppConfiguration::autoSave() const { return m_autoSave; }
+
+void AppConfiguration::setAutoSave(bool enabled) {
+  if (enabled == m_autoSave) {
+    return;
+  }
+  m_autoSave = enabled;
+  m_settings.setValue(autoSaveKey, enabled);
+  Q_EMIT editorChanged();
+}
+
+int AppConfiguration::autoSavePause() const { return m_autoSavePause; }
+
+void AppConfiguration::setAutoSavePause(int milliseconds) {
+  milliseconds = autoSavePauseIn(milliseconds);
+  if (milliseconds == m_autoSavePause) {
+    return;
+  }
+  m_autoSavePause = milliseconds;
+  m_settings.setValue(autoSavePauseKey, milliseconds);
+  Q_EMIT editorChanged();
+}
+
+AppConfiguration::FirstCursor AppConfiguration::firstCursor() const {
+  return m_firstCursor;
+}
+
+void AppConfiguration::setFirstCursor(FirstCursor cursor) {
+  if (cursor == m_firstCursor) {
+    return;
+  }
+  m_firstCursor = cursor;
+  setEnumValue(m_settings, firstCursorKey, cursor);
+  Q_EMIT editorChanged();
+}
+
+bool AppConfiguration::lineWrap() const { return m_lineWrap; }
+
+void AppConfiguration::setLineWrap(bool wraps) {
+  if (wraps == m_lineWrap) {
+    return;
+  }
+  m_lineWrap = wraps;
+  m_settings.setValue(lineWrapKey, wraps);
+  Q_EMIT editorChanged();
+}
 
 bool AppConfiguration::inlineMath() const { return m_inlineMath; }
 

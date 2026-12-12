@@ -18,6 +18,7 @@ public:
   static QString state(QUuid repository);
   static QString trash(QUuid repository);
   static QString keys();
+  static QString snippets();
   static QString knownHosts();
   static QString log(QUuid repository);
 

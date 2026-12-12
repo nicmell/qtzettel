@@ -38,8 +38,8 @@ private Q_SLOTS:
   void configurationChangeRereadsEachNote();
   void corruptIndexIsBuiltAgain();
   void unreadableNoteDoesNotStopTheScan();
-  void renameMovesTheOpenCount_data();
-  void renameMovesTheOpenCount();
+  void renameMovesTheStateOfTheNote_data();
+  void renameMovesTheStateOfTheNote();
 };
 
 void tst_NoteIndex::init() { QTest::failOnWarning(); }
@@ -371,7 +371,7 @@ void tst_NoteIndex::unreadableNoteDoesNotStopTheScan() {
   QCOMPARE(notes->value(1).title, u"Old"_s);
 }
 
-void tst_NoteIndex::renameMovesTheOpenCount_data() {
+void tst_NoteIndex::renameMovesTheStateOfTheNote_data() {
   QTest::addColumn<QString>("opened");
   QTest::addColumn<QString>("from");
   QTest::addColumn<QString>("target");
@@ -382,7 +382,7 @@ void tst_NoteIndex::renameMovesTheOpenCount_data() {
                           << u"Done/a.md"_s;
 }
 
-void tst_NoteIndex::renameMovesTheOpenCount() {
+void tst_NoteIndex::renameMovesTheStateOfTheNote() {
   QFETCH(QString, opened);
   QFETCH(QString, from);
   QFETCH(QString, target);
@@ -394,6 +394,7 @@ void tst_NoteIndex::renameMovesTheOpenCount() {
   QVERIFY(state->recordOpen(opened));
   QVERIFY(state->recordOpen(opened));
   QVERIFY(state->recordOpen(u"Plans.md"_s));
+  QVERIFY(state->setEditorState(opened, {.cursor = 3, .locked = true}));
 
   const auto changed = state->move({.from = from, .to = target});
 
@@ -401,6 +402,10 @@ void tst_NoteIndex::renameMovesTheOpenCount() {
   const auto counts = state->openCounts();
   QVERIFY2(counts, errorOf(counts).constData());
   QCOMPARE(*counts, (OpenCounts{{moved, 2}, {u"Plans.md"_s, 1}}));
+  const auto editor = state->editorState(moved);
+  QVERIFY2(editor, errorOf(editor).constData());
+  QCOMPARE(editor->cursor, 3);
+  QVERIFY(editor->locked);
 }
 
 QTEST_GUILESS_MAIN(tst_NoteIndex)
