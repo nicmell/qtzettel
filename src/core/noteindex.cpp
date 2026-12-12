@@ -91,8 +91,9 @@ QString failure(const QString &error) {
   return NoteIndex::tr("The index of the notes failed: %1").arg(error);
 }
 
-// A change of the schema makes each scan read every note again.
-constexpr int schemaVersion = 2;
+// A new version makes each scan read every note again. It goes up when the
+// schema changes, or the rows that a note gives.
+constexpr int schemaVersion = 3;
 constexpr QByteArrayView sqliteHeaderStart = "SQLite format 3";
 constexpr qsizetype sqliteHeaderSize = 16;
 
