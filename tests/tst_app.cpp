@@ -12,6 +12,8 @@
 #include <QGuiApplication>
 #include <QImage>
 #include <QList>
+#include <QMetaMethod>
+#include <QMetaObject>
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
 #include <QQuickItem>
@@ -169,6 +171,7 @@ private Q_SLOTS:
   void layoutMenuKeepsTheRowTextWhenTheLayoutChanges();
   void returnDuringASelectionTogglesTheRow();
   void bookmarkInTheDrawerShowsItsNote();
+  void listShortcutsSleepUnderAPage();
   void saveShots_data();
   void saveShots();
 };
@@ -872,6 +875,38 @@ void tst_App::bookmarkInTheDrawerShowsItsNote() {
   QTRY_COMPARE(app.workspace().notePath(), u"Folder/marked.md"_s);
   QTRY_VERIFY(!drawer->property("visible").toBool());
   QTRY_COMPARE(pages->property("depth").toInt(), 1);
+}
+
+void tst_App::listShortcutsSleepUnderAPage() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *sidebar = window->findChild<QQuickItem *>(u"sidebar"_s);
+  auto *pages = window->findChild<QQuickItem *>(u"pages"_s);
+  auto *refresh = window->findChild<QObject *>(u"refreshShortcut"_s);
+  auto *newNote = window->findChild<QObject *>(u"newNoteShortcut"_s);
+  QVERIFY(sidebar);
+  QVERIFY(pages);
+  QVERIFY(refresh);
+  QVERIFY(newNote);
+  const auto activation = [](const QObject *shortcut) {
+    const QMetaObject *type = shortcut->metaObject();
+    return type->method(type->indexOfSignal("activated()"));
+  };
+  QSignalSpy refreshes(refresh, activation(refresh));
+  QSignalSpy newNotes(newNote, activation(newNote));
+  QVERIFY(QMetaObject::invokeMethod(sidebar, "settingsRequested"));
+  QTRY_COMPARE(pages->property("depth").toInt(), 2);
+  QTRY_VERIFY(!pages->property("busy").toBool());
+
+  QTest::keySequence(window, QKeySequence::Refresh);
+  QTest::keySequence(window, QKeySequence::New);
+
+  QCOMPARE(refreshes.count(), 0);
+  QCOMPARE(newNotes.count(), 0);
 }
 
 void tst_App::saveShots_data() {

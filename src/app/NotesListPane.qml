@@ -265,11 +265,15 @@ Page {
     }
 
     Shortcut {
+        objectName: "refreshShortcut"
+        enabled: pane.visible
         sequences: [StandardKey.Refresh]
         onActivated: notes.refresh()
     }
 
     Shortcut {
+        objectName: "newNoteShortcut"
+        enabled: pane.visible
         sequences: [StandardKey.New]
         onActivated: newNoteDialog.open()
     }
