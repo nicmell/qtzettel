@@ -12,9 +12,19 @@ The lead session:
 
 1. Makes sure that the plan agrees with the code and with the reports of the phases before it.
    The report of a phase is the description of its pull request.
-2. Gives the plan to the owner for review. Then it gives the whole plan to the coder agent.
+2. Gives the plan to the owner for review. Then it gives the whole plan to the coder agent:
+   `nick-rules:coder`, or `nick-rules:coder-deep` for a phase whose plan marks a step as hard. If
+   a step changes threads, deletes or moves files of the user, or changes a stored format, the
+   plan marks it as hard.
 3. After the last step, reads the commits and the output of their checks, and starts the review
-   agents on the branch. It gives the findings that hold to the coder agent.
+   agents on the branch. It gives the findings that hold to the coder agent. The coder fixes
+   these findings in the phase:
+   - A loss of data or a crash.
+   - A wrong behavior that a user sees.
+   - A broken rule of this file or of `CLAUDE.md`.
+   - A test that cannot fail.
+
+   The other findings go to the notes of the lead for later phases.
 4. Opens the pull request with the report of the phase, and merges it into `main` with a merge
    commit.
 
@@ -22,8 +32,10 @@ The coder agent:
 
 1. Reads `CLAUDE.md`, then this file, then the plan of the phase.
 2. Does all the steps of the plan in order, in one run. Each step is one commit on the branch.
-3. Writes the tests of a step before its code. Each test in a plan names the bug that it catches.
-4. Runs `cmake --workflow --preset gate` before each commit. The pre-push hook runs it too.
+3. Writes the tests of a step before its code, as `nick-rules:coder` says. Each test in a plan
+   names the bug that it catches.
+4. Runs `cmake --workflow --preset gate` before each commit. The pre-push hook runs it too. It does
+   not run `cmake --workflow --preset android`. When the lead pushes, the pre-push hook runs it.
 5. Ticks the step in `TODO.md`, as its first lines say.
 6. Fixes each finding of the review in a new commit.
 7. At the end, writes the report that the section "Report back" of the plan asks for. The report
@@ -89,8 +101,8 @@ Rules:
 - After each coder run, the lead makes sure that the other checkout is on its branch with no
   change. Without isolation, nothing else stops a write there.
 - A plan made ahead is a file outside plan mode, and the owner approves it in a chat message.
-  Plan mode reaches the running agents too, and it forbids their edits. Plan mode is only for a
-  time when no coder runs.
+  Plan mode reaches the running agents too, and it forbids their edits. While a coder runs, the
+  lead does not use plan mode.
 - After the approval, the lead writes the changes into a copy of the plan file outside the
   repository. At the fork, the plan commit is that copy, so the coder of n starts sooner.
 - If a finding changes the plan of n, the coder of n stops before its next step. The plan goes
@@ -101,8 +113,11 @@ Rules:
   `qt-cpp-review` and `qt-qml-review`, which read the directory of the lead.
 - During a run, Claude Code sends the lead the diagnostics of half-written lane files. The gate of
   the coder decides, not those diagnostics.
-- The lead writes the time of each event in the project memory when it happens: a coder starts or
+- At each event of the pipeline, the lead writes its time in the project memory: a coder starts or
   ends, a review, a round of fixes, a push, a merge.
+- The owner takes the scope decisions of the remaining phases in one sitting. Then the lead writes
+  the copies of their plans ahead, and the pipeline does not wait for the owner.
+- Each lead session covers two phases. A memory file hands the state to the next session.
 - The state of the pipeline is in git: `git worktree list`, the tips of the branches, `TODO.md`
   and `gh pr list`. After a compaction of its context, the lead reads the state from there.
 

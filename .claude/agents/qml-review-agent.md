@@ -6,6 +6,8 @@ description: >-
   sections (A1-A6) to apply, or all six for a file shard. Do not
   invoke directly for general tasks.
 tools: Read, Grep, Glob, Bash
+model: claude-sonnet-5-5
+effort: medium
 ---
 
 You are a focused Qt6 QML reviewer. The prompt gives you the path of
