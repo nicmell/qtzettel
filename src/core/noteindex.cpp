@@ -289,7 +289,7 @@ linkableNotes(const SqlConnection &connection) {
 // A link whose note changed.
 struct LinkChange {
   qint64 link = 0;
-  std::optional<qint64> resolved;
+  std::optional<qint64> resolved = std::nullopt;
   QString heading;
 };
 

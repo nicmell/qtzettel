@@ -349,7 +349,7 @@ struct HtmlTag {
 
 // A run of HTML: a tag, or the text between two tags.
 struct HtmlPiece {
-  std::optional<HtmlTag> tag;
+  std::optional<HtmlTag> tag = std::nullopt;
   QString text;
 };
 
@@ -602,30 +602,19 @@ public:
   int enterSpan(MD_SPANTYPE type, void *detail) {
     ensureInlines();
     flushHtml();
-    switch (type) {
-    case MD_SPAN_A:
-      openLink(InlineType::Link,
-               static_cast<const MD_SPAN_A_DETAIL *>(detail)->href);
-      break;
-    case MD_SPAN_IMG:
-      openLink(InlineType::Image,
-               static_cast<const MD_SPAN_IMG_DETAIL *>(detail)->src);
-      break;
-    case MD_SPAN_WIKILINK:
-      openLink(InlineType::WikiLink,
-               static_cast<const MD_SPAN_WIKILINK_DETAIL *>(detail)->target);
-      break;
-    case MD_SPAN_FOOTNOTE_REF:
+    if (type == MD_SPAN_FOOTNOTE_REF) {
       appendFootnoteReference(
           *static_cast<const MD_SPAN_FOOTNOTE_REF_DETAIL *>(detail));
-      break;
-    case MD_SPAN_LATEXMATH_DISPLAY:
+      return 0;
+    }
+    if (type == MD_SPAN_LATEXMATH_DISPLAY) {
       m_blocks.back().displayMath = true;
-      openInline(InlineType::Math);
-      break;
-    default:
-      openInline(markOf(type));
-      break;
+    }
+    openInline(inlineTypeOf(type));
+    if (const MD_ATTRIBUTE *target = targetOf(type, detail);
+        target != nullptr) {
+      noteSource(target->text, target->size);
+      m_inlines.back().node.target = textOf(*target);
     }
     return 0;
   }
@@ -667,30 +656,54 @@ public:
   }
 
 private:
-  static InlineType markOf(MD_SPANTYPE type) {
+  static InlineType inlineTypeOf(MD_SPANTYPE type) {
     switch (type) {
     case MD_SPAN_EM:
       return InlineType::Emphasis;
     case MD_SPAN_STRONG:
       return InlineType::Strong;
-    case MD_SPAN_U:
+    case MD_SPAN_A:
+      return InlineType::Link;
+    case MD_SPAN_IMG:
+      return InlineType::Image;
+    case MD_SPAN_CODE:
+      return InlineType::Code;
     case MD_SPAN_INS:
+    case MD_SPAN_U:
       return InlineType::Underline;
     case MD_SPAN_DEL:
       return InlineType::Strike;
+    case MD_SPAN_LATEXMATH:
+    case MD_SPAN_LATEXMATH_DISPLAY:
+      return InlineType::Math;
+    case MD_SPAN_WIKILINK:
+      return InlineType::WikiLink;
+    case MD_SPAN_SPOILER:
+      return InlineType::Spoiler;
     case MD_SPAN_SUPERSCRIPT:
       return InlineType::Superscript;
     case MD_SPAN_SUBSCRIPT:
       return InlineType::Subscript;
+    case MD_SPAN_FOOTNOTE_REF:
+      return InlineType::FootnoteReference;
     case MD_SPAN_MARK:
       return InlineType::Mark;
-    case MD_SPAN_SPOILER:
-      return InlineType::Spoiler;
-    case MD_SPAN_CODE:
-      return InlineType::Code;
-    default:
-      return InlineType::Math;
     }
+    return InlineType::Text;
+  }
+
+  // The href of a link, the source of an image or the target of a wiki link.
+  static const MD_ATTRIBUTE *targetOf(MD_SPANTYPE type, void *detail) {
+    if (type == MD_SPAN_A) {
+      return &static_cast<const MD_SPAN_A_DETAIL *>(detail)->href;
+    }
+    if (type == MD_SPAN_IMG) {
+      return &static_cast<const MD_SPAN_IMG_DETAIL *>(detail)->src;
+    }
+    if (type == MD_SPAN_WIKILINK) {
+      return &static_cast<const MD_SPAN_WIKILINK_DETAIL *>(detail)->target;
+    }
+    return nullptr;
   }
 
   void openBlock(MD_BLOCKTYPE type, void *detail) {
@@ -934,12 +947,6 @@ private:
     m_inlines.push_back({.node = nodeOf(type), .origin = origin, .tag = tag});
   }
 
-  void openLink(InlineType type, const MD_ATTRIBUTE &target) {
-    noteSource(target.text, target.size);
-    openInline(type);
-    m_inlines.back().node.target = textOf(target);
-  }
-
   void closeInline() {
     OpenInline open = std::move(m_inlines.back());
     m_inlines.pop_back();
@@ -992,8 +999,9 @@ private:
     }
   }
 
-  // TAG-07: no tags, authors, variables or colors in code, and none in the
-  // text of a link, which shows its target.
+  // TAG-07: no tags, authors, variables or colors in code. None in a link or
+  // an image either: a tag there would be a link inside a link, and the text
+  // of a wiki link with no label is its target.
   [[nodiscard]] bool isInCodeOrLink() const {
     return std::ranges::any_of(m_inlines, [](const OpenInline &open) {
       const InlineType type = open.node.type;

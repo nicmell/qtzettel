@@ -99,7 +99,21 @@ QString plainTextOf(const QList<InlineNode> &nodes) {
     case InlineType::HardBreak:
       text += u'\n';
       break;
-    default:
+    // The walk reads the content of these in their children. A footnote
+    // reference has none.
+    case InlineType::Strong:
+    case InlineType::Emphasis:
+    case InlineType::Underline:
+    case InlineType::Strike:
+    case InlineType::Superscript:
+    case InlineType::Subscript:
+    case InlineType::Mark:
+    case InlineType::Spoiler:
+    case InlineType::Code:
+    case InlineType::Link:
+    case InlineType::WikiLink:
+    case InlineType::Image:
+    case InlineType::FootnoteReference:
       break;
     }
   }
