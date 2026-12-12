@@ -365,7 +365,8 @@ NoteStore::save(const QString &path, QStringView text, const NoteFile &file) {
       .size = bytes.size(), .modified = *modified, .hash = hashOf(bytes)};
 }
 
-std::expected<QString, QString> NoteStore::createNote(const NewNote &note) {
+std::expected<QString, QString>
+NoteStore::createNote(const NewNote &note, const std::optional<QString> &text) {
   if (note.title.trimmed().isEmpty() && m_properties.dateFormat.isEmpty()) {
     return std::unexpected(tr("A new note needs a title"));
   }
@@ -377,12 +378,14 @@ std::expected<QString, QString> NoteStore::createNote(const NewNote &note) {
   const NewNoteName name =
       FileNames::newNoteName(note.title, m_properties, now);
   QString path = pathIn(note.folder, names->takeFileName(name.fileName));
-  const QString text =
-      replaceVariables(m_properties.defaultText, {.title = note.title,
-                                                  .id = name.id,
-                                                  .fileName = nameOf(path),
-                                                  .now = now});
-  if (const auto written = safeWrite(m_root, path, text.toUtf8()); !written) {
+  const QString content = text ? *text
+                               : replaceVariables(m_properties.defaultText,
+                                                  {.title = note.title,
+                                                   .id = name.id,
+                                                   .fileName = nameOf(path),
+                                                   .now = now});
+  if (const auto written = safeWrite(m_root, path, content.toUtf8());
+      !written) {
     return std::unexpected(written.error());
   }
   return path;

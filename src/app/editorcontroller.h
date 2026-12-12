@@ -93,6 +93,29 @@ public:
   Q_INVOKABLE void run(EditorActions::Action action);
   // Enter at the end of a list item. False when Enter is a plain new line.
   Q_INVOKABLE bool continueList();
+  // LINK-15 and Q-07: makes a note of `title` with the selected text, in the
+  // folder of the open note, and puts a link to it in place of the selection.
+  Q_INVOKABLE void extract(const QString &title);
+  // Replaces each match of `pattern`, a regular expression or a plain text, in
+  // one step of the undo history.
+  Q_INVOKABLE void replaceAll(const QString &pattern, bool regex,
+                              const QString &replacement);
+  // Replaces the selected match of `pattern`, and selects the next match.
+  Q_INVOKABLE void replace(const QString &pattern, bool regex,
+                           const QString &replacement);
+  // Selects the next match of `pattern`, or the one before the selection.
+  // False when nothing matches.
+  Q_INVOKABLE bool find(const QString &pattern, bool regex, bool backward);
+  // The pick of a picker in place of the text from `start` to the cursor.
+  Q_INVOKABLE void insertPick(int start, const QString &text);
+  // EDIT-16: makes the note `title` in the folder of the open note, and puts a
+  // link to it in place of the text from `start` to the cursor.
+  Q_INVOKABLE void linkNewNote(int start, const QString &title);
+  // The link dialog: `[text](target)` in place of the selection.
+  Q_INVOKABLE void insertLink(const QString &text, const QString &target);
+  // EDIT-13: the href of LinkRouter for the link of the text at `position`,
+  // or an empty text.
+  Q_INVOKABLE [[nodiscard]] QString linkAt(int position) const;
   // The line of the text at `position`, from 0.
   Q_INVOKABLE [[nodiscard]] int lineAt(int position) const;
   // The position of the start of `line`, or of the last line.
@@ -106,6 +129,9 @@ Q_SIGNALS:
   void stateChanged();
   void lockedChanged();
   void readOnlyChanged();
+  // EDIT-15: the user typed the trigger of `kind`, whose text starts at
+  // `position`.
+  void triggered(int kind, int position);
   void failed(const QString &message);
 
 private:
@@ -132,6 +158,12 @@ private:
                   const std::expected<std::variant<NoteStamp, ConflictCopy>,
                                       QString> &result);
   void documentChanged();
+  // EDIT-15: after a change that added the text of `inserted`.
+  void detectTrigger(TextRange inserted);
+  // Makes a note of `title` with `text`, and puts a link to it in place of
+  // `range` while that range holds the same text.
+  void addLinkedNote(const QString &title, const std::optional<QString> &text,
+                     TextRange range);
   void autoSave();
   void storeState();
   void placeCursor(int position);

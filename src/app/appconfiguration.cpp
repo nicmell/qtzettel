@@ -27,6 +27,9 @@ constexpr QAnyStringView autoSavePauseKey = u"editor/autoSavePause";
 constexpr QAnyStringView firstCursorKey = u"editor/firstCursor";
 constexpr QAnyStringView lineWrapKey = u"editor/lineWrap";
 constexpr QAnyStringView coloringKey = u"editor/coloring";
+constexpr QAnyStringView triggersKey = u"editor/triggers";
+constexpr QAnyStringView linkStyleKey = u"editor/linkStyle";
+constexpr QAnyStringView linksFromRootKey = u"editor/linksFromRoot";
 
 // Q-28
 constexpr int defaultAutoSavePause = 2000;
@@ -106,7 +109,57 @@ AppConfiguration::AppConfiguration(const QString &path, QObject *parent)
       m_firstCursor(
           enumValue(m_settings, firstCursorKey, FirstCursor::LastEdit)),
       m_lineWrap(m_settings.value(lineWrapKey, true).toBool()),
-      m_coloring(m_settings.value(coloringKey, true).toBool()) {}
+      m_coloring(m_settings.value(coloringKey, true).toBool()),
+      m_triggers(m_settings.value(triggersKey, true).toBool()),
+      m_linkStyle(enumValue(m_settings, linkStyleKey, LinkStyle::WikiName)),
+      m_linksFromRoot(m_settings.value(linksFromRootKey, false).toBool()) {}
+
+bool AppConfiguration::triggers() const { return m_triggers; }
+
+void AppConfiguration::setTriggers(bool enabled) {
+  if (enabled == m_triggers) {
+    return;
+  }
+  m_triggers = enabled;
+  m_settings.setValue(triggersKey, enabled);
+  Q_EMIT editorChanged();
+}
+
+AppConfiguration::LinkStyle AppConfiguration::linkStyle() const {
+  return m_linkStyle;
+}
+
+void AppConfiguration::setLinkStyle(LinkStyle style) {
+  if (style == m_linkStyle) {
+    return;
+  }
+  m_linkStyle = style;
+  setEnumValue(m_settings, linkStyleKey, style);
+  Q_EMIT editorChanged();
+}
+
+bool AppConfiguration::linksFromRoot() const { return m_linksFromRoot; }
+
+void AppConfiguration::setLinksFromRoot(bool fromRoot) {
+  if (fromRoot == m_linksFromRoot) {
+    return;
+  }
+  m_linksFromRoot = fromRoot;
+  m_settings.setValue(linksFromRootKey, fromRoot);
+  Q_EMIT editorChanged();
+}
+
+LinkFormat AppConfiguration::linkFormat() const {
+  switch (m_linkStyle) {
+  case LinkStyle::WikiNameAndTitle:
+    return LinkFormat::WikiNameAndTitle;
+  case LinkStyle::Markdown:
+    return LinkFormat::Markdown;
+  case LinkStyle::WikiName:
+    return LinkFormat::WikiName;
+  }
+  return LinkFormat::WikiName;
+}
 
 bool AppConfiguration::coloring() const { return m_coloring; }
 

@@ -33,6 +33,16 @@ Page {
         findField.forceActiveFocus();
     }
 
+    // The next match in the mode that shows, or the one before it.
+    function findNext(backward: bool) {
+        if (editor.active)
+            editor.findNext(findField.text, regexSwitch.checked, backward);
+        else if (backward)
+            markdown.findPrevious();
+        else
+            markdown.findNext();
+    }
+
     function closeFind() {
         findBar.visible = false;
     }
@@ -216,46 +226,89 @@ Page {
             visible: false
             Layout.fillWidth: true
 
-            RowLayout {
+            ColumnLayout {
                 anchors.fill: parent
                 spacing: pane.maps.spacing.margin.marginXXS
 
-                TextField {
-                    id: findField
-
-                    objectName: "findField"
-                    placeholderText: qsTr("Find in the note")
+                RowLayout {
+                    spacing: pane.maps.spacing.margin.marginXXS
                     Layout.fillWidth: true
-                    onAccepted: markdown.findNext()
-                    Keys.onEscapePressed: pane.closeFind()
+
+                    TextField {
+                        id: findField
+
+                        objectName: "findField"
+                        placeholderText: qsTr("Find in the note")
+                        Layout.fillWidth: true
+                        onAccepted: pane.findNext(false)
+                        Keys.onEscapePressed: pane.closeFind()
+                    }
+
+                    Label {
+                        visible: findField.text !== "" && !editor.active
+                        variant: Label.BodySmall
+                        text: markdown.matchCount > 0 ? qsTr("%1 of %2").arg(markdown.currentMatch + 1).arg(markdown.matchCount) : qsTr("No match")
+                        color: pane.maps.colors.text.colorTextSecondary
+                    }
+
+                    BarButton {
+                        enabled: editor.active ? findField.text !== "" : markdown.matchCount > 0
+                        text: qsTr("Previous match")
+                        icon.source: "icons/caret-up.svg"
+                        onClicked: pane.findNext(true)
+                    }
+
+                    BarButton {
+                        objectName: "nextMatchButton"
+                        enabled: editor.active ? findField.text !== "" : markdown.matchCount > 0
+                        text: qsTr("Next match")
+                        icon.source: "icons/caret-down.svg"
+                        onClicked: pane.findNext(false)
+                    }
+
+                    BarButton {
+                        text: qsTr("End the search")
+                        icon.source: "icons/x.svg"
+                        onClicked: pane.closeFind()
+                    }
                 }
 
-                Label {
-                    visible: findField.text !== ""
-                    variant: Label.BodySmall
-                    text: markdown.matchCount > 0 ? qsTr("%1 of %2").arg(markdown.currentMatch + 1).arg(markdown.matchCount) : qsTr("No match")
-                    color: pane.maps.colors.text.colorTextSecondary
-                }
+                // The replace of edit mode, with regular expressions and an
+                // empty replacement.
+                RowLayout {
+                    visible: editor.active
+                    spacing: pane.maps.spacing.margin.marginXXS
+                    Layout.fillWidth: true
 
-                BarButton {
-                    enabled: markdown.matchCount > 0
-                    text: qsTr("Previous match")
-                    icon.source: "icons/caret-up.svg"
-                    onClicked: markdown.findPrevious()
-                }
+                    TextField {
+                        id: replaceField
 
-                BarButton {
-                    objectName: "nextMatchButton"
-                    enabled: markdown.matchCount > 0
-                    text: qsTr("Next match")
-                    icon.source: "icons/caret-down.svg"
-                    onClicked: markdown.findNext()
-                }
+                        objectName: "replaceField"
+                        placeholderText: qsTr("Replace with")
+                        Layout.fillWidth: true
+                        Keys.onEscapePressed: pane.closeFind()
+                    }
 
-                BarButton {
-                    text: qsTr("End the search")
-                    icon.source: "icons/x.svg"
-                    onClicked: pane.closeFind()
+                    Switch {
+                        id: regexSwitch
+
+                        objectName: "regexSwitch"
+                        text: qsTr("Regular expression")
+                    }
+
+                    Button {
+                        objectName: "replaceButton"
+                        enabled: findField.text !== ""
+                        text: qsTr("Replace")
+                        onClicked: editor.replace(findField.text, replaceField.text, regexSwitch.checked)
+                    }
+
+                    Button {
+                        objectName: "replaceAllButton"
+                        enabled: findField.text !== ""
+                        text: qsTr("Replace all")
+                        onClicked: editor.replaceAll(findField.text, replaceField.text, regexSwitch.checked)
+                    }
                 }
             }
         }
@@ -270,7 +323,7 @@ Page {
 
                 workspace: pane.workspace
                 configuration: pane.configuration
-                findText: findBar.visible ? findField.text : ""
+                findText: findBar.visible && !editor.active ? findField.text : ""
                 onEditRequested: pane.setEditing(true)
                 onFolderShown: pane.folderShown()
                 onFailed: message => pane.failed(message)
@@ -283,6 +336,7 @@ Page {
                 workspace: pane.workspace
                 configuration: pane.configuration
                 onFailed: message => pane.failed(message)
+                onFindRequested: pane.openFind()
             }
         }
     }

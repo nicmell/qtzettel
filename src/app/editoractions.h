@@ -33,6 +33,7 @@ public:
     Markdown,
     Blocks,
     Clipboard,
+    Links,
     // TB-04
     Bold,
     Italic,
@@ -65,6 +66,16 @@ public:
     Copy,
     Paste,
     SelectAll,
+    // EDIT-15: the pickers of the triggers.
+    NoteLink,
+    Tag,
+    Author,
+    Snippets,
+    // The link dialog.
+    Link,
+    // LINK-15
+    Extract,
+    FindReplace,
     // EDIT-02
     Lock,
     // EDIT-14

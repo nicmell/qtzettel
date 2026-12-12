@@ -1,11 +1,19 @@
 #include "editorcontroller.h"
 
 #include "codefont.h"
+#include "fileoperations.h"
+#include "linkformatter.h"
+#include "notemetadata.h"
+#include "pickermodel.h"
+#include "richtextwriter.h"
+#include "triggerdetector.h"
 
 #include <QChar>
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QQuickTextDocument>
+#include <QRegularExpression>
+#include <QRegularExpressionMatch>
 #include <QScopedValueRollback>
 #include <QTextBlock>
 #include <QTextCursor>
@@ -78,6 +86,12 @@ std::optional<int> headingLevelOf(Action action) {
       static_cast<int>(action) - static_cast<int>(Action::Heading1) + 1;
   return level >= 1 && level <= maxHeadingLevel ? std::optional(level)
                                                 : std::nullopt;
+}
+
+QRegularExpression patternOf(const QString &pattern, bool regex) {
+  return regex ? QRegularExpression(pattern)
+               : QRegularExpression(QRegularExpression::escape(pattern),
+                                    QRegularExpression::CaseInsensitiveOption);
 }
 
 // The method of the TextEdit that does `action`, or null.
@@ -162,6 +176,14 @@ void EditorController::setEditor(QQuickItem *editor) {
   if (m_document) {
     connect(m_document, &QTextDocument::contentsChanged, this,
             &EditorController::documentChanged);
+    connect(m_document, &QTextDocument::contentsChange, this,
+            // The order of QTextDocument::contentsChange.
+            // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+            [this](int position, int removed, int added) {
+              if (removed == 0) {
+                detectTrigger({.start = position, .end = position + added});
+              }
+            });
   }
   m_note = {};
   Q_EMIT editorChanged();
@@ -304,6 +326,119 @@ bool EditorController::continueList() {
   change->selection.end += block.position();
   apply(*change);
   return true;
+}
+
+void EditorController::extract(const QString &title) {
+  if (!m_document || !m_editor || isReadOnly()) {
+    return;
+  }
+  const TextRange selected = selection();
+  addLinkedNote(title,
+                text().sliced(selected.start, selected.end - selected.start),
+                selected);
+}
+
+void EditorController::replaceAll(const QString &pattern, bool regex,
+                                  const QString &replacement) {
+  if (!m_document || !m_editor || isReadOnly()) {
+    return;
+  }
+  if (const std::optional<TextChange> change =
+          TextOps::replaceAll(text(), patternOf(pattern, regex), replacement)) {
+    apply(*change);
+  }
+}
+
+void EditorController::replace(const QString &pattern, bool regex,
+                               const QString &replacement) {
+  if (!m_document || !m_editor || isReadOnly() || pattern.isEmpty()) {
+    return;
+  }
+  const TextRange selected = selection();
+  const QString chosen =
+      text().sliced(selected.start, selected.end - selected.start);
+  const QRegularExpressionMatch match =
+      patternOf(pattern, regex).matchView(chosen);
+  if (!chosen.isEmpty() && match.hasMatch() && match.capturedStart() == 0 &&
+      match.capturedLength() == chosen.size()) {
+    apply(TextOps::insert({}, selected, replacement));
+  }
+  find(pattern, regex, false);
+}
+
+bool EditorController::find(const QString &pattern, bool regex, bool backward) {
+  if (!m_document || !m_editor || pattern.isEmpty()) {
+    return false;
+  }
+  const QRegularExpression expression = patternOf(pattern, regex);
+  if (!expression.isValid()) {
+    return false;
+  }
+  const TextRange selected = selection();
+  const QTextDocument::FindFlags flags =
+      backward ? QTextDocument::FindBackward : QTextDocument::FindFlags();
+  QTextCursor found = m_document->find(
+      expression, static_cast<int>(backward ? selected.start : selected.end),
+      flags);
+  if (found.isNull()) {
+    found = m_document->find(
+        expression, backward ? m_document->characterCount() - 1 : 0, flags);
+  }
+  if (found.isNull()) {
+    return false;
+  }
+  QMetaObject::invokeMethod(m_editor, "select",
+                            Q_ARG(int, found.selectionStart()),
+                            Q_ARG(int, found.selectionEnd()));
+  return true;
+}
+
+void EditorController::insertPick(int start, const QString &text) {
+  if (!m_document || !m_editor || isReadOnly()) {
+    return;
+  }
+  const int cursor = cursorPosition();
+  apply(TextOps::insert(
+      {}, {.start = std::min(start, cursor), .end = std::max(start, cursor)},
+      text));
+}
+
+void EditorController::linkNewNote(int start, const QString &title) {
+  if (!m_document || !m_editor || isReadOnly()) {
+    return;
+  }
+  const int cursor = cursorPosition();
+  addLinkedNote(
+      title, std::nullopt,
+      {.start = std::min(start, cursor), .end = std::max(start, cursor)});
+}
+
+void EditorController::insertLink(const QString &text, const QString &target) {
+  if (!m_document || !m_editor || isReadOnly()) {
+    return;
+  }
+  apply(TextOps::insert({}, selection(),
+                        LinkFormatter::markdownLink(text, target)));
+}
+
+QString EditorController::linkAt(int position) const {
+  if (!m_document) {
+    return {};
+  }
+  static const QRegularExpression links(
+      uR"(\[\[([^\]|]+)(?:\|[^\]]*)?\]\]|\[[^\]]*\]\(([^)\s]+)[^)]*\))"_s);
+  const QTextBlock block = m_document->findBlock(position);
+  const qsizetype column = position - block.position();
+  const QString line = block.text();
+  for (const QRegularExpressionMatch &match : links.globalMatch(line)) {
+    if (column < match.capturedStart() || column > match.capturedEnd()) {
+      continue;
+    }
+    const QString target =
+        match.hasCaptured(1) ? match.captured(1) : match.captured(2);
+    return hasUriScheme(target) ? target : viewerHref(u"link", target);
+  }
+  return {};
 }
 
 int EditorController::lineAt(int position) const {
@@ -455,6 +590,52 @@ void EditorController::documentChanged() {
         std::chrono::milliseconds(m_configuration->autoSavePause()));
   }
   setState(stateFor(changed));
+}
+
+void EditorController::detectTrigger(TextRange inserted) {
+  if (m_loading || !m_editor || !m_configuration ||
+      !m_configuration->triggers() ||
+      m_editor->property("inputMethodComposing").toBool()) {
+    return;
+  }
+  const auto end = static_cast<int>(inserted.end);
+  const QTextBlock block = m_document->findBlock(end);
+  const std::optional<Trigger> trigger = TriggerDetector::triggerOf(
+      QStringView(block.text()).first(end - block.position()),
+      inserted.end - inserted.start);
+  if (trigger) {
+    Q_EMIT triggered(static_cast<int>(PickerModel::kindOf(*trigger)),
+                     end - static_cast<int>(TriggerDetector::length));
+  }
+}
+
+void EditorController::addLinkedNote(const QString &title,
+                                     const std::optional<QString> &text,
+                                     TextRange range) {
+  if (!m_workspace || !m_configuration) {
+    return;
+  }
+  const QString held =
+      this->text().sliced(range.start, range.end - range.start);
+  const QString from = m_note.path;
+  m_workspace->addNote({.folder = parentOf(from), .title = title}, text)
+      .then(this, [this, title, held, from, range, load = m_note.load](
+                      const std::expected<QString, QString> &path) {
+        if (!path) {
+          Q_EMIT failed(path.error());
+          return;
+        }
+        const QString current = this->text();
+        if (load != m_note.load || isReadOnly() || range.end > current.size() ||
+            current.sliced(range.start, range.end - range.start) != held) {
+          return;
+        }
+        apply(TextOps::insert(
+            {}, range,
+            LinkFormatter::noteLink({.path = *path, .title = title}, from,
+                                    m_configuration->linkFormat(),
+                                    m_configuration->linksFromRoot())));
+      });
 }
 
 void EditorController::autoSave() {

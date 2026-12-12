@@ -188,6 +188,17 @@ ApplicationWindow {
             workspace: window.workspace
             configuration: window.configuration
             onCloseRequested: pages.pop()
+            onSnippetsRequested: pages.push(snippetsPage)
+        }
+    }
+
+    Component {
+        id: snippetsPage
+
+        SnippetsPage {
+            workspace: window.workspace
+            onCloseRequested: pages.pop()
+            onFailed: message => window.report(message)
         }
     }
 

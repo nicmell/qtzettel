@@ -1,5 +1,6 @@
 #pragma once
 
+#include "linkformatter.h"
 #include "noteindex.h"
 
 #include <QObject>
@@ -46,6 +47,12 @@ class AppConfiguration : public QObject {
       bool lineWrap READ lineWrap WRITE setLineWrap NOTIFY editorChanged FINAL)
   Q_PROPERTY(
       bool coloring READ coloring WRITE setColoring NOTIFY editorChanged FINAL)
+  Q_PROPERTY(
+      bool triggers READ triggers WRITE setTriggers NOTIFY editorChanged FINAL)
+  Q_PROPERTY(LinkStyle linkStyle READ linkStyle WRITE setLinkStyle NOTIFY
+                 editorChanged FINAL)
+  Q_PROPERTY(bool linksFromRoot READ linksFromRoot WRITE setLinksFromRoot NOTIFY
+                 editorChanged FINAL)
 
 public:
   enum class ListLayout { Compact, Normal };
@@ -60,6 +67,9 @@ public:
   // the editor takes no focus.
   enum class FirstCursor { Start, End, LastEdit, None };
   Q_ENUM(FirstCursor)
+  // LINK-12: the format of the note links that edit mode inserts.
+  enum class LinkStyle { WikiName, WikiNameAndTitle, Markdown };
+  Q_ENUM(LinkStyle)
 
   // `path` is the INI file, which the first change makes.
   explicit AppConfiguration(const QString &path, QObject *parent = nullptr);
@@ -109,6 +119,15 @@ public:
   // EDIT-06: edit mode colors the Markdown source.
   [[nodiscard]] bool coloring() const;
   void setColoring(bool colors);
+  // EDIT-15: the typed triggers open their pickers.
+  [[nodiscard]] bool triggers() const;
+  void setTriggers(bool enabled);
+  [[nodiscard]] LinkStyle linkStyle() const;
+  void setLinkStyle(LinkStyle style);
+  // LINK-13
+  [[nodiscard]] bool linksFromRoot() const;
+  void setLinksFromRoot(bool fromRoot);
+  [[nodiscard]] LinkFormat linkFormat() const;
 
   [[nodiscard]] NoteOrder noteOrder() const;
 
@@ -139,4 +158,7 @@ private:
   FirstCursor m_firstCursor;
   bool m_lineWrap;
   bool m_coloring;
+  bool m_triggers;
+  LinkStyle m_linkStyle;
+  bool m_linksFromRoot;
 };

@@ -95,9 +95,11 @@ public:
   // line endings of Note::text.
   std::expected<std::variant<NoteStamp, ConflictCopy>, QString>
   save(const QString &path, QStringView text, const NoteFile &file);
-  // Writes the new note with the default text of the repository. Returns its
-  // path.
-  std::expected<QString, QString> createNote(const NewNote &note);
+  // Writes the new note with `text`, or with the default text of the
+  // repository. Returns its path.
+  std::expected<QString, QString>
+  createNote(const NewNote &note,
+             const std::optional<QString> &text = std::nullopt);
   // Refuses a name that exists. Returns the new path.
   std::expected<QString, QString> rename(const Renaming &renaming);
   // Makes one folder. Returns its path.

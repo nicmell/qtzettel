@@ -14,6 +14,8 @@ Page {
     readonly property MapTokens maps: Theme.maps as MapTokens
 
     signal closeRequested
+    // SNIP-03
+    signal snippetsRequested
 
     function withoutKey(removed: string): list<string> {
         const keys = page.configuration.attributeKeys;
@@ -320,6 +322,73 @@ Page {
                 objectName: "coloringSwitch"
                 checked: page.configuration.coloring
                 onToggled: page.configuration.coloring = checked
+            }
+
+            // EDIT-15
+            Label {
+                text: qsTr("Typed triggers open their pickers")
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+
+            Switch {
+                objectName: "triggersSwitch"
+                checked: page.configuration.triggers
+                onToggled: page.configuration.triggers = checked
+            }
+
+            // LINK-12
+            Label {
+                text: qsTr("Note links")
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+
+            ComboBox {
+                textRole: "text"
+                valueRole: "value"
+                currentIndex: count > 0 ? indexOfValue(page.configuration.linkStyle) : -1
+                model: [
+                    {
+                        value: AppConfiguration.LinkStyle.WikiName,
+                        text: "[[filename]]"
+                    },
+                    {
+                        value: AppConfiguration.LinkStyle.WikiNameAndTitle,
+                        text: "[[filename|title]]"
+                    },
+                    {
+                        value: AppConfiguration.LinkStyle.Markdown,
+                        text: "[title](filename.md)"
+                    }
+                ]
+                Layout.fillWidth: true
+                onActivated: page.configuration.linkStyle = currentValue
+            }
+
+            // LINK-13
+            Label {
+                text: qsTr("Links start at the root of the repository")
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+
+            Switch {
+                objectName: "linksFromRootSwitch"
+                checked: page.configuration.linksFromRoot
+                onToggled: page.configuration.linksFromRoot = checked
+            }
+
+            Label {
+                text: qsTr("Text snippets")
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+
+            Button {
+                objectName: "snippetsButton"
+                text: qsTr("Edit")
+                onClicked: page.snippetsRequested()
             }
 
             SectionTitle {

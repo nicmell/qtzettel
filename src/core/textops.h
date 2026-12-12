@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QChar>
+#include <QRegularExpression>
 #include <QString>
 #include <QStringView>
 
@@ -69,6 +70,11 @@ public:
   // `inserted` in place of the selection, with the cursor after it.
   static TextChange insert(QStringView text, TextRange selection,
                            QStringView inserted);
+  // Each match of `pattern` with a length, as `replacement` writes it. None
+  // when nothing matches.
+  static std::optional<TextChange> replaceAll(QStringView text,
+                                              const QRegularExpression &pattern,
+                                              QStringView replacement);
   // A table of two columns, on lines of its own.
   static TextChange insertTable(QStringView text, TextRange selection);
 

@@ -674,6 +674,10 @@ NoteIndex::notesIn(const QString &folder, NoteOrder order,
   return notes;
 }
 
+std::expected<QList<IndexedNote>, QString> NoteIndex::allNotes() const {
+  return notesWhere(m_connection, u"1"_s, {});
+}
+
 std::expected<QList<IndexedNote>, QString> NoteIndex::bookmarkedNotes() const {
   return notesWhere(m_connection, u"bookmarked = 1"_s, {});
 }

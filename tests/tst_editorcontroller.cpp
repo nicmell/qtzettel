@@ -13,6 +13,7 @@
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickItem>
+#include <QSignalSpy>
 #include <QString>
 #include <QStringList>
 #include <QTest>
@@ -111,6 +112,9 @@ private Q_SLOTS:
   void autoSaveOffSavesOnLeaveOnly();
   void saveKeepsTheUndoHistory();
   void openWithoutAChangeWritesNothing();
+  void triggersOffFireNothing();
+  void extractPutsALinkInPlaceOfTheSelection();
+  void regexReplaceWithEmptyTextRemovesTheMatches();
 };
 
 void tst_EditorController::init() { QTest::failOnWarning(); }
@@ -287,6 +291,61 @@ void tst_EditorController::openWithoutAChangeWritesNothing() {
   QVERIFY(workerIsIdle(editing.workspace()));
   QCOMPARE(QFileInfo(data.filePath(*repository, u"note.md"_s)).lastModified(),
            written);
+}
+
+void tst_EditorController::triggersOffFireNothing() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "Text\n"));
+  Editing editing(data);
+  QVERIFY(editing.open(u"note.md"_s));
+  QTRY_COMPARE(editing.shown(), u"Text\n"_s);
+  QSignalSpy triggers(&editing.controller(), &EditorController::triggered);
+  editing.configuration().setTriggers(false);
+
+  QVERIFY(editing.type(4, u"["_s));
+  QVERIFY(editing.type(5, u"["_s));
+
+  QCOMPARE(triggers.count(), 0);
+  editing.configuration().setTriggers(true);
+  QVERIFY(editing.type(6, u"["_s));
+  QCOMPARE(triggers.count(), 1);
+}
+
+void tst_EditorController::extractPutsALinkInPlaceOfTheSelection() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "Intro\nMove this\nEnd\n"));
+  Editing editing(data);
+  QVERIFY(editing.open(u"note.md"_s));
+  QTRY_COMPARE(editing.shown(), u"Intro\nMove this\nEnd\n"_s);
+  QVERIFY(QMetaObject::invokeMethod(editing.text(), "select", Q_ARG(int, 6),
+                                    Q_ARG(int, 15)));
+
+  editing.controller().extract(u"Moved"_s);
+
+  QTRY_COMPARE(editing.shown(), u"Intro\n[[Moved]]\nEnd\n"_s);
+  QCOMPARE(contentOf(data.filePath(*repository, u"Moved.md"_s)),
+           "Move this"_ba);
+}
+
+void tst_EditorController::regexReplaceWithEmptyTextRemovesTheMatches() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "a1 b22 c333\n"));
+  Editing editing(data);
+  QVERIFY(editing.open(u"note.md"_s));
+  QTRY_COMPARE(editing.shown(), u"a1 b22 c333\n"_s);
+
+  editing.controller().replaceAll(u"\\d+"_s, true, QString());
+
+  QCOMPARE(editing.shown(), u"a b c\n"_s);
 }
 
 QTEST_MAIN(tst_EditorController)

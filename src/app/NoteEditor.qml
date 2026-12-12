@@ -37,6 +37,8 @@ Item {
     }
 
     signal failed(message: string)
+    // The user asked for the find bar.
+    signal findRequested
 
     // EDIT-04
     function leave() {
@@ -44,10 +46,112 @@ Item {
     }
 
     function run(action: int) {
-        if (action === EditorActions.Action.FocusMode)
+        const cursor = sourceText.cursorPosition;
+        switch (action) {
+        case EditorActions.Action.FocusMode:
             noteEditor.focusMode = !noteEditor.focusMode;
-        else
+            break;
+        case EditorActions.Action.FindReplace:
+            noteEditor.findRequested();
+            break;
+        case EditorActions.Action.NoteLink:
+            noteEditor.openPicker(PickerModel.Kind.Notes, cursor, cursor);
+            break;
+        case EditorActions.Action.Tag:
+            noteEditor.openPicker(PickerModel.Kind.Tags, cursor, cursor);
+            break;
+        case EditorActions.Action.Author:
+            noteEditor.openPicker(PickerModel.Kind.Authors, cursor, cursor);
+            break;
+        case EditorActions.Action.Snippets:
+            noteEditor.openPicker(PickerModel.Kind.Snippets, cursor, cursor);
+            break;
+        case EditorActions.Action.Link:
+            linkDialog.open();
+            break;
+        case EditorActions.Action.Extract:
+            extractDialog.open();
+            break;
+        default:
             controller.run(action);
+            sourceText.forceActiveFocus();
+        }
+    }
+
+    // EDIT-15: a picker whose pick replaces the text from `replaceStart` to
+    // the cursor, and whose rows the text from `filterStart` to the cursor
+    // filters.
+    function openPicker(kind: int, replaceStart: int, filterStart: int) {
+        pickerModel.kind = kind;
+        pickerModel.filter = "";
+        pickerModel.reload();
+        picker.replaceStart = replaceStart;
+        picker.filterStart = filterStart;
+        pickerRows.currentIndex = 0;
+        noteEditor.placePicker();
+        picker.open();
+        sourceText.forceActiveFocus();
+    }
+
+    // Under 600 px, above the toolbar at the full width. Else under the
+    // cursor.
+    function placePicker() {
+        if (noteEditor.width < 600) {
+            picker.x = 0;
+            picker.width = noteEditor.width;
+            picker.y = toolbar.y - picker.height;
+            return;
+        }
+        const cursor = sourceText.cursorRectangle;
+        const below = sourceText.mapToItem(noteEditor, cursor.x, cursor.y + cursor.height);
+        picker.width = Math.min(360, noteEditor.width);
+        picker.x = Math.max(0, Math.min(below.x, noteEditor.width - picker.width));
+        picker.y = below.y;
+    }
+
+    // The typed text filters the picker. A move of the cursor out of it, or to
+    // another line, closes the picker.
+    function followPicker() {
+        if (!picker.opened)
+            return;
+        const cursor = sourceText.cursorPosition;
+        const typed = cursor >= picker.filterStart ? sourceText.getText(picker.filterStart, cursor) : "\n";
+        if (/[\n\u2029]/.test(typed)) {
+            picker.close();
+            return;
+        }
+        pickerModel.filter = typed;
+        pickerRows.currentIndex = 0;
+        noteEditor.placePicker();
+    }
+
+    function takePick(row: int) {
+        if (row >= 0 && row < pickerRows.count) {
+            if (pickerModel.createsAt(row))
+                controller.linkNewNote(picker.replaceStart, pickerModel.filter.trim());
+            else
+                controller.insertPick(picker.replaceStart, pickerModel.insertionAt(row));
+        }
+        picker.close();
+    }
+
+    // EDIT-13: opens the link of the source at (x, y) of the text.
+    function openLinkAt(x: real, y: real) {
+        const href = controller.linkAt(sourceText.positionAt(x, y));
+        if (href !== "")
+            router.activate(href);
+    }
+
+    function findNext(pattern: string, regex: bool, backward: bool) {
+        controller.find(pattern, regex, backward);
+    }
+
+    function replace(pattern: string, replacement: string, regex: bool) {
+        controller.replace(pattern, regex, replacement);
+    }
+
+    function replaceAll(pattern: string, replacement: string, regex: bool) {
+        controller.replaceAll(pattern, regex, replacement);
     }
 
     // The first source line that shows.
@@ -76,6 +180,14 @@ Item {
         workspace: noteEditor.workspace
         configuration: noteEditor.configuration
         editor: sourceText
+        onFailed: message => noteEditor.failed(message)
+        onTriggered: (kind, position) => noteEditor.openPicker(kind, position, position + 2)
+    }
+
+    LinkRouter {
+        id: router
+
+        workspace: noteEditor.workspace
         onFailed: message => noteEditor.failed(message)
     }
 
@@ -195,15 +307,53 @@ Item {
                 topPadding: noteEditor.margin
                 bottomPadding: noteEditor.margin
                 background: null
-                Keys.onReturnPressed: event => event.accepted = event.modifiers === Qt.NoModifier && controller.continueList()
-                Keys.onEnterPressed: event => event.accepted = event.modifiers === Qt.KeypadModifier && controller.continueList()
+                onCursorPositionChanged: noteEditor.followPicker()
+                Keys.onReturnPressed: event => {
+                    if (picker.opened)
+                        noteEditor.takePick(pickerRows.currentIndex);
+                    else
+                        event.accepted = event.modifiers === Qt.NoModifier && controller.continueList();
+                }
+                Keys.onEnterPressed: event => {
+                    if (picker.opened)
+                        noteEditor.takePick(pickerRows.currentIndex);
+                    else
+                        event.accepted = event.modifiers === Qt.KeypadModifier && controller.continueList();
+                }
+                Keys.onUpPressed: event => {
+                    if (picker.opened)
+                        pickerRows.decrementCurrentIndex();
+                    else
+                        event.accepted = false;
+                }
+                Keys.onDownPressed: event => {
+                    if (picker.opened)
+                        pickerRows.incrementCurrentIndex();
+                    else
+                        event.accepted = false;
+                }
                 Keys.onTabPressed: noteEditor.run(EditorActions.Action.Indent)
                 Keys.onBacktabPressed: noteEditor.run(EditorActions.Action.Outdent)
                 Keys.onEscapePressed: event => {
-                    if (noteEditor.focusMode)
+                    if (picker.opened)
+                        picker.close();
+                    else if (noteEditor.focusMode)
                         noteEditor.focusMode = false;
                     else
                         event.accepted = false;
+                }
+
+                // EDIT-13: a Command-click or a long-press opens a link.
+                TapHandler {
+                    acceptedModifiers: Qt.ControlModifier
+                    onTapped: eventPoint => noteEditor.openLinkAt(eventPoint.position.x, eventPoint.position.y)
+                }
+
+                TapHandler {
+                    id: hold
+
+                    acceptedButtons: Qt.LeftButton
+                    onLongPressed: noteEditor.openLinkAt(hold.point.position.x, hold.point.position.y)
                 }
 
                 // EDIT-11
@@ -267,6 +417,8 @@ Item {
         }
 
         EditorToolbar {
+            id: toolbar
+
             canUndo: sourceText.canUndo
             canRedo: sourceText.canRedo
             readOnly: controller.readOnly
@@ -274,6 +426,125 @@ Item {
             focusMode: noteEditor.focusMode
             Layout.fillWidth: true
             onTriggered: action => noteEditor.run(action)
+        }
+    }
+
+    Popup {
+        id: picker
+
+        property int replaceStart
+        property int filterStart
+
+        objectName: "picker"
+        padding: 0
+        closePolicy: Popup.CloseOnPressOutside
+
+        ListView {
+            id: pickerRows
+
+            objectName: "pickerRows"
+            implicitWidth: picker.width
+            implicitHeight: Math.min(pickerRows.contentHeight, 6 * 48)
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            model: PickerModel {
+                id: pickerModel
+
+                workspace: noteEditor.workspace
+                configuration: noteEditor.configuration
+                onFailed: message => noteEditor.failed(message)
+            }
+            delegate: ItemDelegate {
+                id: pickerRow
+
+                required property int index
+                required property string label
+                required property string detail
+
+                objectName: "pickerRow"
+                width: pickerRows.width
+                highlighted: pickerRow.ListView.isCurrentItem
+                onClicked: noteEditor.takePick(pickerRow.index)
+
+                contentItem: ColumnLayout {
+                    spacing: 0
+
+                    Label {
+                        text: pickerRow.label
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        Layout.fillWidth: true
+                    }
+
+                    Label {
+                        visible: pickerRow.detail !== ""
+                        variant: Label.BodySmall
+                        text: pickerRow.detail
+                        textFormat: Text.PlainText
+                        elide: Text.ElideMiddle
+                        color: noteEditor.maps.colors.text.colorTextSecondary
+                        Layout.fillWidth: true
+                    }
+                }
+            }
+        }
+    }
+
+    // LINK-15
+    AdaptiveDialog {
+        id: extractDialog
+
+        objectName: "extractDialog"
+        title: qsTr("Extract to a new note")
+        acceptText: qsTr("Extract")
+        acceptEnabled: extractTitle.text.trim() !== ""
+        onOpenedChanged: {
+            if (extractDialog.opened) {
+                extractTitle.clear();
+                extractTitle.forceActiveFocus();
+            }
+        }
+        onAccepted: controller.extract(extractTitle.text.trim())
+
+        TextField {
+            id: extractTitle
+
+            objectName: "extractTitle"
+            placeholderText: qsTr("Title of the new note")
+            Layout.fillWidth: true
+            onAccepted: extractDialog.accept()
+        }
+    }
+
+    AdaptiveDialog {
+        id: linkDialog
+
+        objectName: "linkDialog"
+        title: qsTr("Link")
+        acceptText: qsTr("Insert")
+        acceptEnabled: linkTarget.text.trim() !== ""
+        onOpenedChanged: {
+            if (linkDialog.opened) {
+                linkText.text = sourceText.selectedText;
+                linkTarget.clear();
+                linkTarget.forceActiveFocus();
+            }
+        }
+        onAccepted: controller.insertLink(linkText.text, linkTarget.text.trim())
+
+        TextField {
+            id: linkText
+
+            placeholderText: qsTr("Text")
+            Layout.fillWidth: true
+        }
+
+        TextField {
+            id: linkTarget
+
+            placeholderText: qsTr("Target: a note, a file or an address")
+            Layout.fillWidth: true
+            onAccepted: linkDialog.accept()
         }
     }
 

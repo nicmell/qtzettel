@@ -10,6 +10,7 @@
 #include "notestore.h"
 #include "recyclebin.h"
 #include "repository.h"
+#include "snippetstore.h"
 
 #include <QDateTime>
 #include <QFuture>
@@ -216,6 +217,10 @@ public:
   void createNote(const QString &title);
   // Q-06: makes the note, and opens it.
   void createNote(const NewNote &note);
+  // EDIT-16 and LINK-15: makes the note with `text`, or with the default
+  // text, and leaves the open note open. Gives the path of the new note.
+  [[nodiscard]] QFuture<std::expected<QString, QString>>
+  addNote(const NewNote &note, const std::optional<QString> &text);
   // A note named after the clock, in the date format of the repository or in
   // yyyyMMddHHmmss.
   void createFleetingNote();
@@ -276,6 +281,12 @@ public:
   [[nodiscard]] QFuture<std::expected<QList<IndexedNote>, QString>>
   backlinks(const QString &path);
   [[nodiscard]] QFuture<std::expected<QList<BinItem>, QString>> binItems();
+  // Each note of the open repository.
+  [[nodiscard]] QFuture<std::expected<QList<IndexedNote>, QString>> allNotes();
+  // SNIP-01
+  [[nodiscard]] QFuture<std::expected<QList<Snippet>, QString>> snippets();
+  // SNIP-03
+  void saveSnippets(const QList<Snippet> &snippets);
   // Each folder of `repository`, with the root as an empty path.
   [[nodiscard]] QFuture<std::expected<QStringList, QString>>
   foldersOf(QUuid repository);

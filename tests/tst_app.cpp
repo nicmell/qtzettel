@@ -413,6 +413,8 @@ private Q_SLOTS:
   void eachActionIsOneUndoStep();
   void groupOpensItsMembers();
   void noTwoActionsShareAKey();
+  void notePickerOffersToCreateAMissingNote();
+  void escapeLeavesTheTypedText();
   void saveShots_data();
   void saveShots();
 };
@@ -2007,6 +2009,64 @@ void tst_App::noTwoActionsShareAKey() {
 
   QVERIFY2(shared.isEmpty(), qPrintable(shared.join(u", "_s)));
   QCOMPARE_GT(keys.size(), 30);
+}
+
+void tst_App::notePickerOffersToCreateAMissingNote() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "Text\n"));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QQuickItem *text = editorOfNote(app, window, u"note.md"_s);
+  QVERIFY(text);
+  QTRY_COMPARE(text->property("text").toString(), u"Text\n"_s);
+  QVERIFY(text->setProperty("cursorPosition", 4));
+  for (const char key : {'[', '[', 'L', 'i', 's', 'b', 'o', 'n'}) {
+    QTest::keyClick(window, key);
+  }
+  auto *picker = window->findChild<QObject *>(u"picker"_s);
+  auto *rows = window->findChild<QQuickItem *>(u"pickerRows"_s);
+  QVERIFY(picker);
+  QVERIFY(rows);
+  QTRY_VERIFY(picker->property("opened").toBool());
+  QTRY_COMPARE(rows->property("count").toInt(), 1);
+
+  QTest::keyClick(window, Qt::Key_Return);
+
+  QTRY_VERIFY(QFile::exists(data.filePath(*repository, u"Lisbon.md"_s)));
+  QTRY_COMPARE(text->property("text").toString(), u"Text[[Lisbon]]\n"_s);
+}
+
+void tst_App::escapeLeavesTheTypedText() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "Text\n"));
+  QVERIFY(data.put(*repository, u"plan.md"_s, "# Plan\n"));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QQuickItem *text = editorOfNote(app, window, u"note.md"_s);
+  QVERIFY(text);
+  QTRY_COMPARE(text->property("text").toString(), u"Text\n"_s);
+  QVERIFY(text->setProperty("cursorPosition", 4));
+  for (const char key : {'[', '[', 'P', 'l', 'a'}) {
+    QTest::keyClick(window, key);
+  }
+  auto *picker = window->findChild<QObject *>(u"picker"_s);
+  QVERIFY(picker);
+  QTRY_VERIFY(picker->property("opened").toBool());
+
+  QTest::keyClick(window, Qt::Key_Escape);
+
+  QTRY_VERIFY(!picker->property("opened").toBool());
+  QCOMPARE(text->property("text").toString(), u"Text[[Pla\n"_s);
 }
 
 void tst_App::saveShots_data() {

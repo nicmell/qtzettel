@@ -382,6 +382,36 @@ TextChange TextOps::insert(QStringView text, TextRange selection,
           .selection = {.start = end, .end = end}};
 }
 
+std::optional<TextChange> TextOps::replaceAll(QStringView text,
+                                              const QRegularExpression &pattern,
+                                              QStringView replacement) {
+  if (!pattern.isValid() || pattern.pattern().isEmpty()) {
+    return std::nullopt;
+  }
+  TextRange replaced{.start = -1, .end = -1};
+  QString result;
+  for (const QRegularExpressionMatch &match : pattern.globalMatchView(text)) {
+    if (match.capturedLength() == 0) {
+      continue;
+    }
+    if (replaced.start < 0) {
+      replaced.start = match.capturedStart();
+    } else {
+      result += text.sliced(replaced.end, match.capturedStart() - replaced.end);
+    }
+    result += replacement;
+    replaced.end = match.capturedEnd();
+  }
+  if (replaced.start < 0) {
+    return std::nullopt;
+  }
+  const qsizetype end = replaced.start + result.size();
+  return TextChange{.start = replaced.start,
+                    .length = replaced.end - replaced.start,
+                    .text = result,
+                    .selection = {.start = end, .end = end}};
+}
+
 TextChange TextOps::insertTable(QStringView text, TextRange selection) {
   const QString before = lineStartOf(text, selection.start) == selection.start
                              ? QString()

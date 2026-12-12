@@ -1179,6 +1179,31 @@ void Workspace::createNote(const NewNote &note) {
   });
 }
 
+QFuture<std::expected<QString, QString>>
+Workspace::addNote(const NewNote &note, const std::optional<QString> &text) {
+  return onWorker(
+             m_pool, *m_state,
+             [note,
+              text](WorkerState &state) -> std::expected<QString, QString> {
+               if (!state.open) {
+                 return std::unexpected(noRepository());
+               }
+               auto path = state.open->store.createNote(note, text);
+               if (!path) {
+                 return std::unexpected(path.error());
+               }
+               if (const auto updated = state.open->index.updateNote(*path);
+                   !updated) {
+                 return std::unexpected(updated.error());
+               }
+               return *std::move(path);
+             })
+      .then(this, [this](std::expected<QString, QString> path) {
+        Q_EMIT notesChanged();
+        return path;
+      });
+}
+
 void Workspace::createFleetingNote() {
   onWorker(m_pool, *m_state, [folder = m_folder](WorkerState &state) {
     const bool dated =
@@ -1336,6 +1361,33 @@ QFuture<std::expected<QList<BinItem>, QString>> Workspace::binItems() {
         }
         return state.open->bin.items();
       });
+}
+
+QFuture<std::expected<QList<IndexedNote>, QString>> Workspace::allNotes() {
+  return onWorker(m_pool, *m_state,
+                  [](const WorkerState &state)
+                      -> std::expected<QList<IndexedNote>, QString> {
+                    if (!state.open) {
+                      return std::unexpected(noRepository());
+                    }
+                    return state.open->index.allNotes();
+                  });
+}
+
+QFuture<std::expected<QList<Snippet>, QString>> Workspace::snippets() {
+  return onWorker(m_pool, *m_state, [](const WorkerState &state) {
+    return SnippetStore::load(state.paths);
+  });
+}
+
+void Workspace::saveSnippets(const QList<Snippet> &snippets) {
+  onWorker(m_pool, *m_state, [snippets](const WorkerState &state) {
+    return SnippetStore::save(state.paths, snippets);
+  }).then(this, [this](const std::expected<void, QString> &saved) {
+    if (!saved) {
+      Q_EMIT failed(saved.error());
+    }
+  });
 }
 
 QFuture<std::expected<QStringList, QString>>
