@@ -26,9 +26,11 @@ The coder agent:
 4. Runs `cmake --workflow --preset gate` before each commit. The pre-push hook runs it too.
 5. Ticks the step in `TODO.md`, as its first lines say.
 6. Fixes each finding of the review in a new commit.
-7. At the end, writes the report that the section "Report back" of the plan asks for.
-8. In a pipeline, merges `main` into its branch at the end of its run.
-9. If the lead asks, also merges `main` between two steps.
+7. At the end, writes the report that the section "Report back" of the plan asks for. The report
+   ends with the surface that the next phase uses: the new public types and their properties, the
+   object names, the configuration keys, and each place where the code left the plan.
+8. In a pipeline, runs `git fetch origin` before each step and at the end of its run. If
+   `origin/main` has commits that its branch lacks, it merges them first.
 
 If a fact in a plan disagrees with the code, the code is right. Stop, and report the difference.
 
@@ -47,24 +49,31 @@ Two lanes hold the work. A lane is a checkout of the repository:
 - `git worktree add` makes that lane one time, and it stays. It needs
   `git submodule update --init` and a configure of its own. Git does not move a worktree with
   submodules.
+- After a move of the QtUiLib submodule, each lane runs `npm ci --omit=dev` in `external/qtuilib`
+  again.
+- The coder of lane-b starts without isolation, because an agent with `isolation: worktree`
+  cannot enter the lane. Its brief puts `cd <lane> && ` before each Bash command, and gives Read,
+  Edit and Write absolute lane paths. Its first command prints the folder, the branch and the tip.
+- The lane is inside the repository. A recursive glob or search from the root that does not read
+  `.gitignore` also finds the files of the lane. The only recursive glob of the build reads
+  `src/app`.
 
 Branches:
 
 - After the coder of n-1 reports done with the gate green, the branch of phase n starts from the
   tip of the branch of phase n-1.
 - The fixes of phase n-1 are new commits on its own branch, by the coder that built it.
-- Phase n gets those fixes only from `main`, with `git merge main`, after the pull request of
-  n-1 merges.
+- Phase n gets those fixes only from `main`. After the pull request of n-1 merges, the coder of
+  n merges `origin/main` before its next step.
 
 Sync points:
 
-1. Fork: the coder of n-1 reports done. The lead starts the reviews of n-1. It compares the plan
-   of n, which the owner approved before, with the report of the coder of n-1. It corrects the
-   plan where they differ. Then it makes the branch of n in the free lane, commits the plan
-   there, and starts the coder of n.
-2. Forward: the pull request of n-1 merges. If a fix changes a file or a symbol that the plan of
-   n names, the lead tells the coder of n to merge `main` after its current step. Else the coder
-   merges `main` at the end of its run.
+1. Fork: the coder of n-1 reports done. The lead starts the reviews of n-1. It compares the copy
+   of the plan of n, which the owner approved before, with the surface in the report of the coder
+   of n-1. It corrects the copy where they differ. Then it makes the branch of n in the free lane,
+   commits the copy there as the plan, and starts the coder of n.
+2. Forward: the pull request of n-1 merges. The coder of n merges `origin/main` before its next
+   step. No message is needed.
 3. Join: the coder of n reports done with `main` merged. The reviews of n start.
 
 Rules:
@@ -72,13 +81,28 @@ Rules:
 - At most two phases are in flight. The coder of n+1 starts only after the pull request of n-1
   merges.
 - Each lane has one writer. The lead writes in a lane only while no agent works there.
-- A plan that the owner approved early waits in the plan file of the lead session until its fork.
+- The lead reads a lane with `git -C <lane>` and absolute paths, or in a subshell,
+  `(cd <lane> && …)`. A plain `cd <lane> && …` in a command of the lead moves the session of the
+  lead into the lane.
+- A plain `git status` writes the index under `index.lock`, and a commit of a coder at that
+  moment fails. In a checkout where an agent works, the lead runs `git --no-optional-locks status`.
+- After each coder run, the lead makes sure that the other checkout is on its branch with no
+  change. Without isolation, nothing else stops a write there.
+- A plan made ahead is a file outside plan mode, and the owner approves it in a chat message.
+  Plan mode reaches the running agents too, and it forbids their edits. Plan mode is only for a
+  time when no coder runs.
+- After the approval, the lead writes the changes into a copy of the plan file outside the
+  repository. At the fork, the plan commit is that copy, so the coder of n starts sooner.
 - If a finding changes the plan of n, the coder of n stops before its next step. The plan goes
   back to the owner.
 - Two lanes can compile at the same time. Before each compile, each coder looks at the free
   memory, as `CLAUDE.md` asks.
 - The reviews of a phase read its lane. Give the lane path to the review agents and to the skills
   `qt-cpp-review` and `qt-qml-review`, which read the directory of the lead.
+- During a run, Claude Code sends the lead the diagnostics of half-written lane files. The gate of
+  the coder decides, not those diagnostics.
+- The lead writes the time of each event in the project memory when it happens: a coder starts or
+  ends, a review, a round of fixes, a push, a merge.
 - The state of the pipeline is in git: `git worktree list`, the tips of the branches, `TODO.md`
   and `gh pr list`. After a compaction of its context, the lead reads the state from there.
 
