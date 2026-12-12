@@ -154,7 +154,6 @@ Page {
                 Layout.fillWidth: true
             }
 
-            // The buttons wrap under 600 px.
             Flow {
                 visible: page.sync.configured
                 spacing: page.maps.spacing.margin.marginXS

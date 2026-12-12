@@ -12,7 +12,6 @@ Page {
     required property Workspace workspace
     required property AppConfiguration configuration
     readonly property MapTokens maps: Theme.maps as MapTokens
-    // Under 600 px each label goes above its control.
     readonly property int columns: page.width < 600 ? 1 : 2
 
     signal closeRequested

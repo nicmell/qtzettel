@@ -64,9 +64,8 @@ struct TagCount {
 inline constexpr QChar snippetMatchStart = u'\u0002';
 inline constexpr QChar snippetMatchEnd = u'\u0003';
 
-// A search gives a snippet to its first rows only, in its order. The
-// snippets of 10,000 results took 200 ms of a search of 220 ms (release
-// build, 2026-12-12).
+// The number of the first rows of a search, in its order, that get a snippet.
+// "Measures" in README.md says why.
 inline constexpr qsizetype searchSnippetRows = 200;
 
 struct SearchResult {
@@ -138,7 +137,6 @@ private:
   std::expected<void, QString> writeNote(const QString &path, const Note &note,
                                          const RepositoryConfig &config);
   std::expected<void, QString> finishScan(const QString &fingerprint);
-  // Gives the first searchSnippetRows of `results` their snippets.
   [[nodiscard]] std::expected<void, QString>
   addSnippets(const SearchQuery &query, QList<SearchResult> &results) const;
 

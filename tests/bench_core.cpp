@@ -320,7 +320,7 @@ bool timedRebuild(QQuickWindow *window, const QString &measure,
   if (!QTest::qWaitFor([&first] { return first.isNull(); }, waitMs) ||
       !waitFrame(window)) {
     report(measure, u"the rows stayed"_s);
-    return true;
+    return false;
   }
   report(measure, milliseconds(elapsedMs(timer)));
   return true;

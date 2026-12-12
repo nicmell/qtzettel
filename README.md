@@ -125,8 +125,12 @@ seed. Measured on 2026-12-12 on an Apple M5 with 16 GB, macOS 26.6.2, release bu
 | Sidebar rebuild after one `notesChanged`, or one step of the bin expiry | none | 292 ms, 284 ms |
 | Scan of a repository with one note of 200 MB | none | 23.0 s, with a peak of 5.7 GB of memory |
 
-A search gives a snippet to its first 200 rows only. The snippets of all 10,000 rows took 200 ms of
-a search of 220 ms. A later row shows the preview of its note.
+A search gives a snippet to its first 200 rows only. With a snippet for each row, the search of
+9,967 hits took 216 ms at the 95th percentile, and 25 ms with no snippet. A later row shows the
+preview of its note.
+
+On the emulator (Pixel 8a with 2 GB, `bench_core large`), the low-memory killer stopped the scan of
+the note of 200 MB at about 1.4 GB of RSS and 1.5 GB of swap, before it gave a number.
 
 ## Dependencies
 

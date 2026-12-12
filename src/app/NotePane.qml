@@ -18,7 +18,6 @@ Page {
     property int editorLine: -1
     // EDIT-14
     readonly property alias focusMode: editor.focusMode
-    // Under 600 px, find and note information move into the menu of the bar.
     readonly property bool narrow: pane.Window.width < 600
 
     signal backRequested
@@ -295,7 +294,7 @@ Page {
                 }
 
                 // The replace of edit mode, with regular expressions and an
-                // empty replacement. Under 600 px it takes three lines.
+                // empty replacement.
                 GridLayout {
                     id: replaceGrid
 
