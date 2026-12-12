@@ -30,16 +30,17 @@ Page {
     }
 
     function openRowMenu(row: int, kind: int, pinned: bool, bookmarked: bool) {
-        rowMenu.row = row;
+        rowMenu.path = notes.pathAt(row);
+        rowMenu.editableName = notes.editableNameAt(row);
         rowMenu.isNote = kind === NoteListModel.Kind.Note;
         rowMenu.pinned = pinned;
         rowMenu.bookmarked = bookmarked;
         rowMenu.popup();
     }
 
-    function askRename(row: int) {
-        renameDialog.path = notes.pathAt(row);
-        renameDialog.name = notes.editableNameAt(row);
+    function askRename(path: string, name: string) {
+        renameDialog.path = path;
+        renameDialog.name = name;
         renameDialog.open();
     }
 
@@ -296,7 +297,7 @@ Page {
                 pane.deleteTargets();
                 event.accepted = true;
             } else if (event.key === Qt.Key_F2 && list.currentIndex >= 0) {
-                pane.askRename(list.currentIndex);
+                pane.askRename(notes.pathAt(list.currentIndex), notes.editableNameAt(list.currentIndex));
                 event.accepted = true;
             }
         }
@@ -430,7 +431,8 @@ Page {
     Menu {
         id: rowMenu
 
-        property int row: -1
+        property string path
+        property string editableName
         property bool isNote
         property bool pinned
         property bool bookmarked
@@ -439,48 +441,49 @@ Page {
 
         MenuItem {
             text: qsTr("Open")
-            onTriggered: notes.open(rowMenu.row)
+            onTriggered: notes.open(notes.rowOf(rowMenu.path))
         }
 
         MenuItem {
             text: qsTr("Select")
-            onTriggered: notes.toggleSelected(rowMenu.row)
+            onTriggered: notes.toggleSelected(notes.rowOf(rowMenu.path))
         }
 
         MenuSeparator {}
 
         MenuItem {
             text: qsTr("Rename")
-            onTriggered: pane.askRename(rowMenu.row)
+            onTriggered: pane.askRename(rowMenu.path, rowMenu.editableName)
         }
 
         MenuItem {
             enabled: rowMenu.isNote
             text: rowMenu.pinned ? qsTr("Unpin") : qsTr("Pin")
-            onTriggered: notes.setPinned([notes.pathAt(rowMenu.row)], !rowMenu.pinned)
+            onTriggered: notes.setPinned([rowMenu.path], !rowMenu.pinned)
         }
 
         MenuItem {
             enabled: rowMenu.isNote
             text: rowMenu.bookmarked ? qsTr("Remove the bookmark") : qsTr("Bookmark")
-            onTriggered: notes.setBookmarked([notes.pathAt(rowMenu.row)], !rowMenu.bookmarked)
+            onTriggered: notes.setBookmarked([rowMenu.path], !rowMenu.bookmarked)
         }
 
         MenuItem {
             text: qsTr("Copy to")
-            onTriggered: pane.pick([notes.pathAt(rowMenu.row)], false)
+            onTriggered: pane.pick([rowMenu.path], false)
         }
 
         MenuItem {
             text: qsTr("Move to")
-            onTriggered: pane.pick([notes.pathAt(rowMenu.row)], true)
+            onTriggered: pane.pick([rowMenu.path], true)
         }
 
         MenuSeparator {}
 
         MenuItem {
+            objectName: "deleteRowItem"
             text: qsTr("Delete")
-            onTriggered: notes.moveToBin([notes.pathAt(rowMenu.row)])
+            onTriggered: notes.moveToBin([rowMenu.path])
         }
     }
 

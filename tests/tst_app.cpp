@@ -6,6 +6,7 @@
 
 #include <QDateTime>
 #include <QDir>
+#include <QFile>
 #include <QFont>
 #include <QFontMetricsF>
 #include <QGuiApplication>
@@ -161,6 +162,7 @@ private Q_SLOTS:
   void startOpensTheLastNote();
   void formSavesEachEditedField();
   void pickerWithAFailedLoadOffersNoTarget();
+  void rowMenuActsOnItsRowAfterAReload();
   void saveShots_data();
   void saveShots();
 };
@@ -670,6 +672,42 @@ void tst_App::pickerWithAFailedLoadOffersNoTarget() {
 
   QTRY_VERIFY(toast->property("opened").toBool());
   QVERIFY(!picker->property("acceptEnabled").toBool());
+}
+
+void tst_App::rowMenuActsOnItsRowAfterAReload() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  const QDateTime start = thursdayMorning();
+  QVERIFY(data.put(*repository, u"a.md"_s, "# A\n", start.addDays(1)));
+  QVERIFY(data.put(*repository, u"b.md"_s, "# B\n", start));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *list = window->findChild<QQuickItem *>(u"noteList"_s);
+  auto *menu = window->findChild<QObject *>(u"rowMenu"_s);
+  auto *deleteItem = window->findChild<QObject *>(u"deleteRowItem"_s);
+  QVERIFY(list);
+  QVERIFY(menu);
+  QVERIFY(deleteItem);
+  QTRY_COMPARE(list->property("count").toInt(), 2);
+  const QQuickItem *rowOfB = rowAt(list, 1);
+  QVERIFY(rowOfB);
+  QTest::mouseClick(
+      window, Qt::RightButton, {},
+      rowOfB->mapToScene(rowOfB->boundingRect().center()).toPoint());
+  QTRY_VERIFY(menu->property("opened").toBool());
+
+  QVERIFY(data.put(*repository, u"c.md"_s, "# C\n", start.addDays(2)));
+  app.workspace().refresh();
+  QTRY_COMPARE(list->property("count").toInt(), 3);
+  QVERIFY(QMetaObject::invokeMethod(deleteItem, "triggered"));
+
+  QTRY_COMPARE(list->property("count").toInt(), 2);
+  QVERIFY(!QFile::exists(data.filePath(*repository, u"b.md"_s)));
+  QVERIFY(QFile::exists(data.filePath(*repository, u"a.md"_s)));
 }
 
 void tst_App::saveShots_data() {

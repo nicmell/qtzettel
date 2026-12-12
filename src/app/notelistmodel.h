@@ -75,6 +75,8 @@ public:
   // system.
   Q_INVOKABLE void open(int row);
   Q_INVOKABLE [[nodiscard]] QString pathAt(int row) const;
+  // -1 when no row has `path`.
+  Q_INVOKABLE [[nodiscard]] int rowOf(const QString &path) const;
   // The name that a rename starts from: a note without its extension.
   Q_INVOKABLE [[nodiscard]] QString editableNameAt(int row) const;
   Q_INVOKABLE void refresh();

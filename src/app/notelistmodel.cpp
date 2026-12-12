@@ -140,6 +140,12 @@ QString NoteListModel::pathAt(int row) const {
   return row >= 0 && row < m_rows.size() ? m_rows.at(row).path : QString();
 }
 
+int NoteListModel::rowOf(const QString &path) const {
+  const auto found = std::ranges::find(m_rows, path, &Row::path);
+  return found == m_rows.cend() ? -1
+                                : static_cast<int>(found - m_rows.cbegin());
+}
+
 QString NoteListModel::editableNameAt(int row) const {
   if (row < 0 || row >= m_rows.size()) {
     return {};
