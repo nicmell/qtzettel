@@ -84,6 +84,8 @@ Q_SIGNALS:
   void workspaceChanged();
   void repositoryIdChanged();
   void settingsChanged();
+  // The settings of the repository, or the defaults of a new one, are ready.
+  void loaded();
   void saved();
   void failed(const QString &message);
 

@@ -213,4 +213,5 @@ void RepositoryEditor::load() {
 void RepositoryEditor::show(const RepositorySettings &settings) {
   m_settings = settings;
   Q_EMIT settingsChanged();
+  Q_EMIT loaded();
 }

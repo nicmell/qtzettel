@@ -17,6 +17,19 @@ Page {
 
     signal closeRequested
 
+    // Copies the settings that the editor read into the fields, one time.
+    function fill() {
+        titleField.text = editor.title;
+        defaultTextArea.text = editor.defaultText;
+        dateFormatField.text = editor.dateFormat;
+        extensionField.text = editor.extension;
+        titleSourceBox.currentIndex = titleSourceBox.indexOfValue(editor.titleSource);
+        binExpiryBox.value = editor.binExpiryDays;
+        uidRegexField.text = editor.uidRegex;
+        excludedPathsArea.text = editor.excludedPaths;
+        excludedTagsArea.text = editor.excludedTags;
+    }
+
     function save() {
         editor.title = titleField.text;
         editor.defaultText = defaultTextArea.text;
@@ -32,12 +45,14 @@ Page {
     }
 
     objectName: "repositoryForm"
+    Component.onCompleted: form.fill()
 
     RepositoryEditor {
         id: editor
 
         workspace: form.workspace
         repositoryId: form.repositoryId
+        onLoaded: form.fill()
         onSaved: form.closeRequested()
         onFailed: message => errorLabel.text = message
     }
@@ -96,7 +111,6 @@ Page {
                 id: titleField
 
                 objectName: "repositoryTitle"
-                text: editor.title
                 invalid: errorLabel.text !== ""
                 Layout.fillWidth: true
             }
@@ -119,7 +133,6 @@ Page {
             TextArea {
                 id: defaultTextArea
 
-                text: editor.defaultText
                 wrapMode: TextEdit.Wrap
                 Layout.fillWidth: true
             }
@@ -131,7 +144,6 @@ Page {
             TextField {
                 id: dateFormatField
 
-                text: editor.dateFormat
                 placeholderText: "yyyyMMddHHmm"
                 Layout.fillWidth: true
             }
@@ -143,7 +155,7 @@ Page {
             TextField {
                 id: extensionField
 
-                text: editor.extension
+                objectName: "repositoryExtension"
                 Layout.fillWidth: true
             }
 
@@ -156,7 +168,6 @@ Page {
 
                 textRole: "text"
                 valueRole: "value"
-                currentIndex: titleSourceBox.count > 0 ? titleSourceBox.indexOfValue(editor.titleSource) : -1
                 model: [
                     {
                         value: RepositoryEditor.TitleSource.Default,
@@ -191,7 +202,6 @@ Page {
 
                 from: 0
                 to: form.workspace.maxBinExpiryDays
-                value: editor.binExpiryDays
             }
 
             FieldLabel {
@@ -201,7 +211,6 @@ Page {
             TextField {
                 id: uidRegexField
 
-                text: editor.uidRegex
                 Layout.fillWidth: true
             }
 
@@ -213,7 +222,6 @@ Page {
                 id: excludedPathsArea
 
                 objectName: "excludedPaths"
-                text: editor.excludedPaths
                 placeholderText: "/Archive/*"
                 Layout.fillWidth: true
             }
@@ -225,7 +233,6 @@ Page {
             TextArea {
                 id: excludedTagsArea
 
-                text: editor.excludedTags
                 Layout.fillWidth: true
             }
         }

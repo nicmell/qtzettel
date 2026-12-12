@@ -159,6 +159,7 @@ private Q_SLOTS:
   void bookmarkedNoteShowsInTheSidebar();
   void firstStartOpensTheIntroductionNote();
   void startOpensTheLastNote();
+  void formSavesEachEditedField();
   void saveShots_data();
   void saveShots();
 };
@@ -595,6 +596,45 @@ void tst_App::startOpensTheLastNote() {
 
   QTRY_COMPARE(app.workspace().repositoryId(), archiveId);
   QTRY_COMPARE(app.workspace().notePath(), u"b.md"_s);
+}
+
+void tst_App::formSavesEachEditedField() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+  auto *pages = window->findChild<QQuickItem *>(u"pages"_s);
+  auto *entry = window->findChild<QQuickItem *>(u"repositoriesEntry"_s);
+  QVERIFY(pages);
+  QVERIFY(entry);
+  click(window, entry);
+  QTRY_COMPARE(pages->property("depth").toInt(), 2);
+  QTRY_VERIFY(!pages->property("busy").toBool());
+  QTRY_COMPARE(itemsNamed(pages, u"repositoryRow"_s).size(), 1);
+  click(window, itemsNamed(pages, u"repositoryRow"_s).constFirst());
+  QTRY_COMPARE(pages->property("depth").toInt(), 3);
+  QTRY_VERIFY(!pages->property("busy").toBool());
+  auto *title = window->findChild<QQuickItem *>(u"repositoryTitle"_s);
+  auto *extension = window->findChild<QQuickItem *>(u"repositoryExtension"_s);
+  auto *save = window->findChild<QQuickItem *>(u"saveRepositoryButton"_s);
+  QVERIFY(title);
+  QVERIFY(extension);
+  QVERIFY(save);
+  QTRY_COMPARE(title->property("text").toString(), u"Notes"_s);
+
+  QVERIFY(title->setProperty("text", u"Diary"_s));
+  QVERIFY(extension->setProperty("text", u"txt"_s));
+  click(window, save);
+
+  QTRY_COMPARE(pages->property("depth").toInt(), 2);
+  const Repository saved = app.workspace().repositories().constFirst();
+  QCOMPARE(saved.title, u"Diary"_s);
+  QCOMPARE(saved.properties.extension, u"txt"_s);
 }
 
 void tst_App::saveShots_data() {
