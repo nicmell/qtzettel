@@ -30,7 +30,6 @@ function(qtzettel_core_test name)
     qtzettel_add_test(${name})
 endfunction()
 
-qtzettel_core_test(tst_dateformatter)
 qtzettel_core_test(tst_filenames)
 qtzettel_core_test(tst_notestore)
 qtzettel_core_test(tst_recyclebin)

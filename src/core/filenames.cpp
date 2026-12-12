@@ -1,7 +1,7 @@
 #include "filenames.h"
 
-#include "dateformatter.h"
 #include "fileoperations.h"
+#include "textkey.h"
 
 #include <algorithm>
 #include <array>
@@ -36,18 +36,12 @@ QStringView extensionOf(QStringView name) {
   return suffix.isEmpty() ? suffix : suffix.sliced(1);
 }
 
-QString key(QStringView name) {
-  return name.toString()
-      .normalized(QString::NormalizationForm_C)
-      .toCaseFolded();
-}
-
 } // namespace
 
 FileNames::FileNames(const QStringList &names) {
   m_keys.reserve(names.size());
   for (const QString &name : names) {
-    m_keys.insert(key(name));
+    m_keys.insert(comparisonKey(name));
   }
 }
 
@@ -67,7 +61,7 @@ FileNames::inFolder(const StorageKit::Dir &root, const QString &folder) {
 }
 
 bool FileNames::contains(QStringView name) const {
-  return m_keys.contains(key(name));
+  return m_keys.contains(comparisonKey(name));
 }
 
 QString FileNames::takeFileName(QStringView name) {
@@ -87,7 +81,7 @@ QString FileNames::take(QStringView base, QStringView suffix) {
   for (int number = 2; contains(name); ++number) {
     name = fittedName(base, u' ' + QString::number(number) + suffix);
   }
-  m_keys.insert(key(name));
+  m_keys.insert(comparisonKey(name));
   return name;
 }
 
@@ -121,7 +115,7 @@ NewNoteName FileNames::newNoteName(QStringView title,
   QString id;
   QString stem = replaceForbidden(title);
   if (!properties.dateFormat.isEmpty()) {
-    id = DateFormatter(properties.dateFormat).format(now);
+    id = now.toString(properties.dateFormat);
     const QString date = replaceForbidden(id);
     stem = stem.isEmpty() ? date : date + u' ' + stem;
   }
@@ -130,10 +124,9 @@ NewNoteName FileNames::newNoteName(QStringView title,
 
 QString FileNames::conflictCopyName(QStringView name, const QDateTime &now) {
   const SplitName parts = split(name);
-  return fittedName(parts.stem,
-                    u" (conflict "_s +
-                        DateFormatter(u"yyyy-MM-dd HHmmss"_s).format(now) +
-                        u')' + parts.suffix);
+  return fittedName(parts.stem, u" (conflict "_s +
+                                    now.toString(u"yyyy-MM-dd HHmmss") + u')' +
+                                    parts.suffix);
 }
 
 QString FileNames::typedName(const StorageKit::FileInfo &entry,

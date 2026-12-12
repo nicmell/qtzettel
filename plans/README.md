@@ -35,6 +35,10 @@ A plan copies the requirements that it needs. You do not need the specification 
 The product follows a functional specification of a reference app. Work from these plans only. Do
 not search for the reference app, its user guide or its release notes.
 
+The specification is an example of what QtZettel does, not a contract. QtZettel needs no
+compatibility with the reference app: not its formats, not its syntax, not its file layout. If Qt
+has a feature, the plans take the Qt form of it. Each implementation stays as simple as it can.
+
 ## Sources
 
 | Document | Where |
@@ -80,7 +84,7 @@ themes, fonts, shortcut remapping, languages and plugins.
 | D15 | Scope limits | In: text snippets. Out: saved searches, templates, shortcut remapping, a folder tree in the sidebar |
 | D16 | Layout | Three width classes: under 600 px, 600 to 899 px, 900 px and more. The right panel is fixed from 1200 px. `ControlSize.Touch` only on Android |
 | D17 | Fonts and icons | Lato for text and Phosphor regular icons, as in QtUiLib. The monospace font is not decided: use the system font behind one function |
-| D18 | Configuration folder | `.qtzettel` in the repository root, with a file `config` of `key = value` lines. The app does not read the folder of the reference app |
+| D18 | Configuration folder | `.qtzettel` in the repository root, with the JSON file `config.json`. The app does not read the folder of the reference app |
 | D19 | OpenSSL | OpenSSL 3 from Homebrew on macOS, found with `find_package(OpenSSL)`. On Android, the OpenSSL 3 of android_openssl of KDAB in the SDK: Qt Network loads the same libraries. The project builds no OpenSSL |
 | D20 | SSH host keys | A `known_hosts` file of the app. The app asks the user at the first connection. A changed key stops the sync |
 | D21 | Key types | ED25519, ECDSA and RSA. No DSA |
@@ -121,7 +125,7 @@ Rules:
 
 | Path | Content | Can the app rebuild it? |
 |---|---|---|
-| `<data>/repositories/<id>/` | The note files, `.qtzettel/config`, `.git/` | No. It is the source of truth |
+| `<data>/repositories/<id>/` | The note files, `.qtzettel/config.json`, `.git/` | No. It is the source of truth |
 | `<data>/repositories.json` | The list of repositories with their local properties | No |
 | `<data>/index/<id>.sqlite` | The index of a repository | Yes, from the files |
 | `<data>/state/<id>.sqlite` | Open counts, recent notes, history, cursor positions | No. It stays on the device |
@@ -159,6 +163,19 @@ Never add a library version that is less than 7 days old.
   their own.
 - Time each compile with `/usr/bin/time -l`, and keep the wall time and the maximum RSS in the
   project memory.
+
+### Text
+
+- A `QChar` is one UTF-16 unit. A character above U+FFFF, such as an emoji, takes two of them.
+  Walk text by code point with `QStringIterator`, or by grapheme with `QTextBoundaryFinder`. A
+  walk by `QChar` is right only when it looks for characters up to U+FFFF.
+- Compare names, titles and tags with `comparisonKey()` of `src/core/textkey.h`: Unicode form C,
+  with letter case folded. Put form C into the search index too. Never change the form of the
+  text of a file.
+- Sort text that the user sees with `QCollator`.
+- In QML, a `Text` that shows a file name or a text of the user sets `textFormat: Text.PlainText`.
+- Emoji are text like any other character. The app has no emoji picker: the picker of the system
+  inserts them.
 
 ### Touch and desktop
 
@@ -232,7 +249,7 @@ The specification leaves these points open. Use the default until the analyst an
 | Q-33 | TOC symbol `round` | Same as `circle` |
 | Q-34 | `${key}$` with a list value | The values, joined with a comma and a space |
 | Q-35 | Org markup in view mode | None. An `.org` note shows as plain text. The app reads `:ID:` only |
-| Q-36 | File encoding | UTF-8 only. A file that is not valid UTF-8 opens read-only |
+| Q-36 | File encoding | UTF-8, or UTF-16 and UTF-32 with a byte order mark. A save keeps the encoding. A file opens read-only when its encoding does not give back its bytes, as for a file that is not valid UTF-8 |
 | Q-39 | Open counts, recent notes, history | They stay on the device |
 | Q-40 | Reverse order of the list | Yes, with a command that reverses the order |
 | TB-04 | The 11 Markdown buttons, which the specification does not list | Bold, italic, strikethrough, highlight, inline code, code block, superscript, subscript, underline, spoiler, comment |

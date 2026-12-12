@@ -2,6 +2,7 @@
 
 #include "filenames.h"
 #include "fileoperations.h"
+#include "textkey.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -347,10 +348,10 @@ std::expected<qsizetype, QString> RepositoryRegistry::find(QUuid id) const {
 }
 
 bool RepositoryRegistry::titleTaken(const QString &title, QUuid owner) const {
+  const QString key = comparisonKey(title);
   return std::ranges::any_of(
-      m_repositories, [&title, &owner](const Repository &repository) {
-        return repository.id != owner &&
-               repository.title.compare(title, Qt::CaseInsensitive) == 0;
+      m_repositories, [&key, &owner](const Repository &repository) {
+        return repository.id != owner && comparisonKey(repository.title) == key;
       });
 }
 

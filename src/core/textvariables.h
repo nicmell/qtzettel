@@ -5,7 +5,7 @@
 #include <QStringView>
 
 // The values of the variables of a text: $title$, $id$, $filename$, and
-// $$<pattern>$$, which gives `now` in a pattern of DateFormatter.
+// $$<pattern>$$, which gives `now` in a format of QDateTime::toString().
 struct TextVariables {
   QString title;
   QString id;

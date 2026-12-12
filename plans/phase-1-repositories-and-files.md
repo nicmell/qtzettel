@@ -31,8 +31,8 @@ interface. These are steps 3 to 6 of the version 1 plan.
 | REPO-07 | The app must accept these note extensions: `md`, `org`, `txt`, `text`, `mkd`, `mdwn`, `mdown`, `mdtxt`, `mdtext` and `markdown`. |
 | REPO-13 | Each repository must have four more properties: `uid_regex`, `mount`, `excluded_paths` and `excluded_tags`. The app must store them in its configuration folder, under the path of the repository. |
 | REPO-14 | `uid_regex` is a regular expression. Its match in the file name must become the note ID. |
-| REPO-17 | `excluded_paths` is a comma-separated list of path patterns. Files and folders that match must not appear in the notes list. |
-| REPO-19 | `excluded_tags` is a comma-separated list of tags that the app must ignore in the repository. |
+| REPO-17 | `excluded_paths` is a list of path patterns. Files and folders that match must not appear in the notes list. |
+| REPO-19 | `excluded_tags` is a list of tags that the app must ignore in the repository. |
 | REPO-20 | Sync must carry the configuration folder to the other devices. |
 | NOTE-01 | The app must treat each file with a supported extension in a repository as a note. |
 | NOTE-07 | If the repository has a date format, the file name of a new note must contain the current date and time in that format. |
@@ -68,19 +68,23 @@ File formats:
 - A note file has LF or CRLF line endings. A save keeps the line ending of the file.
 - A conflict copy has the name `<name> (conflict yyyy-MM-dd HHmmss).<extension>`, in the folder
   of the note.
-- A date pattern uses the letters of the Java class `SimpleDateFormat`, such as `yyyy`, `MM`,
-  `dd`, `HH`, `mm`, `ss` and `EE`. Text in single quotes is literal.
-- The repository configuration is a file of `key = value` lines.
+- A date pattern is a format of `QDateTime::toString()`, such as `yyyy`, `MM`, `dd`, `HH`, `mm`,
+  `ss` and `ddd`. Text in single quotes is literal.
+- The repository configuration is a JSON object in `.qtzettel/config.json`.
 
 The patterns of `excluded_paths` follow these rules:
 
 - Each pattern starts with `/` at the repository root and uses `/` as the separator.
 - A pattern that ends with `/` matches a folder and all its content.
-- `*` matches any run of characters, and `?` matches exactly one character.
-- Names can contain spaces, and a pattern can stand in quotes.
+- A pattern is a wildcard of `QRegularExpression::wildcardToRegularExpression()` with
+  `NonPathWildcardConversion`. `*` matches any run of characters, `/` too. `?` matches exactly
+  one character.
+- Each other character matches itself. A pattern has no sets: `[` and `]` are part of a name, as
+  NOTE-09 allows.
+- An empty pattern matches nothing.
 
-Example: `excluded_paths = /archive/,/*.tmp,/draft-?.md`. With `uid_regex` set to `^\d{8}`, the
-file `20260305 Budget.md` gets the ID `20260305`.
+Example: `"excluded_paths": ["/archive/", "/*.tmp", "/draft-?.md"]`. With `uid_regex` set to
+`^\d{8}`, the file `20260305 Budget.md` gets the ID `20260305`.
 
 ## Design
 
@@ -88,12 +92,11 @@ file `20260305 Budget.md` gets the ID `20260305`.
 |---|---|
 | `AppPaths` | Gives each path of the table "Data of the app" in `README.md`, from one base folder |
 | `RepositoryRegistry` | The list of repositories and their properties, kept in `repositories.json` |
-| `DateFormatter` | Formats a date with a `SimpleDateFormat` pattern |
 | `TextVariables` | Replaces `$title$`, `$id$`, `$filename$` and `$$<pattern>$$` in a text |
 | `FileNames` | The rules for the name of a note file |
 | `NoteStore` | File work inside one repository, with paths relative to its root |
 | `safeWrite()` | A function that replaces a whole file through a temporary file and a rename |
-| `RepositoryConfig` | Reads and writes `.qtzettel/config`. Matches the exclusion patterns |
+| `RepositoryConfig` | Reads and writes `.qtzettel/config.json`. Matches the exclusion patterns |
 | `RecycleBin` | The bin of one repository |
 
 Rules for all of them:
@@ -121,13 +124,11 @@ properties, and make the first repository.
 - The registry also keeps the start preference of REPO-06: a repository, or the last opened note.
 - Write `repositories.json` with `safeWrite()`.
 
-### `DateFormatter` and `TextVariables`
+### Dates and `TextVariables`
 
-`DateFormatter` supports these letters: `y`, `M`, `d`, `H`, `h`, `m`, `s`, `S`, `E` and `a`.
-The count of a letter sets the width, as in Java: `MM` is `03`, `MMM` is `Mar`, `EE` is `Thu`.
-Text between single quotes is literal, and two single quotes give one. Other characters copy
-through. The names of months and days are English, from `QLocale::c()`, whatever the locale of
-the system. Then two devices give one note the same name.
+`QDateTime::toString()` formats the date of a new note name, of a conflict copy and of a
+`$$<pattern>$$` variable. It takes the names of months and days from the C locale, so they are
+English whatever the locale of the system. Then two devices give one note the same name.
 
 `TextVariables` takes the values and the clock from the caller. Phase 5 adds `$uuid$` for
 snippets, and phase 4 adds the view-mode variables.
@@ -150,7 +151,7 @@ All paths are relative to the root.
 | Function | Behavior |
 |---|---|
 | List a folder | Folders and files, with size and time. It hides each name that starts with a dot |
-| Read a note | The text, the line ending, a flag for valid UTF-8, and a stamp |
+| Read a note | The text, the line ending, the byte order mark, a flag for a lossless save, and a stamp |
 | Save a note | Takes the stamp from the read. Returns the new stamp, or the path of a conflict copy |
 | Create a note | Takes a folder and a title. Fills the note from the default text. Returns the path |
 | Rename | A note or a folder. It refuses a name that exists |
@@ -169,10 +170,15 @@ Save does these steps:
    path. Do not touch the note.
 4. In the other case, write the text with `safeWrite()`, with the line ending of the read.
 
-A file that is not valid UTF-8 opens read-only (Q-36). Save refuses it.
+A note is UTF-8, or UTF-16 or UTF-32 with a byte order mark (Q-36).
+`QStringConverter::encodingForData()` reads the mark. Read removes the mark from the text and
+reports its encoding. Save writes the mark and the text in that encoding.
 
-A UTF-8 byte order mark at the start of a file stays. Read removes it from the text and reports
-it, and save writes it back. A file with both line endings takes the ending of its first line.
+A file opens read-only when the encoding of its text does not give back its bytes, as for a file
+that is not valid UTF-8. Save refuses it. The decoders of Qt report no error for a UTF-16 or
+UTF-32 file that ends inside a character, so read compares the bytes.
+
+A file with both line endings takes the ending of its first line.
 
 A move to another repository copies each file, makes sure that each copy exists with the same
 size, and only then removes the source. A move inside one repository is one rename.
@@ -201,14 +207,20 @@ order (`man 2 fsync`). After a power loss, the rename can then stay without the 
 copies and before the remove of the sources.
 
 Each file that the app writes goes through `safeWrite()`: notes, conflict copies,
-`repositories.json`, the index of the bin and `.qtzettel/config`.
+`repositories.json`, the index of the bin and `.qtzettel/config.json`.
 
 ### `RepositoryConfig`
 
-- The file is `.qtzettel/config` (D18). It holds `uid_regex`, `mount`, `excluded_paths` and
-  `excluded_tags`.
-- A save keeps each line that the type does not know. Another version of the app can write keys
-  that this version does not have.
+- The file is `.qtzettel/config.json` (D18), a JSON object. It holds the texts `uid_regex` and
+  `mount`, and the arrays of texts `excluded_paths` and `excluded_tags`.
+- A save reads the file again and changes only the keys that the app set. Each other key stays:
+  a key that another version of the app wrote, and a change from another device.
+- A save writes the whole object again through `QJsonDocument`, so the order of the keys and the
+  white space change.
+- A value of another type reads as empty.
+- An empty file, or a file of white space, is an empty configuration.
+- Each other file that does not hold a JSON object is an error, and a save does not change it.
+  The JSON parser of Qt also refuses a file that is not valid UTF-8.
 - `mount` has no effect on desktop. Keep its value.
 - `*` in a pattern also matches `/` (default REPO-17).
 - Tags in `excluded_tags` compare with no regard to letter case.
@@ -249,8 +261,7 @@ Build `AppPaths` in this step.
 
 ### Step 4: `NoteStore`, names and dates
 
-Tests in `tests/tst_notestore.cpp`, `tests/tst_filenames.cpp` and
-`tests/tst_dateformatter.cpp`.
+Tests in `tests/tst_notestore.cpp` and `tests/tst_filenames.cpp`.
 
 | Test | Bug that it catches |
 |---|---|
@@ -271,13 +282,12 @@ Tests in `tests/tst_notestore.cpp`, `tests/tst_filenames.cpp` and
 | `moveOf1200FilesToAnotherRepositoryLosesNone` | A bulk move stops after 999 files |
 | `stoppedMoveKeepsEachFileOnOneSide` | A move that fails half-way leaves files in no repository |
 | `listOfAMissingFolderIsAnError` | A missing folder looks like an empty folder |
-| `fileThatIsNotUtf8OpensReadOnly` | A save writes replacement characters over a file in another encoding |
-| `quotedTextInAPatternIsLiteral` | `'Entry 'yyyy` formats the letters of `Entry` as date fields |
-| `monthAndMinuteLettersDiffer` | `MM` and `mm` give the same value |
+| `fileThatASaveCannotKeepOpensReadOnly` | A save writes replacement characters over a file in another encoding, or replaces the last byte of a cut UTF-16 file with U+FFFD |
 | `moveOntoANameThatExistsKeepsBothNotes` | A move into a folder with a note of the same name replaces that note |
 | `secondConflictCopyInOneSecondKeepsTheFirst` | Two saves with a conflict in one second leave one conflict copy, and the text of the first save is lost |
 | `saveKeepsTheByteOrderMark` | A note that starts with a byte order mark loses it at the first save |
-| `monthNameIsEnglishInEveryLocale` | With an Italian locale, `MMM` gives `mar`, and two devices name one note in two ways |
+| `utf16NoteSavesInUtf16` | A UTF-16 note from Windows opens read-only, or its save writes UTF-8 |
+| `newNoteNameIsTheSameInEveryLocale` | With an Italian locale, `MMM` gives `mar`, and two devices name one note in two ways |
 
 ### Step 5: `RepositoryConfig`
 
@@ -288,10 +298,10 @@ Tests in `tests/tst_repositoryconfig.cpp`.
 | `folderPatternExcludesItsContent` | `/archive/` hides the folder, and its notes still show |
 | `questionMarkMatchesOneCharacter` | `/draft-?.md` also hides `draft-10.md` |
 | `starMatchesAnyRun` | `/*.tmp` misses a file in a subfolder |
-| `quotedPatternKeepsItsComma` | A pattern in quotes with a comma splits into two patterns |
 | `uidRegexGivesTheNoteId` | `^\d{8}` on `20260305 Budget.md` gives no ID |
 | `brokenRegexGivesNoIdAndNoCrash` | A `uid_regex` that does not compile stops the scan |
-| `unknownLinesSurviveASave` | A save drops a key that another version of the app wrote |
+| `unknownKeysSurviveASave` | A save drops a key that another version of the app wrote |
+| `saveRefusesAFileThatIsNotJson` | A save over a file with the conflict markers of a merge replaces both versions |
 
 ### Step 6: `RecycleBin`
 
@@ -335,7 +345,7 @@ Tests in `tests/tst_recyclebin.cpp`.
 
 ## Report back
 
-- The final declarations of the eight types.
+- The final declarations of the seven types.
 - The JSON form of `repositories.json` and of the bin index.
 - Each difference from this plan, with its reason.
 - Each StorageKit behavior that the plan did not list.

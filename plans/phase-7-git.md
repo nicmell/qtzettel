@@ -116,7 +116,7 @@ asynchronous.
 | `ssh/<key id>/private` | A private key |
 | `ssh/<key id>/passphrase` | Its passphrase |
 
-- A secret is never in `repositories.json`, in `.qtzettel/config`, in the Git configuration, in a
+- A secret is never in `repositories.json`, in `.qtzettel/config.json`, in the Git configuration, in a
   remote URL or in the log.
 - The sync configuration of a repository is in `repositories.json`: remote URL, branch, user
   name, committer name and email, commit message, the kind of credential, the key ID, the

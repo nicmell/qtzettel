@@ -1,8 +1,26 @@
 #include "filenames.h"
+#include "repository.h"
+#include "testhelpers.h"
 
+#include <QLocale>
 #include <QTest>
+#include <QtClassHelperMacros>
 
 using namespace Qt::StringLiterals;
+
+namespace {
+
+class DefaultLocale {
+public:
+  explicit DefaultLocale(const QLocale &locale) { QLocale::setDefault(locale); }
+  ~DefaultLocale() { QLocale::setDefault(m_previous); }
+  Q_DISABLE_COPY_MOVE(DefaultLocale)
+
+private:
+  QLocale m_previous;
+};
+
+} // namespace
 
 class tst_FileNames : public QObject {
   Q_OBJECT
@@ -14,6 +32,7 @@ private Q_SLOTS:
   void namesInTwoUnicodeFormsAreOneName();
   void leadingDotBecomesAnUnderscore_data();
   void leadingDotBecomesAnUnderscore();
+  void newNoteNameIsTheSameInEveryLocale();
 };
 
 void tst_FileNames::forbiddenCharactersBecomeUnderscores_data() {
@@ -59,6 +78,16 @@ void tst_FileNames::leadingDotBecomesAnUnderscore() {
   QFETCH(QString, title);
   QFETCH(QString, name);
   QCOMPARE(FileNames::replaceForbidden(title), name);
+}
+
+void tst_FileNames::newNoteNameIsTheSameInEveryLocale() {
+  const DefaultLocale italian(QLocale(QLocale::Italian, QLocale::Italy));
+  RepositoryProperties properties;
+  properties.dateFormat = u"ddd d MMM"_s;
+
+  QCOMPARE(
+      FileNames::newNoteName(u"Budget", properties, thursdayMorning()).fileName,
+      u"Thu 5 Mar Budget.md"_s);
 }
 
 QTEST_GUILESS_MAIN(tst_FileNames)

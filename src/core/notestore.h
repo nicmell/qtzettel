@@ -10,11 +10,13 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QString>
+#include <QStringConverter>
 #include <QStringList>
 #include <QStringView>
 #include <QUrl>
 
 #include <expected>
+#include <optional>
 #include <variant>
 
 enum class LineEnding {
@@ -34,9 +36,13 @@ struct NoteFile {
   NoteStamp stamp;
   // The ending of the first line, which a save gives to each line.
   LineEnding lineEnding = LineEnding::Lf;
-  bool byteOrderMark = false;
-  // Q-36: false for a file that is not valid UTF-8, which opens read-only.
-  bool validUtf8 = true;
+  // The encoding that the byte order mark at the start of the file names. A
+  // file with no mark is UTF-8.
+  std::optional<QStringConverter::Encoding> byteOrderMark = std::nullopt;
+  // Q-36: false when the encoding of the text does not give back the bytes of
+  // the file, as for a file that is not valid UTF-8. Such a file opens
+  // read-only.
+  bool lossless = true;
 };
 
 struct Note {

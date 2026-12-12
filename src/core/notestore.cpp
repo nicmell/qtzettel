@@ -10,6 +10,7 @@
 #include <QDir>
 #include <QList>
 #include <QStringDecoder>
+#include <QStringEncoder>
 
 #include <ranges>
 #include <utility>
@@ -18,29 +19,36 @@ using namespace Qt::StringLiterals;
 
 namespace {
 
-constexpr QByteArrayView byteOrderMark = "\xEF\xBB\xBF";
-
 QByteArray hashOf(QByteArrayView bytes) {
   return QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
 }
 
-Note decoded(QByteArrayView bytes, const NoteStamp &stamp) {
-  const bool hasByteOrderMark = bytes.startsWith(byteOrderMark);
-  if (hasByteOrderMark) {
-    bytes = bytes.sliced(byteOrderMark.size());
+// `text` in the encoding of `byteOrderMark`, after that mark. With no mark,
+// UTF-8.
+QByteArray encodedAs(QString text,
+                     std::optional<QStringConverter::Encoding> byteOrderMark) {
+  if (byteOrderMark) {
+    text.prepend(QChar(QChar::ByteOrderMark));
   }
-  QStringDecoder decoder(QStringDecoder::Utf8,
-                         QStringDecoder::Flag::Stateless |
-                             QStringDecoder::Flag::ConvertInitialBom);
+  QStringEncoder encoder(byteOrderMark.value_or(QStringConverter::Utf8));
+  return encoder.encode(text);
+}
+
+Note decoded(QByteArrayView bytes, const NoteStamp &stamp) {
+  const std::optional<QStringConverter::Encoding> byteOrderMark =
+      QStringConverter::encodingForData(bytes);
+  QStringDecoder decoder(byteOrderMark.value_or(QStringConverter::Utf8),
+                         QStringDecoder::Flag::Stateless);
   QString text = decoder.decode(bytes);
-  const qsizetype newline = bytes.indexOf('\n');
-  const bool crlf = newline > 0 && bytes.at(newline - 1) == '\r';
+  const bool lossless = encodedAs(text, byteOrderMark) == bytes;
+  const qsizetype newline = text.indexOf(u'\n');
+  const bool crlf = newline > 0 && text.at(newline - 1) == u'\r';
   text.replace(u"\r\n"_s, u"\n"_s);
   return {.text = text,
           .file = {.stamp = stamp,
                    .lineEnding = crlf ? LineEnding::CrLf : LineEnding::Lf,
-                   .byteOrderMark = hasByteOrderMark,
-                   .validUtf8 = !decoder.hasError()}};
+                   .byteOrderMark = byteOrderMark,
+                   .lossless = lossless}};
 }
 
 QByteArray encoded(QStringView text, const NoteFile &file) {
@@ -49,12 +57,7 @@ QByteArray encoded(QStringView text, const NoteFile &file) {
   if (file.lineEnding == LineEnding::CrLf) {
     lines.replace(u'\n', u"\r\n"_s);
   }
-  QByteArray bytes;
-  if (file.byteOrderMark) {
-    bytes = byteOrderMark.toByteArray();
-  }
-  bytes += lines.toUtf8();
-  return bytes;
+  return encodedAs(std::move(lines), file.byteOrderMark);
 }
 
 bool changedSince(const StorageKit::Dir &root, const QString &path,
@@ -315,9 +318,9 @@ std::expected<Note, QString> NoteStore::read(const QString &path) const {
 
 std::expected<std::variant<NoteStamp, ConflictCopy>, QString>
 NoteStore::save(const QString &path, QStringView text, const NoteFile &file) {
-  if (!file.validUtf8) {
+  if (!file.lossless) {
     return std::unexpected(
-        tr("%1 is not UTF-8 text, so it is read-only").arg(path));
+        tr("%1 is not valid text, so it is read-only").arg(path));
   }
   const QByteArray bytes = encoded(text, file);
   if (changedSince(m_root, path, file.stamp)) {
