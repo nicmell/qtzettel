@@ -8,19 +8,30 @@ over HTTPS, and phase 8 the access to GitHub.
 
 ## Before you start
 
-- Phases 0 to 7 are merged, and phase 8 is in review. The lead corrects this plan at the fork from
-  the reports of phases 7 and 8.
+- Phases 0 to 7 are merged, and phase 8 is in review.
 - The branch `phase-9-ssh` starts from the tip of phase 8, in the lane
-  `.claude/worktrees/lane-b`. Before each step, run `git fetch origin`, and merge `origin/main` if
-  it has new commits.
+  `.claude/worktrees/lane-b`. Before each step, run `git fetch origin`. If `origin/main` has new
+  commits, merge it.
 - Step 26 is hard: it adds the stored format `keys.json` and keeps private keys in the keychain.
   The phase runs on `nick-rules:coder`.
 - Decisions that apply: D10, D12, D19, D20 and D21. The key manager generates ED25519 keys only.
   It imports ED25519, ECDSA and RSA keys.
 - Mockups: the drawings "Git e GitHub" and "Dialoghi e stati" of the version 1 plan.
 - The test `libgit2AcceptsAnSshKeyFromMemory` of phase 0 passes. Without it, SSH keys do not work.
-- Phase 7 gives `GitRepository`, `RemoteUrl` (HTTPS and local paths), `SecretStore`,
-  `GitCredentials`, `SyncService` and `GitSetupForm.qml`. This phase adds SSH to each of them.
+- Phase 7 gives `GitRepository`, `RemoteUrl`, `SecretStore`, `GitCredentials`, `SyncService`,
+  `SyncController` and `GitSetupForm.qml`. This phase adds SSH to each of them:
+  - `RemoteUrl::Kind` is `Http` or `LocalPath`. `parse` refuses any user part in an HTTP(S) URL,
+    and `http://` except for a loopback host. The SSH forms carry a user, and they keep it.
+  - `GitTransfer{progress, cancel, login}` carries a `GitLogin{userName, password}`, and
+    `GitCredentials` takes that login and answers each kind of credential once for each
+    connection. It reads no secret itself.
+  - `SyncService::loginOf` and `SyncController::loginFor` read the secret of a repository by its
+    credential kind: `"none"`, `"password"` (`git/<id>/password`) and `"github"` of phase 8
+    (`github/token`, through `gitHubLogin()`). A clone writes its secret only after it succeeds.
+  - `GitSetupForm.qml` gives a setup map with the key `credential`, has `passwordField`,
+    `clearSecret()` and `fillCommitter()`, and takes the required property `github`.
+- Phase 8 adds the section "GitHub" of the settings page (`gitHubButton`), and the GitHub
+  account page.
 
 ## Requirements
 
@@ -40,8 +51,10 @@ over HTTPS, and phase 8 the access to GitHub.
 | `KnownHosts` | `src/core/` | The host keys that the user accepted |
 | `KeyListModel` | `src/app/` | The keys for QML |
 
-`RemoteUrl` learns the SSH forms: `ssh://user@host/path` and `user@host:/path`.
-`GitCredentials` answers the SSH key request of libgit2 with a key from memory.
+`RemoteUrl` learns the kind `Ssh`, with the forms `ssh://user@host/path` and `user@host:/path`.
+`GitLogin` gains the private key and its passphrase, and `GitCredentials` answers the SSH key
+request of libgit2 with that key from memory. A new credential kind `"ssh"` names either a key of
+the key manager, by its ID, or a pasted key, which the store keeps under the ID of the repository.
 
 ### Secrets
 
@@ -83,7 +96,7 @@ configuration, in a URL or in the log.
 | `KeyManagerPage.qml` | The keys. Generate, import, show and copy the public key, remove. The known hosts |
 | `HostKeyDialog.qml` | The host, the fingerprint, "Trust" and "Cancel" |
 
-The sidebar entry `Settings` gets a row that opens the key manager page.
+The settings page gets a row that opens the key manager page, beside `gitHubButton` of phase 8.
 
 ## Steps
 
