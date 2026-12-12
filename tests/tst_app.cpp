@@ -12,6 +12,7 @@
 #include <QGuiApplication>
 #include <QImage>
 #include <QList>
+#include <QLoggingCategory>
 #include <QMetaMethod>
 #include <QMetaObject>
 #include <QQmlApplicationEngine>
@@ -198,7 +199,12 @@ private Q_SLOTS:
   void saveShots();
 };
 
-void tst_App::initTestCase() { QQuickStyle::setStyle(u"QtUiLib"_s); }
+void tst_App::initTestCase() {
+  // QtUiLib registers Lato after the first controls of a window measure it,
+  // so the first window makes Qt look for the family (35 to 45 ms) and warn.
+  QLoggingCategory::setFilterRules(u"qt.qpa.fonts.warning=false"_s);
+  QQuickStyle::setStyle(u"QtUiLib"_s);
+}
 
 void tst_App::init() { QTest::failOnWarning(); }
 

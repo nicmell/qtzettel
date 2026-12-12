@@ -7,8 +7,7 @@ target_link_libraries(tst_app PRIVATE
 )
 qtzettel_checks(tst_app)
 qtzettel_add_test(tst_app)
-set_tests_properties(tst_app PROPERTIES
-    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_LOGGING_RULES=qt.qpa.fonts.warning=false")
+set_tests_properties(tst_app PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 if(ANDROID)
     # The offscreen platform looks for its fonts in a folder of the APK, which has none.
     set_property(TEST tst_app APPEND PROPERTY ENVIRONMENT QT_QPA_FONTDIR=/system/fonts)
