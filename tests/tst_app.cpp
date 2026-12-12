@@ -356,6 +356,16 @@ bool typeSearch(QQuickWindow *window, QLatin1StringView text) {
   return true;
 }
 
+// The indicator item `name` of the search field of `window`.
+QQuickItem *searchIndicator(const QQuickWindow *window, const char *name) {
+  const auto *field = window->findChild<QQuickItem *>(u"searchField"_s);
+  const auto *button =
+      field == nullptr ? nullptr : field->property(name).value<QObject *>();
+  return button == nullptr
+             ? nullptr
+             : button->property("indicator").value<QQuickItem *>();
+}
+
 } // namespace
 
 // Takes the URLs that the app asks the system to open.
@@ -447,6 +457,8 @@ private Q_SLOTS:
   void queryErrorShowsAMessage();
   void closeGivesTheFolderBack();
   void searchAt390FitsTheWindow();
+  void searchIndicatorStartsTheSearch();
+  void clearIndicatorClearsTheSearchedText();
   void saveShots_data();
   void saveShots();
 };
@@ -2281,6 +2293,53 @@ void tst_App::searchAt390FitsTheWindow() {
                             .arg(sceneRect(item).width())
                             .arg(sceneRect(item).height())));
   }
+}
+
+void tst_App::searchIndicatorStartsTheSearch() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "alpha\n"));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  SearchResultModel *results = searchResultsOf(window);
+  QVERIFY(results);
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+  QVERIFY(typeSearch(window, "alpha"_L1));
+  QQuickItem *indicator = searchIndicator(window, "searchIndicator");
+  QVERIFY(indicator);
+
+  click(window, indicator);
+
+  QTRY_COMPARE(results->count(), 1);
+}
+
+void tst_App::clearIndicatorClearsTheSearchedText() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "alpha\n"));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  SearchResultModel *results = searchResultsOf(window);
+  QVERIFY(results);
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+  QVERIFY(typeSearch(window, "alpha"_L1));
+  QQuickItem *indicator = searchIndicator(window, "clearIndicator");
+  QVERIFY(indicator);
+  QTRY_VERIFY(indicator->isVisible());
+
+  click(window, indicator);
+  QTest::keyClick(window, Qt::Key_Return);
+
+  QTRY_VERIFY(results->state() != SearchResultModel::State::Running);
+  QCOMPARE(results->count(), 0);
 }
 
 void tst_App::saveShots_data() {

@@ -243,7 +243,7 @@ Page {
                 onClicked: search.close()
             }
 
-            // SRCH-02: only Enter starts the search.
+            // SRCH-02: only Enter and the search button start the search.
             SearchField {
                 id: searchField
 
@@ -251,8 +251,9 @@ Page {
                 live: false
                 placeholderText: qsTr("Search the notes")
                 Layout.fillWidth: true
-                onTextEdited: search.text = searchField.text
+                onTextChanged: search.text = searchField.text
                 onAccepted: search.start()
+                onSearchButtonPressed: search.start()
                 Keys.onEscapePressed: search.close()
             }
         }
