@@ -72,9 +72,7 @@ QString listValue(const QStringList &items) {
 }
 
 // The regular expression of a pattern of excluded_paths, with or without its
-// first /. A pattern that ends with / matches a folder and all its content. *
-// matches any run of characters, / too, and ? matches one character. Letter
-// case does not count.
+// first /. A pattern that ends with / matches a folder and all its content.
 QRegularExpression pathRegex(QStringView pattern) {
   QString glob = pattern.toString().normalized(QString::NormalizationForm_C);
   if (!glob.startsWith(u'/')) {
@@ -84,19 +82,9 @@ QRegularExpression pathRegex(QStringView pattern) {
   if (folder) {
     glob.chop(1);
   }
-  QString regex;
-  qsizetype literal = 0;
-  for (qsizetype index = 0; index < glob.size(); ++index) {
-    const char16_t character = glob.at(index).unicode();
-    if (character != u'*' && character != u'?') {
-      continue;
-    }
-    regex += QRegularExpression::escape(
-        QStringView(glob).sliced(literal, index - literal));
-    regex += character == u'*' ? u".*"_s : u"."_s;
-    literal = index + 1;
-  }
-  regex += QRegularExpression::escape(QStringView(glob).sliced(literal));
+  QString regex = QRegularExpression::wildcardToRegularExpression(
+      glob, QRegularExpression::NonPathWildcardConversion |
+                QRegularExpression::UnanchoredWildcardConversion);
   if (folder) {
     regex += u"(/.*)?"_s;
   }

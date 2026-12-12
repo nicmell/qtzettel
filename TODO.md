@@ -19,7 +19,7 @@ starts.
   - [x] Step 6: `RecycleBin`
 - [ ] Intermediate: the Qt form of each feature (no plan file, branch `intermediate-qt-first`)
   - [x] Dates through `QDateTime::toString()`
-  - [ ] Excluded paths through `QRegularExpression::wildcardToRegularExpression()`
+  - [x] Excluded paths through `QRegularExpression::wildcardToRegularExpression()`
   - [ ] `.qtzettel/config.json` through `QJsonDocument`
   - [ ] Notes in UTF-16 and UTF-32
 - [ ] Phase 2: Markdown and index (`plans/phase-2-markdown-and-index.md`)

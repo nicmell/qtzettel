@@ -76,7 +76,9 @@ The patterns of `excluded_paths` follow these rules:
 
 - Each pattern starts with `/` at the repository root and uses `/` as the separator.
 - A pattern that ends with `/` matches a folder and all its content.
-- `*` matches any run of characters, and `?` matches exactly one character.
+- A pattern is a wildcard of `QRegularExpression::wildcardToRegularExpression()` with
+  `NonPathWildcardConversion`. `*` matches any run of characters, `/` too. `?` matches exactly
+  one character, and `[...]` matches one character of a set.
 - Names can contain spaces, and a pattern can stand in quotes.
 
 Example: `excluded_paths = /archive/,/*.tmp,/draft-?.md`. With `uid_regex` set to `^\d{8}`, the
