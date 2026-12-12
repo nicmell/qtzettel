@@ -339,6 +339,7 @@ private Q_SLOTS:
   void taskOfAnImageShowsItsCheckbox();
   void folderLinkToTheShownFolderShowsTheList();
   void resizeKeepsTheImageShown();
+  void findShortcutSleepsUnderAPage();
   void saveShots_data();
   void saveShots();
 };
@@ -1601,6 +1602,31 @@ void tst_App::resizeKeepsTheImageShown() {
 
   QTRY_VERIFY(view->width() > width);
   QCOMPARE(hidden.count(), 0);
+}
+
+void tst_App::findShortcutSleepsUnderAPage() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "alpha\n"));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QVERIFY(viewOfNote(app, window, u"a.md"_s));
+  auto *sidebar = window->findChild<QQuickItem *>(u"sidebar"_s);
+  auto *pages = window->findChild<QQuickItem *>(u"pages"_s);
+  QVERIFY(sidebar);
+  QVERIFY(pages);
+  QVERIFY(QMetaObject::invokeMethod(sidebar, "settingsRequested"));
+  QTRY_COMPARE(pages->property("depth").toInt(), 2);
+  QTRY_VERIFY(!pages->property("busy").toBool());
+  const QQuickItem *focus = window->activeFocusItem();
+
+  QTest::keySequence(window, QKeySequence::Find);
+
+  QCOMPARE(window->activeFocusItem(), focus);
 }
 
 void tst_App::saveShots_data() {

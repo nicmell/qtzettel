@@ -150,7 +150,7 @@ Page {
 
     Shortcut {
         sequences: [StandardKey.Find]
-        enabled: pane.workspace.notePath !== ""
+        enabled: pane.visible && pane.workspace.notePath !== ""
         onActivated: pane.openFind()
     }
 
