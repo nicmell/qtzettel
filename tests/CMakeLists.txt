@@ -3,7 +3,7 @@ set_target_properties(tst_app PROPERTIES MACOSX_BUNDLE FALSE)
 target_link_libraries(tst_app PRIVATE
     qtzettel_ui qtzettel_uiplugin
     QtUiLibplugin StorageKit::StorageKit StorageKitplugin
-    Qt6::QuickControls2 Qt6::QuickTest Qt6::Sql Qt6::Widgets Qt6::Test
+    Qt6::QuickControls2 Qt6::QuickTest Qt6::Sql Qt6::Widgets Qt6::Test git2
 )
 qtzettel_checks(tst_app)
 qtzettel_add_test(tst_app)
@@ -26,7 +26,7 @@ qtzettel_add_test(tst_gitcredentials)
 
 if(QTZETTEL_LINT)
     qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/appdata.h)
-    qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/gitisolation.h)
+    qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/gittesting.h)
     qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/indexfixture.h)
     qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/testhelpers.h)
 endif()

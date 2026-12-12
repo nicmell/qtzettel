@@ -277,6 +277,13 @@ public:
   saveRepository(const RepositorySettings &settings);
   // NAV-24: SearchController answers it.
   void requestSearch(const AttributeValue &value);
+  // Makes a repository with `title` and no other change. Gives its ID.
+  [[nodiscard]] QFuture<std::expected<QUuid, QString>>
+  addRepository(const QString &title);
+  // Removes the repository with its folder and its other data.
+  QFuture<std::expected<void, QString>> removeRepository(QUuid id);
+  QFuture<std::expected<void, QString>> saveSync(QUuid id,
+                                                 const SyncSettings &sync);
   // For tests: runs `task` on the worker thread, after the work before it.
   void runOnWorker(std::function<void()> task);
 
@@ -328,6 +335,10 @@ Q_SIGNALS:
   void failed(const QString &message);
   // The value of an attribute that the user asked to search for.
   void searchRequested(const QString &attribute, const QString &value);
+  // NAV-12: the user asked to read the files again.
+  void refreshRequested();
+  // The editor saved a note of `repository`.
+  void noteSaved(QUuid repository);
 
 private:
   void start();
@@ -337,6 +348,8 @@ private:
   void reloadNote(const QString &path);
   void finish(const std::expected<NotesChange, QString> &change);
   void show(const WorkerView &view);
+  // Shows `view`, and gives its error to the caller only.
+  std::expected<void, QString> showAndReport(const WorkerView &shown);
 
   AppPaths m_paths;
   Clock m_clock;

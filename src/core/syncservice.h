@@ -97,6 +97,21 @@ public:
   // SYNC-10: the lines of the log, newest first.
   [[nodiscard]] QStringList logLines(QUuid repository) const;
 
+  // GIT-02: makes the folder of `repository` a Git repository with the files
+  // in it, and `remote` as its origin.
+  QFuture<std::expected<void, QString>> connectRemote(QUuid repository,
+                                                      const GitRemote &remote);
+  // REPO-01: clones `remote` into the empty folder of `repository`. A
+  // failure or a cancel removes the folder.
+  QFuture<std::expected<void, QString>>
+  clone(QUuid repository, const GitRemote &remote, const GitLogin &login,
+        std::shared_ptr<std::atomic_bool> cancel);
+  // Q-26: fetches, and lists what reset() changes. Fails while a sync runs.
+  QFuture<std::expected<GitResetPlan, QString>> resetPlan(QUuid repository);
+  // Q-26: gives the changed paths to the host. Fails while a sync runs.
+  QFuture<std::expected<void, QString>> reset(QUuid repository,
+                                              const GitResetPlan &plan);
+
 Q_SIGNALS:
   void stateChanged(QUuid repository);
 
@@ -112,6 +127,14 @@ private:
   void finish(QUuid repository,
               const std::expected<GitSyncResult, QString> &result);
   void setState(Slot &slot, SyncState state);
+  // The secret of the remote of `slot`, from the store.
+  QFuture<std::expected<GitLogin, QString>> loginOf(const Slot &slot);
+  // Takes the repository for work other than a sync, or fails while a sync
+  // runs.
+  std::expected<std::shared_ptr<Slot>, QString> take(QUuid repository);
+  // Gives back the repository that take() took.
+  void release(QUuid repository);
+  [[nodiscard]] QString folderOf(QUuid repository) const;
 
   SyncContext m_context;
   QHash<QUuid, std::shared_ptr<Slot>> m_slots;

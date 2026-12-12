@@ -1,0 +1,55 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import QtQuick.Layouts
+import QtUiLib
+
+// SYNC-10: the lines of the sync log, newest first.
+Page {
+    id: page
+
+    required property SyncController sync
+
+    signal closeRequested
+
+    objectName: "syncLogPage"
+
+    header: ToolBar {
+        RowLayout {
+            anchors.fill: parent
+
+            ToolButton {
+                display: AbstractButton.IconOnly
+                text: qsTr("Back")
+                icon.source: "icons/arrow-left.svg"
+                onClicked: page.closeRequested()
+            }
+
+            Label {
+                variant: Label.Heading5
+                elide: Label.ElideRight
+                text: qsTr("Sync log")
+                Layout.fillWidth: true
+            }
+        }
+    }
+
+    ListView {
+        objectName: "syncLog"
+        anchors.fill: parent
+        clip: true
+        model: page.sync.logLines
+
+        delegate: Label {
+            required property string modelData
+
+            width: ListView.view.width
+            padding: 4
+            text: modelData
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+        }
+
+        ScrollBar.vertical: ScrollBar {}
+    }
+}

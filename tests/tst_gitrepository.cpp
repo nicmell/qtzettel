@@ -1,6 +1,6 @@
-#include "gitisolation.h"
 #include "gitlibrary.h"
 #include "gitrepository.h"
+#include "gittesting.h"
 #include "testhelpers.h"
 
 #include <QByteArray>
@@ -85,18 +85,7 @@ public:
 
   // A bare repository whose HEAD names `branch`.
   [[nodiscard]] bool make(const QByteArray &branch = "main") const {
-    git_repository_init_options options{};
-    if (git_repository_init_options_init(
-            &options, GIT_REPOSITORY_INIT_OPTIONS_VERSION) != 0) {
-      return false;
-    }
-    options.flags = GIT_REPOSITORY_INIT_BARE | GIT_REPOSITORY_INIT_MKPATH;
-    options.initial_head = branch.constData();
-    git_repository *made = nullptr;
-    const int error = git_repository_init_ext(
-        &made, QFile::encodeName(url()).constData(), &options);
-    const OwnedRepository owner(made);
-    return error == 0;
+    return makeBareRemote(url(), branch.constData());
   }
 
   // The first device, with the remote as origin and the files `names`

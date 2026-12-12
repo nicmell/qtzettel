@@ -1,7 +1,7 @@
 #include "apppaths.h"
-#include "gitisolation.h"
 #include "gitlibrary.h"
 #include "gitrepository.h"
+#include "gittesting.h"
 #include "repository.h"
 #include "repositoryregistry.h"
 #include "secretstore.h"

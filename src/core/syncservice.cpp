@@ -285,19 +285,14 @@ void SyncService::start(QUuid repository) {
       finish(repository, std::unexpected(tr("The repository is gone")));
       return;
     }
-    const SyncSettings &sync = current->repository.sync;
-    if (sync.credential != CredentialKind::Password) {
-      run(repository, {});
-      return;
-    }
-    m_context.secrets->read(passwordKey(repository))
-        .then(this, [this, repository, userName = sync.userName](
-                        const std::expected<QString, QString> &secret) {
-          if (!secret) {
-            finish(repository, std::unexpected(secret.error()));
+    loginOf(*current).then(
+        this,
+        [this, repository](const std::expected<GitLogin, QString> &login) {
+          if (!login) {
+            finish(repository, std::unexpected(login.error()));
             return;
           }
-          run(repository, {.userName = userName, .password = *secret});
+          run(repository, *login);
         });
   });
 }
@@ -363,6 +358,156 @@ void SyncService::finish(QUuid repository,
   if (const std::optional<SyncTrigger> again = std::exchange(slot->again, {})) {
     enqueue(repository, *again);
   }
+}
+
+QFuture<std::expected<void, QString>>
+SyncService::connectRemote(QUuid repository, const GitRemote &remote) {
+  return QtConcurrent::run(&m_pool, [folder = folderOf(repository), remote] {
+    return GitRepository::init(folder, remote)
+        .transform([](const GitRepository &) {});
+  });
+}
+
+QFuture<std::expected<void, QString>>
+SyncService::clone(QUuid repository, const GitRemote &remote,
+                   const GitLogin &login,
+                   std::shared_ptr<std::atomic_bool> cancel) {
+  return QtConcurrent::run(&m_pool, [folder = folderOf(repository), remote,
+                                     login, stop = std::move(cancel),
+                                     progress = m_context.progress,
+                                     repository] {
+    const GitTransfer transfer{
+        .progress =
+            [&progress, repository](const GitProgress &step) {
+              if (progress) {
+                progress(repository, step);
+              }
+            },
+        .cancel = stop.get(),
+        .login = login};
+    return GitRepository::clone(remote, folder, transfer)
+        .transform([](const GitRepository &) {});
+  });
+}
+
+QFuture<std::expected<GitResetPlan, QString>>
+SyncService::resetPlan(QUuid repository) {
+  const auto slot = take(repository);
+  if (!slot) {
+    return QtFuture::makeReadyValueFuture(
+        std::expected<GitResetPlan, QString>(std::unexpected(slot.error())));
+  }
+  return loginOf(**slot)
+      .then(this,
+            [this, folder = folderOf(repository),
+             branch = (*slot)->repository.sync.branch,
+             cancel = (*slot)->cancel](
+                const std::expected<GitLogin, QString> &login) {
+              return QtConcurrent::run(
+                  &m_pool,
+                  [folder, branch, cancel,
+                   login]() -> std::expected<GitResetPlan, QString> {
+                    if (!login) {
+                      return std::unexpected(login.error());
+                    }
+                    auto git = GitRepository::open(folder);
+                    if (!git) {
+                      return std::unexpected(git.error());
+                    }
+                    return git->resetPlan(branch, {.progress = {},
+                                                   .cancel = cancel.get(),
+                                                   .login = *login});
+                  });
+            })
+      .unwrap()
+      .then(this,
+            [this, repository](std::expected<GitResetPlan, QString> plan) {
+              release(repository);
+              return plan;
+            });
+}
+
+QFuture<std::expected<void, QString>>
+SyncService::reset(QUuid repository, const GitResetPlan &plan) {
+  const auto slot = take(repository);
+  if (!slot) {
+    return QtFuture::makeReadyValueFuture(
+        std::expected<void, QString>(std::unexpected(slot.error())));
+  }
+  return QtConcurrent::run(&m_pool,
+                           [folder = folderOf(repository),
+                            plan]() -> std::expected<void, QString> {
+                             auto git = GitRepository::open(folder);
+                             if (!git) {
+                               return std::unexpected(git.error());
+                             }
+                             return git->reset(plan);
+                           })
+      .then(this, [this, repository,
+                   paths = plan.paths](std::expected<void, QString> done) {
+        if (done && !paths.isEmpty()) {
+          m_context.host->afterSync(repository, paths);
+        }
+        if (done) {
+          if (const auto found = m_slots.value(repository)) {
+            // A reset ends the stop of the guard.
+            setState(*found, SyncState::Idle);
+          }
+        }
+        release(repository);
+        return done;
+      });
+}
+
+QFuture<std::expected<GitLogin, QString>>
+SyncService::loginOf(const Slot &slot) {
+  const SyncSettings &sync = slot.repository.sync;
+  if (sync.credential != CredentialKind::Password) {
+    return QtFuture::makeReadyValueFuture(
+        std::expected<GitLogin, QString>(GitLogin{}));
+  }
+  return m_context.secrets->read(passwordKey(slot.repository.id))
+      .then(this,
+            [userName =
+                 sync.userName](const std::expected<QString, QString> &secret)
+                -> std::expected<GitLogin, QString> {
+              if (!secret) {
+                return std::unexpected(secret.error());
+              }
+              return GitLogin{.userName = userName, .password = *secret};
+            });
+}
+
+std::expected<std::shared_ptr<SyncService::Slot>, QString>
+SyncService::take(QUuid repository) {
+  std::shared_ptr<Slot> slot = m_slots.value(repository);
+  if (!slot || slot->repository.sync.remoteUrl.isEmpty()) {
+    return std::unexpected(tr("The repository has no remote"));
+  }
+  if (slot->busy) {
+    return std::unexpected(tr("A sync of the repository runs"));
+  }
+  slot->busy = true;
+  return slot;
+}
+
+void SyncService::release(QUuid repository) {
+  const std::shared_ptr<Slot> slot = m_slots.value(repository);
+  if (!slot) {
+    return;
+  }
+  slot->busy = false;
+  if (slot->removed) {
+    m_slots.remove(repository);
+    return;
+  }
+  if (const std::optional<SyncTrigger> again = std::exchange(slot->again, {})) {
+    enqueue(repository, *again);
+  }
+}
+
+QString SyncService::folderOf(QUuid repository) const {
+  return QDir(m_context.dataFolder).filePath(AppPaths::repository(repository));
 }
 
 void SyncService::setState(Slot &slot, SyncState state) {

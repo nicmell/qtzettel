@@ -16,6 +16,8 @@ Page {
     readonly property MapTokens maps: Theme.maps as MapTokens
 
     signal closeRequested
+    // REPO-01: the user chose the kind "Git clone" for the new repository.
+    signal cloneRequested(title: string)
 
     // Copies the settings that the editor read into the fields, one time.
     function fill() {
@@ -31,6 +33,11 @@ Page {
     }
 
     function save() {
+        if (kindBox.currentIndex === 1) {
+            form.cloneRequested(titleField.text);
+            form.closeRequested();
+            return;
+        }
         editor.title = titleField.text;
         editor.defaultText = defaultTextArea.text;
         editor.dateFormat = dateFormatField.text;
@@ -105,6 +112,20 @@ Page {
 
             FieldLabel {
                 text: qsTr("Title")
+            }
+
+            FieldLabel {
+                visible: form.repositoryId === ""
+                text: qsTr("Kind")
+            }
+
+            ComboBox {
+                id: kindBox
+
+                objectName: "repositoryKind"
+                visible: form.repositoryId === ""
+                model: [qsTr("Private"), qsTr("Git clone")]
+                Layout.fillWidth: true
             }
 
             TextField {

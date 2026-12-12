@@ -12,16 +12,24 @@ Item {
 
     required property Workspace workspace
     required property AppConfiguration configuration
+    required property SyncController sync
     readonly property MapTokens maps: Theme.maps as MapTokens
 
     signal repositoriesRequested
     signal settingsRequested
     signal binRequested
+    signal syncRequested
     // The sidebar opened a note or another repository.
     signal navigated
     signal failed(message: string)
 
     objectName: "sidebar"
+
+    SyncActions {
+        id: actions
+
+        controller: sidebar.sync
+    }
 
     RepositoryListModel {
         id: switcherModel
@@ -254,23 +262,34 @@ Item {
             onClicked: sidebar.binRequested()
         }
 
-        // Phase 7 builds the sync.
+        Entry {
+            objectName: "syncEntry"
+            text: qsTr("Sync")
+            icon.source: "icons/arrows-clockwise.svg"
+            onClicked: sidebar.syncRequested()
+        }
+
+        // SYNC-04
         RowLayout {
             spacing: sidebar.maps.spacing.margin.marginXS
             Layout.margins: sidebar.maps.spacing.padding.paddingSM
 
             Label {
+                objectName: "syncStatusLine"
                 variant: Label.BodySmall
-                text: qsTr("Not synced")
+                text: sidebar.sync.status
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
                 color: sidebar.maps.colors.text.colorTextSecondary
                 Layout.fillWidth: true
             }
 
             Button {
                 objectName: "syncButton"
-                enabled: false
+                enabled: sidebar.sync.configured && sidebar.sync.state !== SyncController.State.Queued && sidebar.sync.state !== SyncController.State.Running
                 text: qsTr("Sync now")
                 icon.source: "icons/arrows-clockwise.svg"
+                onClicked: actions.syncNow()
             }
         }
     }

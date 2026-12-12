@@ -1084,6 +1084,71 @@ void Workspace::runOnWorker(std::function<void()> task) {
            [job = std::move(task)](const WorkerState &) { job(); });
 }
 
+QFuture<std::expected<QUuid, QString>>
+Workspace::addRepository(const QString &title) {
+  return onWorker(m_pool, *m_state,
+                  [title](WorkerState &state) {
+                    QUuid id;
+                    const WorkerView view = changeRegistryOn(
+                        state, [&title, &id](RepositoryRegistry &registry) {
+                          return registry.create(title).transform(
+                              [&id](const Repository &made) { id = made.id; });
+                        });
+                    return std::pair{view, id};
+                  })
+      .then(this,
+            [this](std::pair<WorkerView, QUuid> made)
+                -> std::expected<QUuid, QString> {
+              const QString error = std::exchange(made.first.error, {});
+              show(made.first);
+              if (!error.isEmpty()) {
+                return std::unexpected(error);
+              }
+              return made.second;
+            });
+}
+
+QFuture<std::expected<void, QString>> Workspace::removeRepository(QUuid id) {
+  return onWorker(m_pool, *m_state,
+                  [id](WorkerState &state) {
+                    return changeRegistryOn(state,
+                                            [id](RepositoryRegistry &registry) {
+                                              return registry.remove(id);
+                                            });
+                  })
+      .then(this,
+            [this](const WorkerView &view) { return showAndReport(view); });
+}
+
+QFuture<std::expected<void, QString>>
+Workspace::saveSync(QUuid id, const SyncSettings &sync) {
+  return onWorker(m_pool, *m_state,
+                  [id, sync](WorkerState &state) {
+                    WorkerView view = changeRegistryOn(
+                        state, [id, &sync](RepositoryRegistry &registry) {
+                          return registry.setSync(id, sync);
+                        });
+                    if (view.error.isEmpty() && state.open &&
+                        state.open->repository.id == id) {
+                      state.open->repository.sync = sync;
+                      view.open = state.open->repository;
+                    }
+                    return view;
+                  })
+      .then(this,
+            [this](const WorkerView &view) { return showAndReport(view); });
+}
+
+std::expected<void, QString> Workspace::showAndReport(const WorkerView &shown) {
+  WorkerView view = shown;
+  const QString error = std::exchange(view.error, {});
+  show(view);
+  if (!error.isEmpty()) {
+    return std::unexpected(error);
+  }
+  return {};
+}
+
 QFuture<void> Workspace::beforeSync(QUuid) {
   Q_EMIT aboutToChangeNote();
   return onWorker(m_pool, *m_state, [](const WorkerState &) {});
@@ -1190,8 +1255,12 @@ QFuture<std::expected<std::variant<NoteStamp, ConflictCopy>, QString>>
 Workspace::saveNote(const NoteEdit &edit) {
   return onWorker(m_pool, *m_state,
                   [edit](WorkerState &state) { return saveOn(state, edit); })
-      .then(this, [this, request = m_noteRequest](EditorSaveDone done) {
+      .then(this, [this, request = m_noteRequest,
+                   repository = edit.repository](EditorSaveDone done) {
         Q_EMIT notesChanged();
+        if (done.saved) {
+          Q_EMIT noteSaved(repository);
+        }
         if (!done.error.isEmpty()) {
           Q_EMIT failed(done.error);
         }
@@ -1231,6 +1300,7 @@ QString Workspace::newNoteName(const QString &title) const {
 }
 
 void Workspace::refresh() {
+  Q_EMIT refreshRequested();
   onWorker(m_pool, *m_state,
            [](WorkerState &state) -> std::expected<NotesChange, QString> {
              if (!state.open) {

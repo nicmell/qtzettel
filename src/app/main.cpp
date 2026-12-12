@@ -1,5 +1,9 @@
 #include "appconfiguration.h"
 #include "gitlibrary.h"
+#include "secretstore.h"
+#include "synccontroller.h"
+#include "syncservice.h"
+#include "timer.h"
 #include "workspace.h"
 
 #include <QApplication>
@@ -19,9 +23,18 @@ int main(int argc, char *argv[]) {
   const QApplication app(argc, argv);
   QCoreApplication::setApplicationName(u"QtZettel"_s);
   QQuickStyle::setStyle(u"QtUiLib"_s);
-  Workspace workspace(
-      QStandardPaths::writableLocation(QStandardPaths::AppDataLocation),
-      [] { return QDateTime::currentDateTime(); });
+  const QString dataFolder =
+      QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+  const Clock clock = [] { return QDateTime::currentDateTime(); };
+  Workspace workspace(dataFolder, clock);
+  KeychainStore secrets(u"QtZettel"_s);
+  SyncService service({.dataFolder = dataFolder,
+                       .host = &workspace,
+                       .secrets = &secrets,
+                       .clock = clock,
+                       .timers = makeQtTimer,
+                       .progress = {}});
+  SyncController sync(&workspace, &service, &secrets);
   AppConfiguration configuration(
       QDir(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation))
           .filePath(u"QtZettel.ini"_s));
@@ -32,7 +45,8 @@ int main(int argc, char *argv[]) {
       [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
   engine.setInitialProperties(
       {{u"workspace"_s, QVariant::fromValue(&workspace)},
-       {u"configuration"_s, QVariant::fromValue(&configuration)}});
+       {u"configuration"_s, QVariant::fromValue(&configuration)},
+       {u"sync"_s, QVariant::fromValue(&sync)}});
   engine.loadFromModule(u"QtZettel"_s, u"Main"_s);
   return QApplication::exec();
 }

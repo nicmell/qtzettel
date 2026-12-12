@@ -2,9 +2,9 @@
 #include "appdata.h"
 #include "apppaths.h"
 #include "editorcontroller.h"
-#include "gitisolation.h"
 #include "gitlibrary.h"
 #include "gitrepository.h"
+#include "gittesting.h"
 #include "secretstore.h"
 #include "syncservice.h"
 #include "testhelpers.h"
@@ -207,19 +207,9 @@ public:
   // its settings and the remote as its URL.
   [[nodiscard]] std::expected<void, QString> make(const QStringList &notes,
                                                   SyncSettings sync = {}) {
-    git_repository_init_options options{};
-    if (git_repository_init_options_init(
-            &options, GIT_REPOSITORY_INIT_OPTIONS_VERSION) != 0) {
-      return std::unexpected(u"No options for the remote"_s);
-    }
-    options.flags = GIT_REPOSITORY_INIT_BARE | GIT_REPOSITORY_INIT_MKPATH;
-    options.initial_head = "main";
-    git_repository *bare = nullptr;
-    if (git_repository_init_ext(&bare, QFile::encodeName(url()).constData(),
-                                &options) != 0) {
+    if (!makeBareRemote(url())) {
       return std::unexpected(u"No bare remote"_s);
     }
-    git_repository_free(bare);
     auto repository = m_data.addRepository(u"Notes"_s);
     if (!repository) {
       return std::unexpected(repository.error());
