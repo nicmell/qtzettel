@@ -16,9 +16,12 @@ are steps 7 to 11 of the version 1 plan.
 - md4c is the target `md4c` from phase 0. Qt Sql is linked to `qtzettel_core`.
 - The SQLite plugin of Qt 6.12 for macOS has FTS5 and the porter stemmer. This was measured on
   the file `plugins/sqldrivers/libqsqlite.dylib`.
-- A test program that opens an SQLite database links `Qt6::Sql` itself. On Android,
-  `androiddeployqt` puts the plugin `qsqlite` only into the APK of a program that links Qt Sql
-  directly (pull request #9).
+- A test program gets Qt Sql through `qtzettel_core`, and does not link `Qt6::Sql` itself. With a
+  direct link, `androiddeployqt` puts only the plugin `qsqlite` into the APK of a test. It then
+  refuses the APK, because the platform plugin of Android is missing. Without the direct link, the
+  APK holds both plugins. This was measured with `unzip -l` on the APKs of `tst_noteindex`,
+  `tst_linkresolver` and `tst_searchquery`. The app links Qt Gui, which brings the platform
+  plugin, and links Qt Sql directly for `qsqlite` (pull request #9).
 
 ## Requirements
 

@@ -167,8 +167,10 @@ Never add a library version that is less than 7 days old.
 ### Text
 
 - A `QChar` is one UTF-16 unit. A character above U+FFFF, such as an emoji, takes two of them.
-  Walk text by code point with `QStringIterator`, or by grapheme with `QTextBoundaryFinder`. If a
-  walk looks only for characters up to U+FFFF, it can go by `QChar`.
+  Walk text by code point with `QChar::isHighSurrogate()` and `QChar::surrogateToUcs4()`.
+  `QString::toUcs4()` gives all the code points of a text at once. `QStringIterator` is private in
+  Qt 6.12 (`qstringiterator_p.h`). Walk text by grapheme with `QTextBoundaryFinder`. If a walk
+  looks only for characters up to U+FFFF, it can go by `QChar`.
 - Compare names, titles and tags with `comparisonKey()` of `src/core/textkey.h`: Unicode form C,
   with letter case folded. Put form C into the search index too. Never change the form of the
   text of a file.
