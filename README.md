@@ -1,6 +1,27 @@
 # QtZettel
 
-A Qt Quick app.
+A note app for Markdown files, in Qt Quick, for macOS and later Android. The notes of a repository
+are files in a folder of the app. The app lists, shows, edits and searches them, follows the links
+between them, and syncs a repository with a Git remote over HTTPS or SSH, with GitHub through a
+personal access token.
+
+## Data
+
+The app keeps its data in `~/Library/Application Support/QtZettel`:
+
+| Path | Content |
+|---|---|
+| `repositories/<id>/` | The notes of a repository, its `.qtzettel/config.json` and its `.git/` |
+| `repositories.json` | The list of the repositories, with their sync settings |
+| `index/<id>.sqlite` | The search index of a repository. The app builds it again from the notes |
+| `state/<id>.sqlite` | Open counts, recent notes and the places of the editor |
+| `trash/<id>/` | The recycle bin of a repository |
+| `snippets.json` | The text snippets |
+| `keys.json`, `.ssh/known_hosts` | The public parts of the SSH keys, and the host keys that the user trusted |
+| `logs/<id>.log`, `logs/<id>.1.log` | The sync log of a repository, and the log before it |
+
+Tokens, private keys and passphrases are in the keychain, not in these files. The settings of the
+app are in `QtZettel.ini`, in the folder of `QStandardPaths::AppConfigLocation`.
 
 ## Build
 
@@ -70,6 +91,42 @@ cmake --workflow --preset gate
 The gate builds `build-gate/` with AddressSanitizer, UBSan and clang-tidy. Then it runs the tests,
 clang-format, clazy, qmlformat and qmllint. The pre-push hook runs it, and then the workflow
 `android` of the section "Android".
+
+## Measures
+
+`build-release/tests/bench_core` prints these numbers. It is not a test of the gate. Build it on a
+release build:
+
+```sh
+cmake --preset dev -B build-release -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS= -DQTZETTEL_LINT=OFF
+cmake --build build-release --target bench_core
+QT_QPA_PLATFORM=offscreen build-release/tests/bench_core
+```
+
+The repository has 10,000 notes of about 300 words in 10 folders, with 1,000 tags, from a fixed
+seed. Measured on 2026-12-12 on an Apple M5 with 16 GB, macOS 26.6.2, release build, offscreen.
+
+| Measure | Target | Result |
+|---|---|---|
+| First scan of 10,000 notes | none | 3.6 s |
+| Scan again with no change | under 2 s | 0.36 s |
+| Scan again after a change of 10 notes | under 1 s | 0.34 s |
+| Search `alpha beta`, 9,967 hits, 50 runs | 95th percentile under 100 ms | median 26.9 ms, 95th percentile 28.1 ms |
+| Search `alpha OR beta`, 708 hits | 95th percentile under 100 ms | median 4.9 ms, 95th percentile 5.0 ms |
+| Search `alpha -beta`, 9,581 hits | 95th percentile under 100 ms | median 24.6 ms, 95th percentile 25.0 ms |
+| Search `alph*`, 9,387 hits | 95th percentile under 100 ms | median 25.3 ms, 95th percentile 25.7 ms |
+| Search `#tag`, 14 hits | 95th percentile under 100 ms | median 0.8 ms, 95th percentile 0.9 ms |
+| Search for a word in every note, 10,000 hits | 95th percentile under 100 ms | median 25.5 ms, 95th percentile 25.9 ms |
+| List of a folder of 1,000 notes, each of the six sort keys | under 50 ms | 1.5 to 1.6 ms |
+| Read, parse and build the view model of a note of 5 MB, 26,015 rows | none | 504 ms |
+| Open a note of 5 MB in the editor, to the first frame | none | 4.3 s |
+| A key in the editor in a note of 5 MB | none | 17.6 ms, 23.9 ms to the next frame |
+| Sidebar with 1,000 tags, from the load of the window | none | 608 ms |
+| Sidebar rebuild after one `notesChanged`, or one step of the bin expiry | none | 292 ms, 284 ms |
+| Scan of a repository with one note of 200 MB | none | 23.0 s, with a peak of 5.7 GB of memory |
+
+A search gives a snippet to its first 200 rows only. The snippets of all 10,000 rows took 200 ms of
+a search of 220 ms. A later row shows the preview of its note.
 
 ## Dependencies
 

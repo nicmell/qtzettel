@@ -910,27 +910,9 @@ std::expected<LinkResolver, QString> NoteIndex::linkResolver() const {
 std::expected<QList<SearchResult>, QString>
 NoteIndex::search(const SearchQuery &query, const QString &folder,
                   NoteOrder order, const OpenCounts &openCounts) const {
-  const QString match = snippetMatchOf(query);
-  QVariantList values;
-  QString snippets;
-  QString snippet = u"''"_s;
-  QString join;
-  if (!match.isEmpty()) {
-    // One FTS5 pass for all the rows. As a subquery for each row, `word5*`
-    // took 1.8 s on 2,000 notes in a Debug build, and 0.13 s this way. A note
-    // that only words_fts finds has no row here.
-    snippets = u"WITH s AS MATERIALIZED (SELECT rowid AS note, "
-               "snippet(notes_fts, -1, ?, ?, '\u2026', ?) AS snippet FROM "
-               "notes_fts WHERE notes_fts MATCH ?) "_s;
-    snippet = u"coalesce(s.snippet, '')"_s;
-    join = u" LEFT JOIN s ON s.note = notes.id"_s;
-    values.append(QString(snippetMatchStart));
-    values.append(QString(snippetMatchEnd));
-    values.append(maximumSnippetTokens);
-    values.append(match);
-  }
   QStringList conditions;
   conditions.reserve(query.clauses().size() + 1);
+  QVariantList values;
   SqlCondition limit = folderCondition(folder);
   conditions.append(std::move(limit.sql));
   values.append(std::move(limit.values));
@@ -939,19 +921,59 @@ NoteIndex::search(const SearchQuery &query, const QString &folder,
     conditions.append(std::move(condition.sql));
     values.append(std::move(condition.values));
   }
-  auto rows = m_connection.run(
-      snippets + u"SELECT "_s + noteColumns + u", "_s + snippet +
-          u" AS snippet FROM notes"_s + join + u" WHERE "_s +
-          conditions.join(u" AND "_s) + u" ORDER BY path"_s,
-      values);
+  auto rows =
+      m_connection.run(u"SELECT "_s + noteColumns + u" FROM notes WHERE "_s +
+                           conditions.join(u" AND "_s) + u" ORDER BY path"_s,
+                       values);
   if (!rows) {
     return std::unexpected(failure(rows.error()));
   }
   QList<SearchResult> results;
   while (rows->next()) {
-    results.append({.note = noteOf(*rows),
-                    .snippet = rows->value(u"snippet"_s).toString()});
+    results.append({.note = noteOf(*rows), .snippet = {}});
   }
   sortByOrder(results, order, openCounts, &SearchResult::note);
+  if (const auto added = addSnippets(query, results); !added) {
+    return std::unexpected(added.error());
+  }
   return results;
+}
+
+std::expected<void, QString>
+NoteIndex::addSnippets(const SearchQuery &query,
+                       QList<SearchResult> &results) const {
+  const QString match = snippetMatchOf(query);
+  const qsizetype count = std::min(results.size(), searchSnippetRows);
+  if (match.isEmpty() || count == 0) {
+    return {};
+  }
+  QVariantList values{QString(snippetMatchStart), QString(snippetMatchEnd),
+                      maximumSnippetTokens, match};
+  values.reserve(values.size() + count);
+  QStringList marks;
+  marks.reserve(count);
+  for (qsizetype row = 0; row < count; ++row) {
+    values.append(results.at(row).note.path);
+    marks.append(u"?"_s);
+  }
+  // A note that only words_fts finds has no row here.
+  auto rows = m_connection.run(
+      u"SELECT notes.path AS path, snippet(notes_fts, -1, ?, ?, '\u2026', ?) "
+      "AS snippet FROM notes_fts JOIN notes ON notes.id = notes_fts.rowid "
+      "WHERE notes_fts MATCH ? AND notes.path IN ("_s +
+          marks.join(u", "_s) + u')',
+      values);
+  if (!rows) {
+    return std::unexpected(failure(rows.error()));
+  }
+  QHash<QString, QString> snippets;
+  snippets.reserve(count);
+  while (rows->next()) {
+    snippets.insert(rows->value(u"path"_s).toString(),
+                    rows->value(u"snippet"_s).toString());
+  }
+  for (qsizetype row = 0; row < count; ++row) {
+    results[row].snippet = snippets.value(results.at(row).note.path);
+  }
+  return {};
 }

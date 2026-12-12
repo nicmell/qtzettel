@@ -63,6 +63,7 @@ private Q_SLOTS:
   void quoteInATermDoesNotBreakTheQuery();
   void indexFindsTheTextRightAfterASave();
   void snippetMarksTheMatchedWord();
+  void snippetsGoToTheFirstRowsOfTheOrder();
   void prefixFindsAWordLongerThanItsStem_data();
   void prefixFindsAWordLongerThanItsStem();
   void orJoinsOnlyTwoSearchedTerms_data();
@@ -241,6 +242,31 @@ void tst_SearchQuery::snippetMarksTheMatchedWord() {
   QCOMPARE(results->value(0).snippet, u"The "_s + snippetMatchStart +
                                           u"alpha"_s + snippetMatchEnd +
                                           u" test"_s);
+}
+
+void tst_SearchQuery::snippetsGoToTheFirstRowsOfTheOrder() {
+  const IndexFixture fixture;
+  QVERIFY(fixture.isValid());
+  for (qsizetype note = 0; note <= searchSnippetRows; ++note) {
+    QVERIFY(fixture.put(u"%1.md"_s.arg(note, 4, 10, u'0'), "The alpha test\n"));
+  }
+  const auto index = fixture.scannedIndex();
+  QVERIFY2(index, errorOf(index).constData());
+  const auto query = SearchQuery::parse(u"alpha");
+  QVERIFY2(query, errorOf(query).constData());
+
+  // The reverse of the order of the paths.
+  const auto results = index->search(
+      *query, {}, {.key = SortKey::FileName, .direction = Qt::DescendingOrder},
+      {});
+
+  QVERIFY2(results, errorOf(results).constData());
+  QCOMPARE(results->size(), searchSnippetRows + 1);
+  QCOMPARE(results->constFirst().note.path,
+           u"%1.md"_s.arg(searchSnippetRows, 4, 10, u'0'));
+  QVERIFY(!results->constFirst().snippet.isEmpty());
+  QVERIFY(!results->at(searchSnippetRows - 1).snippet.isEmpty());
+  QVERIFY(results->constLast().snippet.isEmpty());
 }
 
 void tst_SearchQuery::prefixFindsAWordLongerThanItsStem_data() {

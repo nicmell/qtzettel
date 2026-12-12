@@ -1,0 +1,398 @@
+// Not a test of the gate: prints the measures of step 33 of phase 10. Run it
+// by hand on a release build. With the argument `large`, it measures only the
+// scan of a note of 200 MB, as on the emulator.
+
+#include "appdata.h"
+#include "apppaths.h"
+#include "appwindow.h"
+#include "benchrepository.h"
+#include "gitlibrary.h"
+#include "notedocumentmodel.h"
+#include "noteindex.h"
+#include "repository.h"
+#include "repositoryregistry.h"
+#include "searchquery.h"
+#include "testhelpers.h"
+#include "workspace.h"
+
+#include <QApplication>
+#include <QByteArray>
+#include <QDateTime>
+#include <QDir>
+#include <QElapsedTimer>
+#include <QFile>
+#include <QFileDevice>
+#include <QIODevice>
+#include <QList>
+#include <QMetaObject>
+#include <QPointer>
+#include <QQuickItem>
+#include <QQuickStyle>
+#include <QQuickWindow>
+#include <QSignalSpy>
+#include <QString>
+#include <QStringList>
+#include <QTemporaryDir>
+#include <QTest>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <expected>
+#include <functional>
+#include <optional>
+#include <tuple>
+#include <utility>
+
+using namespace Qt::StringLiterals;
+
+namespace {
+
+constexpr quint64 seed = 20261212;
+constexpr int runs = 50;
+constexpr int waitMs = 600000;
+
+void report(const QString &measure, const QString &value) {
+  qInfo().noquote() << u"bench: %1: %2"_s.arg(measure, value);
+}
+
+QString milliseconds(double value) { return u"%1 ms"_s.arg(value, 0, 'f', 1); }
+
+double elapsedMs(QElapsedTimer timer) {
+  return static_cast<double>(timer.nsecsElapsed()) / 1e6;
+}
+
+// The median and the 95th percentile of `times`.
+QString spread(const QList<double> &measured) {
+  QList<double> times = measured;
+  std::ranges::sort(times);
+  const auto percentile = [&times](double share) {
+    const auto index = static_cast<qsizetype>(
+        std::ceil(share * static_cast<double>(times.size())) - 1);
+    return times.at(std::clamp<qsizetype>(index, 0, times.size() - 1));
+  };
+  return u"median %1, 95th percentile %2"_s.arg(milliseconds(percentile(0.5)),
+                                                milliseconds(percentile(0.95)));
+}
+
+// A data folder with one repository.
+class BenchData {
+public:
+  BenchData() {
+    if (auto created = m_data.addRepository(u"Bench"_s)) {
+      m_repository = *std::move(created);
+    }
+  }
+
+  [[nodiscard]] bool isValid() const { return m_repository.has_value(); }
+  [[nodiscard]] const AppData &data() const { return m_data; }
+  [[nodiscard]] QString path() const { return m_data.path(); }
+  [[nodiscard]] QString root() const {
+    return QDir(m_data.path()).filePath(AppPaths::repository(m_repository->id));
+  }
+
+  [[nodiscard]] std::expected<NoteIndex, QString> openIndex() const {
+    return NoteIndex::open(AppPaths(m_data.path()), *m_repository,
+                           [] { return QDateTime::currentDateTime(); });
+  }
+
+private:
+  AppData m_data;
+  std::optional<Repository> m_repository;
+};
+
+bool timedScan(NoteIndex &index, const QString &measure) {
+  QElapsedTimer timer;
+  timer.start();
+  const auto scanned = index.scan();
+  report(measure, milliseconds(elapsedMs(timer)));
+  if (!scanned) {
+    report(u"error"_s, scanned.error());
+  }
+  return scanned.has_value();
+}
+
+// Rewrites 10 notes with one more word and a later time.
+bool changeTenNotes(const QString &root) {
+  const QDateTime later(QDate(2026, 6, 1), QTime(8, 0));
+  for (int note = 0; note < 10; ++note) {
+    const QString path = root + u"/f%1/Note %2.md"_s.arg(note % 10).arg(note);
+    QFile file(path);
+    if (!file.open(QIODevice::Append) || file.write(" changed\n") < 0) {
+      return false;
+    }
+    file.close();
+    if (!file.open(QIODevice::ReadWrite) ||
+        !file.setFileTime(later, QFileDevice::FileModificationTime)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+void measureSearch(const NoteIndex &index, const BenchWords &words) {
+  const QString common = QString::fromLatin1(words.word(0));
+  const QString second = QString::fromLatin1(words.word(1));
+  const QString rare = QString::fromLatin1(words.word(2500));
+  const QString rarer = QString::fromLatin1(words.word(2900));
+  const std::array queries{
+      std::pair(u"two words"_s, common + u' ' + second),
+      std::pair(u"OR"_s, rare + u" OR "_s + rarer),
+      std::pair(u"exclusion"_s, second + u" -"_s + rare),
+      std::pair(u"prefix"_s, QString::fromLatin1(words.word(5).left(3)) + u'*'),
+      std::pair(u"tag"_s, u"#t7"_s),
+      std::pair(u"word in every note"_s, common),
+  };
+  QList<double> times;
+  times.reserve(runs);
+  for (const auto &[form, text] : queries) {
+    const auto query = SearchQuery::parse(text);
+    if (!query) {
+      report(form, query.error());
+      continue;
+    }
+    times.clear();
+    qsizetype hits = 0;
+    for (int run = 0; run < runs; ++run) {
+      QElapsedTimer timer;
+      timer.start();
+      const auto results = index.search(*query, {}, {}, {});
+      times.append(elapsedMs(timer));
+      hits = results ? results->size() : -1;
+    }
+    report(u"search, %1 (%2, %3 hits)"_s.arg(form, text).arg(hits),
+           spread(times));
+  }
+}
+
+void measureList(const NoteIndex &index) {
+  constexpr std::array keys{
+      std::pair(SortKey::Title, "title"),
+      std::pair(SortKey::Modified, "modified"),
+      std::pair(SortKey::Created, "created"),
+      std::pair(SortKey::Words, "words"),
+      std::pair(SortKey::FileName, "file name"),
+      std::pair(SortKey::OpenCount, "open count"),
+  };
+  QList<double> times;
+  times.reserve(runs);
+  for (const auto &[key, name] : keys) {
+    times.clear();
+    for (int run = 0; run < runs; ++run) {
+      QElapsedTimer timer;
+      timer.start();
+      std::ignore = index.notesIn(u"f3"_s, {.key = key}, {});
+      times.append(elapsedMs(timer));
+    }
+    report(u"list of a folder of 1,000 notes, by %1"_s.arg(
+               QString::fromLatin1(name)),
+           spread(times));
+  }
+}
+
+bool measureCore(const BenchData &data, const BenchWords &words) {
+  auto index = data.openIndex();
+  if (!index) {
+    report(u"error"_s, index.error());
+    return false;
+  }
+  if (!timedScan(*index, u"first scan of 10,000 notes"_s) ||
+      !timedScan(*index, u"scan again with no change"_s) ||
+      !changeTenNotes(data.root()) ||
+      !timedScan(*index, u"scan again after a change of 10 notes"_s)) {
+    return false;
+  }
+  measureSearch(*index, words);
+  measureList(*index);
+  return true;
+}
+
+bool waitFrame(QQuickWindow *window) {
+  QSignalSpy frames(window, &QQuickWindow::frameSwapped);
+  window->update();
+  return frames.wait(waitMs);
+}
+
+// Opens the note of 5 MB: in the view model, then in the editor of the main
+// window, and types keys there.
+bool measureLargeNote(const BenchData &data) {
+  {
+    Workspace workspace(data.path(),
+                        [] { return QDateTime::currentDateTime(); });
+    NoteDocumentModel model;
+    model.setWorkspace(&workspace);
+    model.setShown(true);
+    QSignalSpy rebuilt(&model, &NoteDocumentModel::rowsRebuilt);
+    if (!QTest::qWaitFor(
+            [&workspace] { return !workspace.repositoryId().isEmpty(); },
+            waitMs)) {
+      return false;
+    }
+    QElapsedTimer timer;
+    timer.start();
+    workspace.setNotePath(u"large.md"_s);
+    if (!rebuilt.wait(waitMs)) {
+      return false;
+    }
+    report(u"read, parse and build the view model of a note of 5 MB (%1 rows)"_s
+               .arg(model.rowCount()),
+           milliseconds(elapsedMs(timer)));
+  }
+  App app(data.data());
+  QQuickWindow *window = app.load({1280, 800});
+  if (window == nullptr || !QTest::qWaitForWindowExposed(window)) {
+    return false;
+  }
+  auto *view = window->findChild<QQuickItem *>(u"markdownView"_s);
+  auto *pane = window->findChild<QQuickItem *>(u"notePane"_s);
+  auto *text = window->findChild<QQuickItem *>(u"editorText"_s);
+  if (view == nullptr || pane == nullptr || text == nullptr ||
+      !QTest::qWaitFor(
+          [&app] { return !app.workspace().repositoryId().isEmpty(); },
+          waitMs)) {
+    return false;
+  }
+  app.workspace().setNotePath(u"large.md"_s);
+  if (!QTest::qWaitFor([view] { return view->property("count").toInt() > 0; },
+                       waitMs)) {
+    return false;
+  }
+  QElapsedTimer timer;
+  timer.start();
+  QMetaObject::invokeMethod(pane, "setEditing", Q_ARG(bool, true));
+  if (!QTest::qWaitFor(
+          [text] {
+            return text->hasActiveFocus() &&
+                   !text->property("text").toString().isEmpty();
+          },
+          waitMs) ||
+      !waitFrame(window)) {
+    return false;
+  }
+  report(u"open a note of 5 MB in the editor, to the first paint"_s,
+         milliseconds(elapsedMs(timer)));
+  // The key itself, then the frame that shows it. The frame waits for the
+  // render loop, which offscreen draws only on request.
+  constexpr int typed = 20;
+  QList<double> keys;
+  keys.reserve(typed);
+  QList<double> painted;
+  painted.reserve(typed);
+  const qsizetype length = text->property("text").toString().size();
+  for (int key = 0; key < typed; ++key) {
+    QElapsedTimer keyTimer;
+    keyTimer.start();
+    QTest::keyClick(window, 'a');
+    keys.append(elapsedMs(keyTimer));
+    if (!waitFrame(window)) {
+      return false;
+    }
+    painted.append(elapsedMs(keyTimer));
+  }
+  report(u"a key in the editor in a note of 5 MB (%1 characters more)"_s.arg(
+             text->property("text").toString().size() - length),
+         spread(keys));
+  report(u"a key in the editor in a note of 5 MB, to the next frame"_s,
+         spread(painted));
+  return true;
+}
+
+// The attribute rows of the sidebar of `window`.
+QList<QQuickItem *> attributeRows(QQuickWindow *window) {
+  QList<QQuickItem *> rows = visibleTree(window->contentItem());
+  rows.removeIf([](const QQuickItem *item) {
+    return item->objectName() != u"attributeRow"_s;
+  });
+  return rows;
+}
+
+// Measures from `trigger` until the rows of the sidebar are new and painted.
+bool timedRebuild(QQuickWindow *window, const QString &measure,
+                  const std::function<void()> &trigger) {
+  const QList<QQuickItem *> rows = attributeRows(window);
+  if (rows.isEmpty()) {
+    return false;
+  }
+  const QPointer<QQuickItem> first = rows.constFirst();
+  QElapsedTimer timer;
+  timer.start();
+  trigger();
+  if (!QTest::qWaitFor([&first] { return first.isNull(); }, waitMs) ||
+      !waitFrame(window)) {
+    report(measure, u"the rows stayed"_s);
+    return true;
+  }
+  report(measure, milliseconds(elapsedMs(timer)));
+  return true;
+}
+
+bool measureSidebar(const BenchData &data) {
+  QElapsedTimer timer;
+  timer.start();
+  App app(data.data());
+  QQuickWindow *window = app.load({1280, 800});
+  if (window == nullptr ||
+      !QTest::qWaitFor(
+          [window] { return attributeRows(window).size() >= 1000; }, waitMs) ||
+      !waitFrame(window)) {
+    return false;
+  }
+  report(u"sidebar with %1 attribute rows, from the load of the window"_s.arg(
+             attributeRows(window).size()),
+         milliseconds(elapsedMs(timer)));
+  Workspace &workspace = app.workspace();
+  return timedRebuild(window, u"sidebar rebuild after one notesChanged"_s,
+                      [&workspace] { Q_EMIT workspace.notesChanged(); }) &&
+         timedRebuild(
+             window, u"sidebar rebuild after one step of the bin expiry"_s,
+             [&workspace] {
+               workspace.setBinExpiryDays(workspace.binExpiryDays() + 1);
+             });
+}
+
+bool measureLargeScan(BenchWords &words) {
+  const BenchData data;
+  if (!data.isValid() ||
+      !writeFile(data.root() + u"/huge.md"_s,
+                 largeNote(qsizetype{200} * 1024 * 1024, words))) {
+    return false;
+  }
+  auto index = data.openIndex();
+  return index &&
+         timedScan(*index, u"scan of a repository with one note of 200 MB"_s);
+}
+
+int run(int argc, char **argv) {
+  QApplication application(argc, argv);
+  QQuickStyle::setStyle(u"QtUiLib"_s);
+  const GitLibrary git;
+  BenchWords words(seed);
+  if (!QCoreApplication::arguments().contains(u"large"_s)) {
+    const BenchData notes;
+    const BenchData large;
+    if (!notes.isValid() || !large.isValid() ||
+        !writeBenchRepository(notes.root(), {}, words) ||
+        !writeFile(large.root() + u"/large.md"_s,
+                   largeNote(qsizetype{5} * 1024 * 1024, words)) ||
+        !measureCore(notes, words) || !measureLargeNote(large) ||
+        !measureSidebar(notes)) {
+      report(u"error"_s, u"a measure failed"_s);
+      return 1;
+    }
+  }
+  if (!measureLargeScan(words)) {
+    report(u"error"_s, u"the scan of 200 MB failed"_s);
+    return 1;
+  }
+  return 0;
+}
+
+} // namespace
+
+int main(int argc, char **argv) {
+  try {
+    return run(argc, argv);
+  } catch (...) {
+    return 1;
+  }
+}
