@@ -6,8 +6,10 @@
 #include "workspace.h"
 
 #include <QAbstractItemModelTester>
+#include <QCoreApplication>
 #include <QDesktopServices>
 #include <QDir>
+#include <QFile>
 #include <QList>
 #include <QObject>
 #include <QScopeGuard>
@@ -115,6 +117,7 @@ private Q_SLOTS:
   void taskTapAfterALateReadOfTheNoteBeforeSaves();
   void taskTapDuringAReadWithMoreLinesTogglesNoOtherTask();
   void folderLinkShowsTheFolder();
+  void headingOfAFailedOpenIsForgotten();
   void outsideLinkLeavesTheApp();
   void listValueShowsInAVariable();
   void contentsLeavesOutHeadingsInCode();
@@ -244,6 +247,28 @@ void tst_Viewer::folderLinkShowsTheFolder() {
   viewer.router().activate(firstHref(viewer.textAt(0)));
 
   QTRY_COMPARE(viewer.workspace().folder(), u"Projects"_s);
+}
+
+void tst_Viewer::headingOfAFailedOpenIsForgotten() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "[[b#Later]]\n"));
+  QVERIFY(data.put(*repository, u"b.md"_s, "# B\n\n## Later\n"));
+  Viewer viewer(data);
+  QVERIFY(viewer.open(u"a.md"_s));
+  QVERIFY(QFile::remove(data.filePath(*repository, u"b.md"_s)));
+  QSignalSpy failures(&viewer.workspace(), &Workspace::failed);
+  QSignalSpy headings(&viewer.router(), &LinkRouter::headingRequested);
+  viewer.router().activate(firstHref(viewer.textAt(0)));
+  QTRY_COMPARE(failures.count(), 1);
+  QVERIFY(data.put(*repository, u"b.md"_s, "# B\n\n## Later\n"));
+
+  QVERIFY(viewer.open(u"b.md"_s));
+
+  QCoreApplication::processEvents();
+  QCOMPARE(headings.count(), 0);
 }
 
 void tst_Viewer::outsideLinkLeavesTheApp() {

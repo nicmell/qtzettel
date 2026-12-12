@@ -54,10 +54,12 @@ private:
   void openOutside(const QString &target);
   void showPendingHeading();
 
-  // LINK-06: a heading to show when its note opens.
+  // LINK-06: a heading to show when its note opens. The next open after
+  // `load` takes it, and a failure drops it.
   struct PendingHeading {
     QString path;
     QString heading;
+    int load = 0;
   };
 
   QPointer<Workspace> m_workspace;

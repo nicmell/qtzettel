@@ -12,6 +12,8 @@
 #include <QMetaObject>
 #include <QUrl>
 
+#include <optional>
+
 using namespace Qt::StringLiterals;
 
 namespace {
@@ -43,6 +45,8 @@ void LinkRouter::setWorkspace(Workspace *workspace) {
   if (m_workspace) {
     connect(m_workspace, &Workspace::noteChanged, this,
             &LinkRouter::showPendingHeading);
+    connect(m_workspace, &Workspace::failed, this,
+            [this] { m_pending.reset(); });
   }
   Q_EMIT workspaceChanged();
 }
@@ -138,7 +142,9 @@ void LinkRouter::openNote(const QString &path, const QString &heading) {
   m_pending =
       heading.isEmpty()
           ? std::nullopt
-          : std::optional(PendingHeading{.path = path, .heading = heading});
+          : std::optional(PendingHeading{.path = path,
+                                         .heading = heading,
+                                         .load = m_workspace->noteLoad()});
   m_workspace->setNotePath(path);
 }
 
@@ -150,14 +156,15 @@ void LinkRouter::openOutside(const QString &target) {
 }
 
 void LinkRouter::showPendingHeading() {
-  if (!m_pending) {
+  if (!m_pending || m_workspace->noteLoad() == m_pending->load) {
     return;
   }
-  if (m_workspace->notePath() != m_pending->path) {
-    return;
-  }
-  const QString heading = m_pending->heading;
+  const PendingHeading pending = *m_pending;
   m_pending.reset();
+  if (m_workspace->notePath() != pending.path) {
+    return;
+  }
+  const QString heading = pending.heading;
   // The rows of the note are new only after each receiver of noteChanged().
   QMetaObject::invokeMethod(
       this, [this, heading] { Q_EMIT headingRequested(heading); },
