@@ -32,6 +32,7 @@ private Q_SLOTS:
   void saveRefusesAFileThatIsNotJson();
   void patternOutsideTheBmpMatches();
   void patternThatCannotCompileMatchesNothing();
+  void emptyPatternHidesNothing();
 };
 
 void tst_RepositoryConfig::init() { QTest::failOnWarning(); }
@@ -151,6 +152,13 @@ void tst_RepositoryConfig::patternThatCannotCompileMatchesNothing() {
   config.setExcludedPaths({u"/a"_s + QChar(0xD83D) + u"b.md"_s});
 
   QVERIFY(!config.isExcluded(u"a.md"));
+}
+
+void tst_RepositoryConfig::emptyPatternHidesNothing() {
+  RepositoryConfig config;
+  config.setExcludedPaths({u"/archive/"_s, QString()});
+
+  QVERIFY(!config.isExcluded(u"Ideas.md"));
 }
 
 QTEST_GUILESS_MAIN(tst_RepositoryConfig)

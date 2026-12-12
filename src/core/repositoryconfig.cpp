@@ -61,6 +61,9 @@ QList<QRegularExpression> pathRegexes(const QStringList &patterns) {
   QList<QRegularExpression> regexes;
   regexes.reserve(patterns.size());
   for (const QString &pattern : patterns) {
+    if (pattern.isEmpty()) {
+      continue;
+    }
     // A pattern with half of a surrogate pair does not compile, and each
     // match of it warns.
     if (QRegularExpression regex = pathRegex(pattern); regex.isValid()) {
