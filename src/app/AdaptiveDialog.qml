@@ -23,7 +23,6 @@ Item {
     readonly property MapTokens maps: Theme.maps as MapTokens
 
     signal accepted
-    signal rejected
 
     onAcceptTextChanged: frame.showAcceptState()
     onAcceptRoleChanged: frame.showAcceptState()
@@ -80,7 +79,6 @@ Item {
         standardButtons: Dialog.Cancel | Dialog.Ok
         onAboutToShow: frame.showAcceptState()
         onAccepted: frame.accepted()
-        onRejected: frame.rejected()
 
         contentItem: Item {
             implicitWidth: body.implicitWidth
@@ -118,10 +116,7 @@ Item {
                     text: qsTr("Cancel")
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
-                    onClicked: {
-                        sheet.close();
-                        frame.rejected();
-                    }
+                    onClicked: sheet.close()
                 }
 
                 Button {
