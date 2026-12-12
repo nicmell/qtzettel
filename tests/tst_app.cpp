@@ -29,6 +29,7 @@
 #include <QQuickStyle>
 #include <QQuickTextDocument>
 #include <QQuickWindow>
+#include <QRegularExpression>
 #include <QScopeGuard>
 #include <QSignalSpy>
 #include <QStyleHints>
@@ -485,7 +486,13 @@ void tst_App::initTestCase() {
   QQuickStyle::setStyle(u"QtUiLib"_s);
 }
 
-void tst_App::init() { QTest::failOnWarning(); }
+void tst_App::init() {
+  // Each warning fails the test but one: under load, Qt warns this when an
+  // animation of a control stops (3 of 360 runs of openedNoteStartsAtItsTop
+  // with 12 runs at a time).
+  QTest::failOnWarning(QRegularExpression(
+      u"^(?!QUnifiedTimer::stopAnimationDriver: driver is not running$)"_s));
+}
 
 void tst_App::mainWindowLoadsWithoutWarnings() {
   const AppData data;
