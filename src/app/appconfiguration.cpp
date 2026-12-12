@@ -20,6 +20,7 @@ constexpr QAnyStringView sortKeyKey = u"list/sortKey";
 constexpr QAnyStringView sortDescendingKey = u"list/sortDescending";
 constexpr QAnyStringView otherFilesKey = u"list/otherFiles";
 constexpr QAnyStringView attributeKeysKey = u"sidebar/attributeKeys";
+constexpr QAnyStringView inlineMathKey = u"viewer/inlineMath";
 
 // An enum is stored by the name of its value.
 template <typename Enum>
@@ -82,7 +83,19 @@ AppConfiguration::AppConfiguration(const QString &path, QObject *parent)
       m_sortDescending(m_settings.value(sortDescendingKey, true).toBool()),
       m_showsOtherFiles(m_settings.value(otherFilesKey, false).toBool()),
       m_attributeKeys(
-          keysIn(m_settings.value(attributeKeysKey).toStringList())) {}
+          keysIn(m_settings.value(attributeKeysKey).toStringList())),
+      m_inlineMath(m_settings.value(inlineMathKey, true).toBool()) {}
+
+bool AppConfiguration::inlineMath() const { return m_inlineMath; }
+
+void AppConfiguration::setInlineMath(bool enabled) {
+  if (enabled == m_inlineMath) {
+    return;
+  }
+  m_inlineMath = enabled;
+  m_settings.setValue(inlineMathKey, enabled);
+  Q_EMIT inlineMathChanged();
+}
 
 AppConfiguration::ListLayout AppConfiguration::listLayout() const {
   return m_listLayout;

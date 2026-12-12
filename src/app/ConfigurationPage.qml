@@ -202,6 +202,23 @@ Page {
             }
 
             SectionTitle {
+                text: qsTr("Viewer")
+            }
+
+            // VIEW-11
+            Label {
+                text: qsTr("Inline math with single dollar signs")
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+
+            Switch {
+                objectName: "inlineMathSwitch"
+                checked: page.configuration.inlineMath
+                onToggled: page.configuration.inlineMath = checked
+            }
+
+            SectionTitle {
                 text: qsTr("Attributes in the sidebar")
             }
 

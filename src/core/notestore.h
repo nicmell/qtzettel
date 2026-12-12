@@ -29,6 +29,8 @@ struct NoteStamp {
   qint64 size = 0;
   QDateTime modified;
   QByteArray hash;
+
+  friend bool operator==(const NoteStamp &, const NoteStamp &) = default;
 };
 
 // What the save of a note keeps from its read.

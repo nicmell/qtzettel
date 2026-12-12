@@ -210,7 +210,7 @@ QString slugOf(QStringView heading) {
   return slug;
 }
 
-QList<NoteHeading> headingsOf(const QList<const MarkdownBlock *> &blocks) {
+QList<NoteHeading> headingsIn(const QList<const MarkdownBlock *> &blocks) {
   QList<NoteHeading> headings;
   for (const MarkdownBlock *block : blocks) {
     if (block->type == BlockType::Heading) {
@@ -330,6 +330,17 @@ QStringList linksOf(const QList<const InlineNode *> &nodes) {
   return links;
 }
 
+QStringList imagesOf(const QList<const InlineNode *> &nodes) {
+  QStringList images;
+  for (const InlineNode *node : nodes) {
+    if (node->type == InlineType::Image && !node->target.isEmpty()) {
+      images.append(node->target);
+    }
+  }
+  images.removeDuplicates();
+  return images;
+}
+
 QString noteIdOf(const Frontmatter &frontmatter, const RepositoryConfig &config,
                  const QString &fileName) {
   for (const QStringView key : {u"id", u"uid"}) {
@@ -443,7 +454,7 @@ NoteMetadata readMetadata(const NoteSource &note,
   const QList<const MarkdownBlock *> blocks = blocksOf(document);
   const QList<const InlineNode *> nodes = nodesOf(blocks);
   NoteMetadata metadata;
-  metadata.headings = headingsOf(blocks);
+  metadata.headings = headingsIn(blocks);
   metadata.title = titleOf(note, document, metadata.headings, titleSource);
   metadata.noteId = noteIdOf(frontmatter, config, note.fileName);
   metadata.created = createdOf(frontmatter, note);
@@ -454,6 +465,7 @@ NoteMetadata readMetadata(const NoteSource &note,
   metadata.bookmarked =
       isTrue(frontmatter, u"bookmark") || isTrue(frontmatter, u"star");
   metadata.links = linksOf(nodes);
+  metadata.images = imagesOf(nodes);
   metadata.plainText = bodyTextOf(blocks);
   const QList<qsizetype> wordEnds = wordEndsOf(metadata.plainText);
   metadata.words = static_cast<int>(wordEnds.size());
@@ -462,6 +474,10 @@ NoteMetadata readMetadata(const NoteSource &note,
       (metadata.words + wordsPerMinute - 1) / wordsPerMinute;
   metadata.preview = previewOf(metadata.plainText, wordEnds, metadata.title);
   return metadata;
+}
+
+QList<NoteHeading> headingsOf(const MarkdownDocument &document) {
+  return headingsIn(blocksOf(document));
 }
 
 bool hasUriScheme(QStringView target) {

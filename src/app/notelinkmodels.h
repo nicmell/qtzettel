@@ -22,6 +22,7 @@ class NoteLinkModel : public QAbstractListModel {
   QML_ANONYMOUS
   Q_PROPERTY(Workspace *workspace READ workspace WRITE setWorkspace NOTIFY
                  workspaceChanged REQUIRED FINAL)
+  Q_PROPERTY(int count READ count NOTIFY countChanged FINAL)
 
 public:
   enum Role {
@@ -31,6 +32,7 @@ public:
 
   [[nodiscard]] Workspace *workspace() const;
   void setWorkspace(Workspace *workspace);
+  [[nodiscard]] int count() const;
 
   Q_INVOKABLE void open(int row);
 
@@ -41,6 +43,7 @@ public:
 
 Q_SIGNALS:
   void workspaceChanged();
+  void countChanged();
   void failed(const QString &message);
 
 protected:
@@ -80,6 +83,19 @@ class BookmarkModel : public NoteLinkModel {
 
 public:
   explicit BookmarkModel(QObject *parent = nullptr);
+
+protected:
+  QFuture<std::expected<QList<IndexedNote>, QString>>
+  fetch(Workspace &workspace) override;
+};
+
+// LINK-14 and NAV-30: the other notes with a link to the open note.
+class BacklinkModel : public NoteLinkModel {
+  Q_OBJECT
+  QML_ELEMENT
+
+public:
+  explicit BacklinkModel(QObject *parent = nullptr);
 
 protected:
   QFuture<std::expected<QList<IndexedNote>, QString>>

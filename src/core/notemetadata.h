@@ -1,5 +1,6 @@
 #pragma once
 
+#include "markdowndocument.h"
 #include "repository.h"
 #include "repositoryconfig.h"
 
@@ -51,6 +52,8 @@ struct NoteMetadata {
   // The targets of the wiki links and of the links with no URI scheme, as
   // written.
   QStringList links;
+  // The sources of the images, as written.
+  QStringList images;
   QList<NoteHeading> headings;
   int words = 0;
   int characters = 0;
@@ -64,6 +67,9 @@ struct NoteMetadata {
 NoteMetadata readMetadata(const NoteSource &note,
                           const RepositoryConfig &config,
                           TitleSource titleSource);
+
+// The headings of `document`, in their order. NAV-28: a code block holds none.
+QList<NoteHeading> headingsOf(const MarkdownDocument &document);
 
 // LINK-10: true for a target such as `https://x` or `obsidian:open`.
 bool hasUriScheme(QStringView target);

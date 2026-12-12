@@ -20,6 +20,11 @@ ApplicationWindow {
         toast.open();
     }
 
+    function notify(message: string) {
+        notice.text = message;
+        notice.open();
+    }
+
     function showNotes() {
         shell.sidebarOpen = false;
         if (pages.depth > 1)
@@ -59,6 +64,12 @@ ApplicationWindow {
 
         function onFailed(message: string) {
             window.report(message);
+        }
+
+        // LINK-05: under 600 px the list shows only with no note open.
+        function onFolderChanged() {
+            if (window.compact)
+                window.workspace.notePath = "";
         }
     }
 
@@ -107,12 +118,24 @@ ApplicationWindow {
         }
 
         NotePane {
+            id: notePane
+
             visible: !window.compact || window.workspace.notePath !== ""
             workspace: window.workspace
+            configuration: window.configuration
             showsBackButton: window.compact
+            showsRightPanelButton: !window.rightPanelFixed
             Layout.fillWidth: true
             Layout.fillHeight: true
             onBackRequested: window.workspace.notePath = ""
+            onFailed: message => window.report(message)
+            onNotified: message => window.notify(message)
+            onRightPanelRequested: shell.rightPanelOpen = true
+            // LINK-05: under 600 px the list shows only with no note open.
+            onFolderShown: {
+                if (window.compact)
+                    window.workspace.notePath = "";
+            }
         }
 
         Rectangle {
@@ -202,11 +225,23 @@ ApplicationWindow {
     RightPanel {
         parent: window.rightPanelFixed ? rightColumn : rightDrawer.contentItem
         anchors.fill: parent
+        workspace: window.workspace
+        onLineRequested: line => {
+            notePane.showLine(line);
+            shell.rightPanelOpen = false;
+        }
+        onNavigated: shell.rightPanelOpen = false
+        onFailed: message => window.report(message)
     }
 
     Toast {
         id: toast
         objectName: "toast"
         status: Toast.Error
+    }
+
+    Toast {
+        id: notice
+        objectName: "notice"
     }
 }

@@ -3,6 +3,7 @@
 #include "apppaths.h"
 #include "clock.h"
 #include "frontmatter.h"
+#include "linkresolver.h"
 #include "localstate.h"
 #include "noteindex.h"
 #include "notemetadata.h"
@@ -12,6 +13,7 @@
 
 #include <QDateTime>
 #include <QFuture>
+#include <QHash>
 #include <QList>
 #include <QObject>
 #include <QString>
@@ -46,8 +48,17 @@ struct FolderContent {
 // A note as the note pane shows it.
 struct NoteContent {
   QString path;
-  QString title;
   QString text;
+  // The read of the file, with the stamp that a save checks.
+  NoteFile file;
+  NoteMetadata metadata;
+  // NOTE-12: the opens of the note, with this one.
+  int openCount = 0;
+  // The notes that a link of the note can name, at the read.
+  LinkResolver links{QList<LinkableNote>()};
+  // VIEW-14: each image source of the note with no URI scheme, and the path of
+  // its file in the repository, or an empty path for a missing file.
+  QHash<QString, QString> images;
 };
 
 // NAV-04 and NAV-14: notes and folders of the open repository that go to a
@@ -71,6 +82,8 @@ struct NotesChange {
   QList<PathChange> moved;
   // Paths that are no longer in the repository.
   QStringList removed;
+  // The open note, when the action changed its file.
+  QString changed;
 };
 
 // What the worker holds after a change of the open repository or of the list
@@ -170,6 +183,14 @@ public:
   void setNotePath(const QString &path);
   [[nodiscard]] QString noteTitle() const;
   [[nodiscard]] QString noteText() const;
+  // The open note, or an empty note.
+  [[nodiscard]] const NoteContent &note() const;
+  // The number of the open that shows the open note. Each open and each close
+  // gives a new number. A read again, a save, a rename or a move keeps it.
+  [[nodiscard]] int noteLoad() const;
+
+  // The time of the clock of the workspace.
+  [[nodiscard]] QDateTime now() const;
 
   // The file at `path` of the open repository.
   [[nodiscard]] QUrl fileUrl(const QString &path) const;
@@ -183,6 +204,8 @@ public:
   void refresh();
   // NOTE-04: makes a note in the current folder, and opens it.
   void createNote(const QString &title);
+  // Q-06: makes the note, and opens it.
+  void createNote(const NewNote &note);
   // A note named after the clock, in the date format of the repository or in
   // yyyyMMddHHmmss.
   void createFleetingNote();
@@ -190,6 +213,12 @@ public:
   void rename(const Renaming &renaming);
   // NAV-15
   void moveToBin(const QStringList &paths);
+  // VIEW-02: turns the task mark on `line` of the open note as it shows, and
+  // saves the note with the stamp of that read. A note that changed outside
+  // the app after its read keeps the change, and the turn goes to a conflict
+  // copy. A note that the app read again after it keeps the change too, and
+  // the tap fails and shows that read.
+  void toggleTask(int line);
   // NAV-16: changes the line of one key of each note.
   void changeFrontmatter(const QStringList &paths,
                          const FrontmatterChange &change);
@@ -225,6 +254,9 @@ public:
   recentNotes(int count);
   [[nodiscard]] QFuture<std::expected<QList<IndexedNote>, QString>>
   bookmarkedNotes();
+  // LINK-14: the other notes with a link to the note at `path`.
+  [[nodiscard]] QFuture<std::expected<QList<IndexedNote>, QString>>
+  backlinks(const QString &path);
   [[nodiscard]] QFuture<std::expected<QList<BinItem>, QString>> binItems();
   // Each folder of `repository`, with the root as an empty path.
   [[nodiscard]] QFuture<std::expected<QStringList, QString>>
@@ -264,4 +296,6 @@ private:
   // The number of the last open or close. An open with an older number is
   // dropped.
   int m_noteRequest = 0;
+  // The number of the open or the close that m_note comes from.
+  int m_noteLoad = 0;
 };

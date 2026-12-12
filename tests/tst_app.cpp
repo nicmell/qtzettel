@@ -5,6 +5,7 @@
 #include "workspace.h"
 
 #include <QDateTime>
+#include <QDesktopServices>
 #include <QDir>
 #include <QFile>
 #include <QFont>
@@ -15,6 +16,9 @@
 #include <QLoggingCategory>
 #include <QMetaMethod>
 #include <QMetaObject>
+#include <QPainter>
+#include <QPdfWriter>
+#include <QPointingDevice>
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
 #include <QQuickItem>
@@ -24,10 +28,12 @@
 #include <QSignalSpy>
 #include <QStyleHints>
 #include <QTest>
+#include <QUrl>
 #include <QUuid>
 #include <QVariant>
 
 #include <algorithm>
+#include <optional>
 #include <utility>
 
 using namespace Qt::StringLiterals;
@@ -94,6 +100,59 @@ QList<QQuickItem *> visibleTree(QQuickItem *root) {
   return items;
 }
 
+// The visible items of `root` and below it, without the content of an item
+// that clips it.
+QList<QQuickItem *> unclippedTree(QQuickItem *root) {
+  QList<QQuickItem *> items{root};
+  for (qsizetype next = 0; next < items.size(); ++next) {
+    if (items.at(next)->clip() && next > 0) {
+      continue;
+    }
+    const QList<QQuickItem *> children = items.at(next)->childItems();
+    for (QQuickItem *child : children) {
+      if (child->isVisible()) {
+        items.append(child);
+      }
+    }
+  }
+  return items;
+}
+
+// The view of the viewer, after `app` opens the note at `path`.
+QQuickItem *viewOfNote(App &app, const QQuickWindow *window,
+                       const QString &path) {
+  if (!QTest::qWaitFor(
+          [&app] { return !app.workspace().repositoryId().isEmpty(); })) {
+    return nullptr;
+  }
+  app.workspace().setNotePath(path);
+  if (!QTest::qWaitFor(
+          [&app, &path] { return app.workspace().notePath() == path; })) {
+    return nullptr;
+  }
+  return window->findChild<QQuickItem *>(u"markdownView"_s);
+}
+
+// The row of the viewer `view` at the top of its area.
+int topRow(QQuickItem *view) {
+  int row = -1;
+  QMetaObject::invokeMethod(
+      view, "indexAt", Q_RETURN_ARG(int, row), Q_ARG(qreal, 1.0),
+      Q_ARG(qreal, view->property("contentY").toReal() +
+                       view->property("topMargin").toReal() + 1.0));
+  return row;
+}
+
+// The text of a note of `count` paragraphs, each with `word` and its number.
+QByteArray paragraphs(QByteArrayView word, int count) {
+  QByteArray text;
+  for (int number = 0; number < count; ++number) {
+    text += word;
+    text += ' ' + QByteArray::number(number) + "\n\n";
+  }
+  return text;
+}
+
 // The visible items named `name` of `root` and below it, from the top.
 QList<QQuickItem *> itemsNamed(QQuickItem *root, const QString &name) {
   QList<QQuickItem *> items = visibleTree(root);
@@ -152,7 +211,86 @@ bool showsAsText(const QQuickItem *text) {
   return qAbs(text->property("contentWidth").toReal() - width) < 0.5;
 }
 
+// A point of the first link of the text item `text`, in the scene.
+std::optional<QPoint> linkPoint(QQuickItem *text) {
+  constexpr int step = 4;
+  for (int top = step / 2; top < static_cast<int>(text->height());
+       top += step) {
+    for (int left = step / 2; left < static_cast<int>(text->width());
+         left += step) {
+      QString link;
+      QMetaObject::invokeMethod(text, "linkAt", Q_RETURN_ARG(QString, link),
+                                Q_ARG(qreal, left), Q_ARG(qreal, top));
+      if (!link.isEmpty()) {
+        return text->mapToScene(QPointF(left, top)).toPoint();
+      }
+    }
+  }
+  return std::nullopt;
+}
+
+// Clicks the first link of the text item `text`.
+bool clickLink(QQuickWindow *window, QQuickItem *text) {
+  const std::optional<QPoint> point = linkPoint(text);
+  if (point) {
+    QTest::mouseClick(window, Qt::LeftButton, {}, *point);
+  }
+  return point.has_value();
+}
+
+// Writes the note `Viewer/dialect.md` with each element of the dialect, and
+// the image and the PDF file that it shows.
+bool writeDialect(const AppData &data, const Repository &repository) {
+  QImage picture(240, 120, QImage::Format_ARGB32);
+  picture.fill(QColor(u"#3A7BD5"_s));
+  if (!data.put(repository, u"Viewer/dialect.md"_s,
+                "---\ntags: [demo, viewer]\n---\n# The dialect\n\n[TOC]\n\n"
+                "Text with **bold**, *italic*, ~~struck~~, ^raised^, "
+                "~lowered~, ==marked==, ||hidden||, `code`, $x^2$, "
+                "#3A7BD5, #tag, @author, ${tags}$ and a footnote[^1].\n"
+                "Links: [[Plan]], [[Missing note]], [web](https://example.com) "
+                "and [heading](#lists).\n\n"
+                "## Lists\n\n- one\n  - nested\n- two\n\n1. first\n"
+                "2. second\n\n- [ ] open task\n- [x] done task\n\n"
+                "> A quote with *style*.\n\n"
+                "```cpp\nint main() { return 0; } // a long line of code "
+                "that is wider than the column of the viewer\n```\n\n"
+                "$$\nE = mc^2\n$$\n\n"
+                "| Name | Value | Note |\n|---|---:|:---:|\n"
+                "| alpha | 1 | first row of the table |\n"
+                "| beta | 22 | second |\n\n"
+                "![A blue picture](picture.png)\n\n![A PDF page](page.pdf)\n\n"
+                "---\n\n[^1]: The text of the footnote.\n")) {
+    return false;
+  }
+  if (!picture.save(data.filePath(repository, u"Viewer/picture.png"_s))) {
+    return false;
+  }
+  QPdfWriter pdf(data.filePath(repository, u"Viewer/page.pdf"_s));
+  QPainter painter(&pdf);
+  QFont font = painter.font();
+  font.setPointSize(48);
+  painter.setFont(font);
+  painter.drawText(QRect(0, 0, pdf.width(), pdf.height() / 4), Qt::AlignCenter,
+                   u"A page of a PDF file"_s);
+  return painter.end();
+}
+
 } // namespace
+
+// Takes the URLs that the app asks the system to open.
+class UrlCatcher : public QObject {
+  Q_OBJECT
+
+public:
+  [[nodiscard]] const QList<QUrl> &urls() const { return m_urls; }
+
+public Q_SLOTS:
+  void open(const QUrl &url) { m_urls.append(url); }
+
+private:
+  QList<QUrl> m_urls;
+};
 
 class tst_App : public QObject {
   Q_OBJECT
@@ -195,6 +333,27 @@ private Q_SLOTS:
   void attributeGroupShowsMarkupAsText();
   void startChoiceShowsMarkupAsText();
   void pickerShowsMarkupOfARepositoryAsText();
+  void longCodeLineDoesNotWidenThePage();
+  void longNoteCreatesOnlyTheVisibleDelegates();
+  void negativeImageWidthShowsTheNaturalWidth();
+  void openedNoteStartsAtItsTop();
+  void linkWithAHeadingScrollsToIt();
+  void missingNoteLinkOffersToCreate();
+  void imageTapAsksTheSystemToOpenIt();
+  void outlineTapScrollsToTheHeading();
+  void panelKeepsItsTabAcrossWidthClasses();
+  void informationShowsTheCountsOfTheNote();
+  void renameKeepsThePlaceInTheNote();
+  void taskTapKeepsThePlaceInATallRow();
+  void taskOfAnImageShowsItsCheckbox();
+  void folderLinkToTheShownFolderShowsTheList();
+  void resizeKeepsTheImageShown();
+  void findShortcutSleepsUnderAPage();
+  void backlinkInTheDrawerClosesTheDrawer();
+  void longPressOnALinkOnlyShowsItsMenu_data();
+  void longPressOnALinkOnlyShowsItsMenu();
+  void touchTapOpensNoMenu_data();
+  void touchTapOpensNoMenu();
   void saveShots_data();
   void saveShots();
 };
@@ -1045,6 +1204,598 @@ void tst_App::pickerShowsMarkupOfARepositoryAsText() {
   QVERIFY(showsAsText(choice->property("contentItem").value<QQuickItem *>()));
 }
 
+void tst_App::longCodeLineDoesNotWidenThePage() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"code.md"_s,
+                   "```\n" + QByteArray(400, 'x') + "\n```\n\nAfter\n"));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QQuickItem *view = viewOfNote(app, window, u"code.md"_s);
+  QVERIFY(view);
+  QTRY_COMPARE(view->property("count").toInt(), 2);
+  QQuickItem *row = rowAt(view, 0);
+  QVERIFY(row);
+  auto *code = row->findChild<QQuickItem *>(u"codeFlickable"_s);
+  QVERIFY(code);
+
+  QCOMPARE_GT(code->property("contentWidth").toReal(), code->width());
+  QCOMPARE_LE(view->property("contentWidth").toReal(), view->width());
+  const qreal right = sceneRect(view).right();
+  const QList<QQuickItem *> items = unclippedTree(row);
+  for (const QQuickItem *item : items) {
+    QVERIFY2(sceneRect(item).right() <= right,
+             qPrintable(u"%1 ends at %2"_s.arg(
+                 QString::fromLatin1(item->metaObject()->className()),
+                 QString::number(sceneRect(item).right()))));
+  }
+}
+
+void tst_App::longNoteCreatesOnlyTheVisibleDelegates() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"long.md"_s, paragraphs("Paragraph", 5000)));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+
+  QQuickItem *view = viewOfNote(app, window, u"long.md"_s);
+
+  QVERIFY(view);
+  QTRY_COMPARE(view->property("count").toInt(), 5000);
+  auto *content = view->property("contentItem").value<QQuickItem *>();
+  QVERIFY(content);
+  const QList<QQuickItem *> children = content->childItems();
+  const auto rows =
+      std::ranges::count(children, u"markdownRow"_s, &QObject::objectName);
+  QCOMPARE_GT(rows, 0);
+  QCOMPARE_LT(rows, 200);
+}
+
+void tst_App::negativeImageWidthShowsTheNaturalWidth() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"image.md"_s,
+                   "<img src=\"dot.png\" width=\"-40\">\n"));
+  QImage dot(30, 20, QImage::Format_ARGB32);
+  dot.fill(Qt::red);
+  QVERIFY(dot.save(data.filePath(*repository, u"dot.png"_s)));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+
+  QQuickItem *view = viewOfNote(app, window, u"image.md"_s);
+
+  QVERIFY(view);
+  QTRY_COMPARE(view->property("count").toInt(), 1);
+  QQuickItem *row = rowAt(view, 0);
+  QVERIFY(row);
+  auto *image = row->findChild<QQuickItem *>(u"noteImage"_s);
+  QVERIFY(image);
+  QTRY_VERIFY(image->isVisible());
+  QCOMPARE(image->width(), 30.0);
+}
+
+void tst_App::openedNoteStartsAtItsTop() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, paragraphs("Alpha", 300)));
+  QVERIFY(data.put(*repository, u"b.md"_s, paragraphs("Beta", 300)));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QQuickItem *view = viewOfNote(app, window, u"a.md"_s);
+  QVERIFY(view);
+  QTRY_COMPARE(view->property("count").toInt(), 300);
+  QVERIFY(view->setProperty("contentY", 4000.0));
+  QTRY_COMPARE_GT(topRow(view), 50);
+
+  app.workspace().setNotePath(u"b.md"_s);
+
+  QTRY_COMPARE(app.workspace().notePath(), u"b.md"_s);
+  QTRY_COMPARE(topRow(view), 0);
+}
+
+void tst_App::linkWithAHeadingScrollsToIt() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"b.md"_s,
+                   "# B\n\n" + paragraphs("Filler", 200) + "## Target\n\n" +
+                       paragraphs("After", 100)));
+  QVERIFY(data.put(*repository, u"a.md"_s, "[[b#Target|Go there]]\n"));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QQuickItem *view = viewOfNote(app, window, u"a.md"_s);
+  QVERIFY(view);
+  QTRY_COMPARE(view->property("count").toInt(), 1);
+  QQuickItem *row = rowAt(view, 0);
+  QVERIFY(row);
+  auto *text = row->findChild<QQuickItem *>(u"rowText"_s);
+  QVERIFY(text);
+
+  QVERIFY(clickLink(window, text));
+
+  QTRY_COMPARE(app.workspace().notePath(), u"b.md"_s);
+  QTRY_COMPARE(topRow(view), 201);
+}
+
+void tst_App::missingNoteLinkOffersToCreate() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"Journal/today.md"_s, "[[Ideas]]\n"));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QQuickItem *view = viewOfNote(app, window, u"Journal/today.md"_s);
+  QVERIFY(view);
+  QTRY_COMPARE(view->property("count").toInt(), 1);
+  QQuickItem *row = rowAt(view, 0);
+  QVERIFY(row);
+  auto *text = row->findChild<QQuickItem *>(u"rowText"_s);
+  QVERIFY(text);
+
+  QVERIFY(clickLink(window, text));
+
+  auto *dialog = window->findChild<QQuickItem *>(u"createNoteDialog"_s);
+  QVERIFY(dialog);
+  QTRY_VERIFY(dialog->property("opened").toBool());
+  QVERIFY(QMetaObject::invokeMethod(dialog, "accept"));
+  QTRY_COMPARE(app.workspace().notePath(), u"Journal/Ideas.md"_s);
+  QVERIFY(QFile::exists(data.filePath(*repository, u"Journal/Ideas.md"_s)));
+}
+
+void tst_App::imageTapAsksTheSystemToOpenIt() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"image.md"_s, "![dot](dot.png)\n"));
+  QImage dot(30, 20, QImage::Format_ARGB32);
+  dot.fill(Qt::red);
+  QVERIFY(dot.save(data.filePath(*repository, u"dot.png"_s)));
+  UrlCatcher catcher;
+  QDesktopServices::setUrlHandler(u"file"_s, &catcher, "open");
+  const auto unset =
+      qScopeGuard([] { QDesktopServices::unsetUrlHandler(u"file"_s); });
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QQuickItem *view = viewOfNote(app, window, u"image.md"_s);
+  QVERIFY(view);
+  QTRY_COMPARE(view->property("count").toInt(), 1);
+  QQuickItem *row = rowAt(view, 0);
+  QVERIFY(row);
+  auto *image = row->findChild<QQuickItem *>(u"noteImage"_s);
+  QVERIFY(image);
+  QTRY_VERIFY(image->isVisible());
+
+  click(window, image);
+
+  QTRY_COMPARE(catcher.urls().size(), 1);
+  QCOMPARE(catcher.urls().constFirst(), app.workspace().fileUrl(u"dot.png"_s));
+}
+
+void tst_App::outlineTapScrollsToTheHeading() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"long.md"_s,
+                   "# Top\n\n" + paragraphs("Filler", 200) + "## Middle\n\n" +
+                       paragraphs("After", 100)));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QQuickItem *view = viewOfNote(app, window, u"long.md"_s);
+  QVERIFY(view);
+  QTRY_COMPARE(view->property("count").toInt(), 302);
+  auto *outline = window->findChild<QQuickItem *>(u"outlineList"_s);
+  QVERIFY(outline);
+  QTRY_COMPARE(outline->property("count").toInt(), 2);
+  QQuickItem *middle = rowAt(outline, 1);
+  QVERIFY(middle);
+
+  click(window, middle);
+
+  QTRY_COMPARE(topRow(view), 201);
+}
+
+void tst_App::panelKeepsItsTabAcrossWidthClasses() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *tabs = window->findChild<QQuickItem *>(u"rightPanelTabs"_s);
+  auto *tagsTab = window->findChild<QQuickItem *>(u"tagsTab"_s);
+  auto *shell = window->findChild<QObject *>(u"shell"_s);
+  auto *drawer = window->findChild<QObject *>(u"rightDrawer"_s);
+  QVERIFY(tabs);
+  QVERIFY(tagsTab);
+  QVERIFY(shell);
+  QVERIFY(drawer);
+  click(window, tagsTab);
+  QTRY_COMPARE(tabs->property("currentIndex").toInt(), 2);
+
+  window->resize(800, 800);
+  QVERIFY(shell->setProperty("rightPanelOpen", true));
+
+  QTRY_VERIFY(drawer->property("opened").toBool());
+  QCOMPARE(tabs->property("currentIndex").toInt(), 2);
+}
+
+void tst_App::informationShowsTheCountsOfTheNote() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s,
+                   "---\nid: 20260305\n---\n# A\n\none two three\n"));
+  QVERIFY(data.put(*repository, u"b.md"_s, "# B\n\nfour five\n"));
+  QVERIFY(data.put(*repository, u"c.md"_s, "[[a]]\n"));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QVERIFY(viewOfNote(app, window, u"a.md"_s));
+  auto *button = window->findChild<QQuickItem *>(u"infoButton"_s);
+  auto *dialog = window->findChild<QQuickItem *>(u"noteInfoDialog"_s);
+  QVERIFY(button);
+  QVERIFY(dialog);
+  const auto shown = [window](const QString &name) {
+    const auto *label = window->findChild<QQuickItem *>(name);
+    return label ? label->property("text").toString() : QString();
+  };
+  click(window, button);
+  QTRY_VERIFY(dialog->property("opened").toBool());
+  QCOMPARE(shown(u"infoWords"_s), u"4"_s);
+  QCOMPARE(shown(u"infoCharacters"_s), u"15"_s);
+  QCOMPARE(shown(u"infoNoteId"_s), u"20260305"_s);
+  QTRY_COMPARE(shown(u"infoBacklinks"_s), u"1"_s);
+  QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
+  QTRY_VERIFY(!dialog->property("opened").toBool());
+
+  app.workspace().setNotePath(u"b.md"_s);
+  QTRY_COMPARE(app.workspace().notePath(), u"b.md"_s);
+  click(window, button);
+
+  QTRY_VERIFY(dialog->property("opened").toBool());
+  QCOMPARE(shown(u"infoWords"_s), u"3"_s);
+  QCOMPARE(shown(u"infoCharacters"_s), u"11"_s);
+  QTRY_COMPARE(shown(u"infoBacklinks"_s), u"0"_s);
+}
+
+void tst_App::renameKeepsThePlaceInTheNote() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, paragraphs("Alpha", 300)));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QQuickItem *view = viewOfNote(app, window, u"a.md"_s);
+  QVERIFY(view);
+  QTRY_COMPARE(view->property("count").toInt(), 300);
+  QVERIFY(view->setProperty("contentY", 4000.0));
+  QTRY_COMPARE_GT(topRow(view), 50);
+  const int top = topRow(view);
+  QSignalSpy shown(&app.workspace(), &Workspace::noteChanged);
+
+  app.workspace().rename({.path = u"a.md"_s, .newName = u"b"_s});
+
+  // The new path, then the read of the note at that path.
+  QTRY_COMPARE(shown.count(), 2);
+  QCOMPARE(app.workspace().notePath(), u"b.md"_s);
+  QCOMPARE(topRow(view), top);
+}
+
+void tst_App::taskTapKeepsThePlaceInATallRow() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s,
+                   QByteArray("word ").repeated(600) + "\n\n- [ ] t\n\n" +
+                       paragraphs("After", 50)));
+  App app(data);
+  // No right panel, and room for the task under the first paragraph.
+  QQuickWindow *window = app.load({1100, 1400});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QQuickItem *view = viewOfNote(app, window, u"a.md"_s);
+  QVERIFY(view);
+  QTRY_COMPARE(view->property("count").toInt(), 52);
+  QVERIFY(view->setProperty("contentY", 100.0));
+  QQuickItem *task = itemsNamed(view, u"taskBox"_s).value(0);
+  QVERIFY(task);
+  QVERIFY(sceneRect(view).contains(sceneRect(task)));
+  QSignalSpy shown(&app.workspace(), &Workspace::noteChanged);
+
+  click(window, task);
+
+  QTRY_COMPARE(shown.count(), 1);
+  QVERIFY(contentOf(data.filePath(*repository, u"a.md"_s)).contains("- [x] t"));
+  QCOMPARE(view->property("contentY").toReal(), 100.0);
+}
+
+void tst_App::taskOfAnImageShowsItsCheckbox() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "- [ ] ![a](x.png)\n"));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+
+  QQuickItem *view = viewOfNote(app, window, u"a.md"_s);
+
+  QVERIFY(view);
+  QTRY_COMPARE(view->property("count").toInt(), 1);
+  QTRY_COMPARE(itemsNamed(view, u"taskBox"_s).size(), 1);
+}
+
+void tst_App::folderLinkToTheShownFolderShowsTheList() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"Projects/plan.md"_s, "# Plan\n"));
+  QVERIFY(data.put(*repository, u"note.md"_s, "[[Projects/]]\n"));
+  App app(data);
+  QQuickWindow *window = app.load({390, 844});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+  app.workspace().setFolder(u"Projects"_s);
+  QQuickItem *view = viewOfNote(app, window, u"note.md"_s);
+  QVERIFY(view);
+  QTRY_COMPARE(view->property("count").toInt(), 1);
+  QQuickItem *row = rowAt(view, 0);
+  QVERIFY(row);
+  auto *text = row->findChild<QQuickItem *>(u"rowText"_s);
+  QVERIFY(text);
+
+  QVERIFY(clickLink(window, text));
+
+  QTRY_COMPARE(app.workspace().notePath(), QString());
+}
+
+void tst_App::resizeKeepsTheImageShown() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(
+      data.put(*repository, u"image.md"_s, "![A wide picture](wide.png)\n"));
+  QImage wide(800, 200, QImage::Format_ARGB32);
+  wide.fill(Qt::red);
+  QVERIFY(wide.save(data.filePath(*repository, u"wide.png"_s)));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QQuickItem *view = viewOfNote(app, window, u"image.md"_s);
+  QVERIFY(view);
+  QTRY_COMPARE(view->property("count").toInt(), 1);
+  QQuickItem *row = rowAt(view, 0);
+  QVERIFY(row);
+  auto *image = row->findChild<QQuickItem *>(u"noteImage"_s);
+  QVERIFY(image);
+  QTRY_VERIFY(image->isVisible());
+  QSignalSpy hidden(image, &QQuickItem::visibleChanged);
+  const qreal width = view->width();
+
+  window->resize(1600, 800);
+
+  QTRY_VERIFY(view->width() > width);
+  QCOMPARE(hidden.count(), 0);
+}
+
+void tst_App::findShortcutSleepsUnderAPage() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "alpha\n"));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QVERIFY(viewOfNote(app, window, u"a.md"_s));
+  auto *sidebar = window->findChild<QQuickItem *>(u"sidebar"_s);
+  auto *pages = window->findChild<QQuickItem *>(u"pages"_s);
+  QVERIFY(sidebar);
+  QVERIFY(pages);
+  QVERIFY(QMetaObject::invokeMethod(sidebar, "settingsRequested"));
+  QTRY_COMPARE(pages->property("depth").toInt(), 2);
+  QTRY_VERIFY(!pages->property("busy").toBool());
+  const QQuickItem *focus = window->activeFocusItem();
+
+  QTest::keySequence(window, QKeySequence::Find);
+
+  QCOMPARE(window->activeFocusItem(), focus);
+}
+
+void tst_App::backlinkInTheDrawerClosesTheDrawer() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "# A\n"));
+  QVERIFY(data.put(*repository, u"b.md"_s, "[[a]]\n"));
+  App app(data);
+  QQuickWindow *window = app.load({1000, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QVERIFY(viewOfNote(app, window, u"a.md"_s));
+  auto *shell = window->findChild<QObject *>(u"shell"_s);
+  auto *drawer = window->findChild<QObject *>(u"rightDrawer"_s);
+  auto *tab = window->findChild<QQuickItem *>(u"backlinksTab"_s);
+  auto *list = window->findChild<QQuickItem *>(u"backlinksList"_s);
+  QVERIFY(shell);
+  QVERIFY(drawer);
+  QVERIFY(tab);
+  QVERIFY(list);
+  QVERIFY(shell->setProperty("rightPanelOpen", true));
+  QTRY_VERIFY(drawer->property("opened").toBool());
+  click(window, tab);
+  QTRY_COMPARE(list->property("count").toInt(), 1);
+  QTRY_VERIFY(rowAt(list, 0) && rowAt(list, 0)->isVisible());
+
+  click(window, rowAt(list, 0));
+
+  QTRY_COMPARE(app.workspace().notePath(), u"b.md"_s);
+  QTRY_VERIFY(!drawer->property("opened").toBool());
+}
+
+void tst_App::longPressOnALinkOnlyShowsItsMenu_data() {
+  QTest::addColumn<QByteArray>("note");
+  QTest::newRow("text") << "[[b]]\n"_ba;
+  QTest::newRow("table") << "| Link |\n|---|\n| [[b]] |\n"_ba;
+}
+
+void tst_App::longPressOnALinkOnlyShowsItsMenu() {
+  QFETCH(QByteArray, note);
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, note));
+  QVERIFY(data.put(*repository, u"b.md"_s, "# B\n"));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QQuickItem *view = viewOfNote(app, window, u"a.md"_s);
+  QVERIFY(view);
+  QTRY_COMPARE(view->property("count").toInt(), 1);
+  QQuickItem *row = rowAt(view, 0);
+  QVERIFY(row);
+  auto *menu = window->findChild<QObject *>(u"linkMenu"_s);
+  QVERIFY(menu);
+  std::optional<QPoint> link;
+  const QList<QQuickItem *> items = visibleTree(row);
+  for (QQuickItem *item : items) {
+    const QMetaObject *type = item->metaObject();
+    for (int method = 0; method < type->methodCount() && !link; ++method) {
+      if (type->method(method).name() == "linkAt") {
+        link = linkPoint(item);
+      }
+    }
+  }
+  QVERIFY(link);
+
+  QTest::mousePress(window, Qt::LeftButton, {}, *link);
+  QTest::qWait(QGuiApplication::styleHints()->mousePressAndHoldInterval() +
+               200);
+  QTest::mouseRelease(window, Qt::LeftButton, {}, *link);
+
+  QTRY_VERIFY(menu->property("opened").toBool());
+  // The worker answers an open of the link before the refresh.
+  QSignalSpy refreshed(&app.workspace(), &Workspace::notesChanged);
+  app.workspace().refresh();
+  QVERIFY(refreshed.wait());
+  QCOMPARE(app.workspace().notePath(), u"a.md"_s);
+}
+
+void tst_App::touchTapOpensNoMenu_data() {
+  QTest::addColumn<QString>("target");
+  // The menu that a right-click on the target opens, or none.
+  QTest::addColumn<QString>("menu");
+  QTest::newRow("note row") << u"note row"_s << u"rowMenu"_s;
+  QTest::newRow("add button") << u"addButton"_s << u"addMenu"_s;
+  QTest::newRow("link") << u"link"_s << u"linkMenu"_s;
+  QTest::newRow("new repository button")
+      << u"newRepositoryButton"_s << QString();
+}
+
+void tst_App::touchTapOpensNoMenu() {
+  QFETCH(QString, target);
+  QFETCH(QString, menu);
+  static QPointingDevice *const touchScreen = QTest::createTouchDevice();
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "[[b]]\n"));
+  QVERIFY(data.put(*repository, u"b.md"_s, "# B\n"));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+  std::optional<QPoint> point;
+  if (target == u"link") {
+    QQuickItem *view = viewOfNote(app, window, u"a.md"_s);
+    QVERIFY(view);
+    QTRY_COMPARE(view->property("count").toInt(), 1);
+    QQuickItem *row = rowAt(view, 0);
+    QVERIFY(row);
+    point = linkPoint(row->findChild<QQuickItem *>(u"rowText"_s));
+  } else if (target == u"note row") {
+    auto *list = window->findChild<QQuickItem *>(u"noteList"_s);
+    QVERIFY(list);
+    QTRY_VERIFY(rowAt(list, 0) && rowAt(list, 0)->isVisible());
+    point = sceneRect(rowAt(list, 0)).center().toPoint();
+  } else {
+    if (target == u"newRepositoryButton") {
+      auto *sidebar = window->findChild<QQuickItem *>(u"sidebar"_s);
+      auto *pages = window->findChild<QQuickItem *>(u"pages"_s);
+      QVERIFY(sidebar);
+      QVERIFY(pages);
+      QVERIFY(QMetaObject::invokeMethod(sidebar, "repositoriesRequested"));
+      QTRY_COMPARE(pages->property("depth").toInt(), 2);
+      QTRY_VERIFY(!pages->property("busy").toBool());
+    }
+    auto *item = window->findChild<QQuickItem *>(target);
+    QVERIFY(item);
+    point = sceneRect(item).center().toPoint();
+  }
+  QVERIFY(point);
+  const qsizetype repositories = app.workspace().repositories().size();
+
+  QTest::touchEvent(window, touchScreen).press(0, *point, window);
+  QTest::touchEvent(window, touchScreen).release(0, *point, window);
+
+  // The worker answers a new repository before the refresh.
+  QSignalSpy refreshed(&app.workspace(), &Workspace::notesChanged);
+  app.workspace().refresh();
+  QVERIFY(refreshed.wait());
+  QCOMPARE(app.workspace().repositories().size(), repositories);
+  if (!menu.isEmpty()) {
+    auto *popup = window->findChild<QObject *>(menu);
+    QVERIFY(popup);
+    QVERIFY(!popup->property("visible").toBool());
+  }
+}
+
 void tst_App::saveShots_data() {
   QTest::addColumn<QSize>("size");
   QTest::addColumn<QString>("state");
@@ -1060,6 +1811,8 @@ void tst_App::saveShots_data() {
   QTest::newRow("390-sidebar") << phone << u"sidebar"_s;
   QTest::newRow("390-selection") << phone << u"selection"_s;
   QTest::newRow("390-new-note") << phone << u"new note"_s;
+  QTest::newRow("1280-viewer") << wide << u"viewer"_s;
+  QTest::newRow("390-viewer") << phone << u"viewer"_s;
 }
 
 // Not a test: with QTZETTEL_SHOTS set to a folder, saves the main window there
@@ -1138,6 +1891,10 @@ void tst_App::saveShots() {
     QVERIFY(sidebar);
     QVERIFY(QMetaObject::invokeMethod(sidebar, "settingsRequested"));
     QTRY_VERIFY(window->findChild<QQuickItem *>(u"configurationPage"_s));
+  } else if (state == u"viewer"_s) {
+    QVERIFY(writeDialect(data, *repository));
+    app.workspace().setNotePath(u"Viewer/dialect.md"_s);
+    QTRY_COMPARE(app.workspace().notePath(), u"Viewer/dialect.md"_s);
   } else if (state == u"bin"_s) {
     notes->moveToBin({u"ideas.md"_s, u"Journal"_s});
     QTRY_COMPARE(list->property("count").toInt(), 3);
