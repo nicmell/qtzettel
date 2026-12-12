@@ -500,6 +500,7 @@ private Q_SLOTS:
   void clearIndicatorClearsTheSearchedText();
   void networkErrorEndsTheRunningState();
   void failedCloneLeavesNoRepository();
+  void refusedCloneUrlOpensNoProgress();
   void syncButtonIsDisabledWithNoRemote();
   void resetShowsItsFilesFirst();
   void resetButtonOpensOneDialog();
@@ -2526,6 +2527,32 @@ void tst_App::failedCloneLeavesNoRepository() {
                .entryList(QDir::Dirs | QDir::NoDotAndDotDot)
                .size(),
            1);
+}
+
+void tst_App::refusedCloneUrlOpensNoProgress() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto notes = data.addRepository(u"Notes"_s);
+  QVERIFY2(notes, errorOf(notes).constData());
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *dialog = window->findChild<QQuickItem *>(u"cloneDialog"_s);
+  auto *progress = window->findChild<QQuickItem *>(u"cloneProgress"_s);
+  auto *url = window->findChild<QQuickItem *>(u"remoteUrlField"_s);
+  QVERIFY(dialog);
+  QVERIFY(progress);
+  QVERIFY(url);
+  QVERIFY(dialog->setProperty("repositoryTitle", u"Cloned"_s));
+  QVERIFY(url->setProperty("text", u"https://me:tok@host/x.git"_s));
+  QSignalSpy failed(&app.sync(), &SyncController::cloneFailed);
+
+  QVERIFY(QMetaObject::invokeMethod(dialog, "accept"));
+
+  QCOMPARE(failed.size(), 1);
+  QVERIFY(!QTest::qWaitFor(
+      [progress] { return progress->property("opened").toBool(); }, 1000));
 }
 
 void tst_App::syncButtonIsDisabledWithNoRemote() {

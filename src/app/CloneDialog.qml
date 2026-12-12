@@ -19,7 +19,6 @@ AdaptiveDialog {
     onAccepted: {
         errorLabel.text = "";
         actions.clone(dialog.repositoryTitle, setupForm.setup());
-        progressDialog.open();
     }
 
     SyncActions {
@@ -46,12 +45,15 @@ AdaptiveDialog {
     Connections {
         target: dialog.sync
 
-        function onCloned() {
-            progressDialog.close();
+        // A URL that the controller refuses fails before the clone starts.
+        function onCloningChanged() {
+            if (dialog.sync.cloning)
+                progressDialog.open();
+            else
+                progressDialog.close();
         }
 
         function onCloneFailed(message: string) {
-            progressDialog.close();
             errorLabel.text = message;
             dialog.open();
         }
