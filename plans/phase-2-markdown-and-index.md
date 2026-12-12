@@ -338,7 +338,8 @@ Resolve in this order:
    the note.
 5. If the target has a `#`, split it at the first `#` (LINK-06). If the part before the `#` is
    empty, the note is the note of the link. Else that part must resolve by the rules for a note.
-   If the heading after the `#` is empty, the link is invalid.
+   If the heading after the `#` is empty, the link opens the note with no heading. If both parts
+   are empty, as in `[[#]]`, the link is invalid.
 6. A target with no note and no folder is invalid (LINK-11).
 
 The rules for a note:
@@ -466,6 +467,7 @@ Tests in `tests/tst_linkresolver.cpp`.
 | `dotsInANameAreNotAPath` | `[[Wait... what]]` and `[[v1..v2]]` resolve as paths, and are invalid |
 | `hashInANoteNameResolves` | `[[C# basics]]` is invalid, with the heading ` basics` |
 | `missingFolderIsInvalid` | `[[Nowhere/]]` opens a folder that does not exist |
+| `emptyHeadingOpensTheNote` | `[[Budget#]]` is invalid |
 
 ### Step 11: `SearchQuery`
 

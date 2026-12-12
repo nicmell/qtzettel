@@ -112,7 +112,7 @@ ResolvedLink LinkResolver::resolve(const LinkTarget &link) const {
   const std::optional<QString> note =
       target.isEmpty() ? std::optional<QString>(link.notePath)
                        : noteFor(target, folder);
-  if (!note || heading.isEmpty()) {
+  if (!note || (target.isEmpty() && heading.isEmpty())) {
     return {.kind = LinkKind::Invalid, .path = {}, .heading = heading};
   }
   return {.kind = LinkKind::Note, .path = *note, .heading = heading};

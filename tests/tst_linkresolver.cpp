@@ -43,6 +43,8 @@ private Q_SLOTS:
   void dotsInANameAreNotAPath();
   void hashInANoteNameResolves();
   void missingFolderIsInvalid();
+  void emptyHeadingOpensTheNote_data();
+  void emptyHeadingOpensTheNote();
 };
 
 void tst_LinkResolver::init() { QTest::failOnWarning(); }
@@ -238,6 +240,30 @@ void tst_LinkResolver::missingFolderIsInvalid() {
   QCOMPARE(missing.kind, LinkKind::Invalid);
   QCOMPARE(folder.kind, LinkKind::Folder);
   QCOMPARE(folder.path, u"Plans"_s);
+}
+
+void tst_LinkResolver::emptyHeadingOpensTheNote_data() {
+  QTest::addColumn<QString>("target");
+  QTest::addColumn<LinkKind>("kind");
+  QTest::addColumn<QString>("path");
+  QTest::newRow("note with an empty heading")
+      << u"Budget#"_s << LinkKind::Note << u"Budget.md"_s;
+  QTest::newRow("empty target and heading")
+      << u"#"_s << LinkKind::Invalid << QString();
+}
+
+void tst_LinkResolver::emptyHeadingOpensTheNote() {
+  QFETCH(QString, target);
+  QFETCH(LinkKind, kind);
+  QFETCH(QString, path);
+  const LinkResolver resolver = resolverOf({u"Budget.md"_s});
+
+  const ResolvedLink link =
+      resolver.resolve({.target = target, .notePath = u"Idea.md"_s});
+
+  QCOMPARE(link.kind, kind);
+  QCOMPARE(link.path, path);
+  QCOMPARE(link.heading, QString());
 }
 
 QTEST_GUILESS_MAIN(tst_LinkResolver)
