@@ -19,6 +19,7 @@ private Q_SLOTS:
   void brokenFrontmatterNamesTheErrorLine_data();
   void brokenFrontmatterNamesTheErrorLine();
   void frontmatterWithCrlfParses();
+  void quotedItemKeepsItsComma();
   void changeOfOneKeyKeepsAllOtherLines_data();
   void changeOfOneKeyKeepsAllOtherLines();
 };
@@ -65,6 +66,14 @@ void tst_Frontmatter::frontmatterWithCrlfParses() {
   QCOMPARE(frontmatter.value(u"title").value_or(FrontmatterValue()).texts,
            QStringList{u"Budget"_s});
   QCOMPARE(frontmatter.lineCount(), 3);
+}
+
+void tst_Frontmatter::quotedItemKeepsItsComma() {
+  const Frontmatter frontmatter =
+      Frontmatter::parse(u"---\ntags: [a, \"b, c\", 'd, e']\n---\n"_s);
+
+  QCOMPARE(frontmatter.value(u"tags").value_or(FrontmatterValue()).texts,
+           (QStringList{u"a"_s, u"b, c"_s, u"d, e"_s}));
 }
 
 void tst_Frontmatter::changeOfOneKeyKeepsAllOtherLines_data() {

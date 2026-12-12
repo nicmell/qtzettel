@@ -55,6 +55,7 @@ private Q_SLOTS:
   void previewOf50WordsHasNoEllipsis();
   void slugHasOneHyphenForEachSymbol();
   void commaStringGivesSeveralTags();
+  void excludedTagIsDropped_data();
   void excludedTagIsDropped();
 };
 
@@ -123,13 +124,21 @@ void tst_NoteMetadata::commaStringGivesSeveralTags() {
   QCOMPARE(displaysOf(metadata.tags), (QStringList{u"travel"_s, u"food"_s}));
 }
 
+void tst_NoteMetadata::excludedTagIsDropped_data() {
+  QTest::addColumn<QString>("text");
+  QTest::newRow("list and text")
+      << u"---\ntags: [Draft]\n---\n#draft #idea\n"_s;
+  QTest::newRow("tags with a comma") << u"---\ntags: idea, draft\n---\n"_s;
+  QTest::newRow("keywords with a comma")
+      << u"---\nkeywords: idea, draft\n---\n"_s;
+}
+
 void tst_NoteMetadata::excludedTagIsDropped() {
+  QFETCH(QString, text);
   RepositoryConfig config;
   config.setExcludedTags({u"draft"_s});
 
-  const NoteMetadata metadata =
-      metadataOf(u"---\ntags: [Draft]\n---\n#draft #idea\n"_s,
-                 TitleSource::Default, config);
+  const NoteMetadata metadata = metadataOf(text, TitleSource::Default, config);
 
   QCOMPARE(displaysOf(metadata.tags), QStringList{u"idea"_s});
 }

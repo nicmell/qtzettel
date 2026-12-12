@@ -140,6 +140,8 @@ private Q_SLOTS:
   void tocAloneIsAContentsMarker();
   void displayFormulaAloneIsAMathBlock();
   void mathBlockKeepsItsLineBreaks();
+  void styleBlockGivesNoTag_data();
+  void styleBlockGivesNoTag();
 };
 
 void tst_MarkdownParser::init() { QTest::failOnWarning(); }
@@ -336,6 +338,23 @@ void tst_MarkdownParser::mathBlockKeepsItsLineBreaks() {
       MarkdownParser::parse(u"$$\na = 1\nb = 2\n$$\n"_s);
 
   QCOMPARE(document.blocks.value(0).text, u"a = 1\nb = 2"_s);
+}
+
+void tst_MarkdownParser::styleBlockGivesNoTag_data() {
+  QTest::addColumn<QString>("text");
+  QTest::newRow("style")
+      << u"<style>\n.a { color: #fff; }\n</style>\n\nText\n"_s;
+  QTest::newRow("script")
+      << u"<script>\nconst color = \" #fff\";\n</script>\n\nText\n"_s;
+}
+
+void tst_MarkdownParser::styleBlockGivesNoTag() {
+  QFETCH(QString, text);
+
+  const MarkdownDocument document = MarkdownParser::parse(text);
+
+  QCOMPARE(contentsOf(document, InlineType::Tag), QStringList());
+  QCOMPARE(textOf(document), u"Text"_s);
 }
 
 void tst_MarkdownParser::displayFormulaAloneIsAMathBlock() {

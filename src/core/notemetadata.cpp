@@ -249,7 +249,11 @@ QStringList tagTextsOf(const Frontmatter &frontmatter, QStringView key) {
   if (!value || value->kind != FrontmatterValue::Kind::Scalar) {
     return textsOf(frontmatter, key);
   }
-  return value->texts.value(0).split(u',');
+  QStringList tags = value->texts.value(0).split(u',');
+  for (QString &tag : tags) {
+    tag = tag.trimmed();
+  }
+  return tags;
 }
 
 // The names of `texts`, each key once, with the first form of each.

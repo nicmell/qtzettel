@@ -378,12 +378,13 @@ QHash<QString, QString> attributesOf(QStringView text) {
   return attributes;
 }
 
-// The tags and the texts of `html`. A comment, a declaration and a processing
-// instruction give nothing.
+// The tags and the texts of `html`. A comment, a declaration, a processing
+// instruction, and a style or a script with its content give nothing.
 QList<HtmlPiece> htmlPiecesOf(QStringView html) {
   static const QRegularExpression markup(
-      uR"re(<!--.*?(?:-->|$)|<[!?][^>]*>|<(/?)([A-Za-z][A-Za-z0-9-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>)re"_s,
-      QRegularExpression::DotMatchesEverythingOption);
+      uR"re(<!--.*?(?:-->|$)|<(?<raw>style|script)\b[^>]*>.*?(?:</\k<raw>\s*>|$)|<[!?][^>]*>|<(?<closing>/?)(?<name>[A-Za-z][A-Za-z0-9-]*)(?<attributes>(?:[^>"']|"[^"]*"|'[^']*')*)>)re"_s,
+      QRegularExpression::DotMatchesEverythingOption |
+          QRegularExpression::CaseInsensitiveOption);
   QList<HtmlPiece> pieces;
   // A text and a tag for each <, and a text after the last one.
   pieces.reserve((2 * html.count(u'<')) + 1);
@@ -395,11 +396,12 @@ QList<HtmlPiece> htmlPiecesOf(QStringView html) {
            .text =
                html.sliced(copied, match.capturedStart() - copied).toString()});
     }
-    if (match.hasCaptured(2)) {
+    if (match.hasCaptured(u"name")) {
       pieces.append(
-          {.tag = HtmlTag{.name = match.captured(2).toLower(),
-                          .closing = match.capturedLength(1) > 0,
-                          .attributes = attributesOf(match.capturedView(3))},
+          {.tag = HtmlTag{.name = match.captured(u"name").toLower(),
+                          .closing = match.capturedLength(u"closing") > 0,
+                          .attributes =
+                              attributesOf(match.capturedView(u"attributes"))},
            .text = {}});
     }
     copied = match.capturedEnd();

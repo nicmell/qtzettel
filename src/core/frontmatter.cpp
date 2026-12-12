@@ -45,16 +45,35 @@ qsizetype separatorOf(QStringView line) {
   return -1;
 }
 
+// The items of a flow list such as `a, "b, c"`. A comma inside quotes stays
+// in its item (TAG-03).
+QStringList flowItemsOf(QStringView list) {
+  QStringList items;
+  items.reserve(list.count(u',') + 1);
+  QChar quote;
+  qsizetype start = 0;
+  for (qsizetype index = 0; index <= list.size(); ++index) {
+    const QChar character = index < list.size() ? list.at(index) : QChar(u',');
+    if (!quote.isNull()) {
+      quote = character == quote ? QChar() : quote;
+    } else if (character == u'"' || character == u'\'') {
+      quote = character;
+    } else if (character == u',') {
+      if (const QStringView item =
+              unquoted(list.sliced(start, index - start).trimmed());
+          !item.isEmpty()) {
+        items.append(item.toString());
+      }
+      start = index + 1;
+    }
+  }
+  return items;
+}
+
 FrontmatterValue valueOnTheKeyLine(QStringView value) {
   if (value.startsWith(u'[') && value.endsWith(u']')) {
-    QStringList items;
-    for (const QStringView item :
-         qTokenize(value.sliced(1, value.size() - 2), u',')) {
-      if (const QStringView text = unquoted(item.trimmed()); !text.isEmpty()) {
-        items.append(text.toString());
-      }
-    }
-    return {.kind = FrontmatterValue::Kind::List, .texts = items};
+    return {.kind = FrontmatterValue::Kind::List,
+            .texts = flowItemsOf(value.sliced(1, value.size() - 2))};
   }
   if (value.startsWith(u'{') || value.startsWith(u'|') ||
       value.startsWith(u'>')) {
