@@ -1390,6 +1390,28 @@ void Workspace::saveSnippets(const QList<Snippet> &snippets) {
   });
 }
 
+QFuture<std::expected<QList<SearchResult>, QString>>
+Workspace::search(const NoteSearch &search) {
+  return onWorker(m_pool, *m_state,
+                  [search](const WorkerState &state)
+                      -> std::expected<QList<SearchResult>, QString> {
+                    if (!state.open) {
+                      return std::unexpected(noRepository());
+                    }
+                    const auto query =
+                        SearchQuery::parse(search.text, search.filters);
+                    if (!query) {
+                      return std::unexpected(query.error());
+                    }
+                    const auto openCounts = state.open->state.openCounts();
+                    if (!openCounts) {
+                      return std::unexpected(openCounts.error());
+                    }
+                    return state.open->index.search(*query, search.folder,
+                                                    search.order, *openCounts);
+                  });
+}
+
 QFuture<std::expected<QStringList, QString>>
 Workspace::foldersOf(QUuid repository) {
   return onWorker(m_pool, *m_state, [repository](const WorkerState &state) {

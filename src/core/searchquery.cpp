@@ -17,11 +17,13 @@ namespace {
 std::optional<SearchTerm> termOf(QStringView word) {
   if (word.size() > 1 && word.startsWith(u'#')) {
     return SearchTerm{.kind = SearchTerm::Kind::Tag,
-                      .text = comparisonKey(word.sliced(1))};
+                      .text = comparisonKey(word.sliced(1)),
+                      .key = {}};
   }
   if (word.size() > 1 && word.startsWith(u'@')) {
     return SearchTerm{.kind = SearchTerm::Kind::Author,
-                      .text = comparisonKey(word.sliced(1))};
+                      .text = comparisonKey(word.sliced(1)),
+                      .key = {}};
   }
   const bool prefix = word.size() > 1 && word.endsWith(u'*');
   const QStringView text = prefix ? word.chopped(1) : word;
@@ -30,7 +32,8 @@ std::optional<SearchTerm> termOf(QStringView word) {
   }
   return SearchTerm{.kind = prefix ? SearchTerm::Kind::Prefix
                                    : SearchTerm::Kind::Word,
-                    .text = text.toString()};
+                    .text = text.toString(),
+                    .key = {}};
 }
 
 bool isExcluded(QStringView word) {
@@ -78,8 +81,13 @@ bool hasIncludedClause(const QList<SearchClause> &clauses) {
 
 } // namespace
 
-std::expected<SearchQuery, QString> SearchQuery::parse(QStringView text) {
+std::expected<SearchQuery, QString>
+SearchQuery::parse(QStringView text, const QList<SearchTerm> &filters) {
   QList<SearchClause> clauses;
+  clauses.reserve(filters.size());
+  for (const SearchTerm &filter : filters) {
+    clauses.append({.terms = {filter}, .excluded = false});
+  }
   const QList<QueryWord> words = wordsOf(text);
   for (const QueryWord &word : words) {
     const bool excluded = isExcluded(word.text);

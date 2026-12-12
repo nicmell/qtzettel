@@ -140,6 +140,18 @@ struct AttributeContent {
   QList<NoteAttribute> properties;
 };
 
+// A search of the notes of the open repository.
+struct NoteSearch {
+  // The text that the user typed. It can be empty when `filters` has a term.
+  QString text;
+  // SRCH-05: terms that each result has, besides the terms of the text.
+  QList<SearchTerm> filters;
+  // SRCH-06: the folder whose notes and subfolders the search reads. Empty:
+  // the whole repository.
+  QString folder;
+  NoteOrder order;
+};
+
 // The open repository with its current folder, and the open note. All file and
 // database work runs in order on one worker thread, which makes, uses and
 // destroys the registry, the store, the index, the local state and the bin.
@@ -260,7 +272,7 @@ public:
   // future only.
   [[nodiscard]] QFuture<std::expected<void, QString>>
   saveRepository(const RepositorySettings &settings);
-  // NAV-24: phase 6 answers it.
+  // NAV-24: SearchController answers it.
   void requestSearch(const AttributeValue &value);
   // For tests: runs `task` on the worker thread, after the work before it.
   void runOnWorker(std::function<void()> task);
@@ -287,6 +299,9 @@ public:
   [[nodiscard]] QFuture<std::expected<QList<Snippet>, QString>> snippets();
   // SNIP-03
   void saveSnippets(const QList<Snippet> &snippets);
+  // SRCH-02: the notes that meet `search`, or the error of its query.
+  [[nodiscard]] QFuture<std::expected<QList<SearchResult>, QString>>
+  search(const NoteSearch &search);
   // Each folder of `repository`, with the root as an empty path.
   [[nodiscard]] QFuture<std::expected<QStringList, QString>>
   foldersOf(QUuid repository);

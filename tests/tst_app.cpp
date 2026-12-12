@@ -2,6 +2,7 @@
 #include "appdata.h"
 #include "editoractions.h"
 #include "notelistmodel.h"
+#include "searchresultmodel.h"
 #include "testhelpers.h"
 #include "workspace.h"
 
@@ -330,6 +331,31 @@ bool writeDialect(const AppData &data, const Repository &repository) {
   return painter.end();
 }
 
+// The results of the search of the notes list of `window`.
+SearchResultModel *searchResultsOf(const QQuickWindow *window) {
+  const auto *search = window->findChild<QObject *>(u"search"_s);
+  return search == nullptr
+             ? nullptr
+             : search->property("results").value<SearchResultModel *>();
+}
+
+// Clicks the search button of the notes list, and types `text` in the field.
+bool typeSearch(QQuickWindow *window, QLatin1StringView text) {
+  auto *button = window->findChild<QQuickItem *>(u"searchButton"_s);
+  auto *field = window->findChild<QQuickItem *>(u"searchField"_s);
+  if (button == nullptr || field == nullptr) {
+    return false;
+  }
+  click(window, button);
+  if (!QTest::qWaitFor([field] { return field->hasActiveFocus(); })) {
+    return false;
+  }
+  for (const char character : text) {
+    QTest::keyClick(window, character);
+  }
+  return true;
+}
+
 } // namespace
 
 // Takes the URLs that the app asks the system to open.
@@ -415,6 +441,12 @@ private Q_SLOTS:
   void noTwoActionsShareAKey();
   void notePickerOffersToCreateAMissingNote();
   void escapeLeavesTheTypedText();
+  void typedTextAloneStartsNoSearch();
+  void attributeValueFromTheSidebarStartsASearch();
+  void tagTapInANoteStartsASearch();
+  void queryErrorShowsAMessage();
+  void closeGivesTheFolderBack();
+  void searchAt390FitsTheWindow();
   void saveShots_data();
   void saveShots();
 };
@@ -2067,6 +2099,188 @@ void tst_App::escapeLeavesTheTypedText() {
 
   QTRY_VERIFY(!picker->property("opened").toBool());
   QCOMPARE(text->property("text").toString(), u"Text[[Pla\n"_s);
+}
+
+void tst_App::typedTextAloneStartsNoSearch() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "alpha\n"));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  SearchResultModel *results = searchResultsOf(window);
+  QVERIFY(results);
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+
+  QVERIFY(typeSearch(window, "alpha"_L1));
+
+  QCOMPARE(results->state(), SearchResultModel::State::Idle);
+  QTest::keyClick(window, Qt::Key_Return);
+  QTRY_COMPARE(results->count(), 1);
+}
+
+void tst_App::attributeValueFromTheSidebarStartsASearch() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "---\nstatus: draft\n---\n# A\n"));
+  QVERIFY(data.put(*repository, u"b.md"_s, "---\nstatus: done\n---\n# B\n"));
+  App app(data);
+  app.configuration().setAttributeKeys({u"status"_s});
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *sidebar = window->findChild<QQuickItem *>(u"sidebar"_s);
+  auto *list = window->findChild<QQuickItem *>(u"searchResults"_s);
+  QVERIFY(sidebar);
+  QVERIFY(list);
+  QTRY_COMPARE(attributeRows(sidebar, u"status"_s),
+               (QStringList{u"done -1"_s, u"draft -1"_s}));
+
+  click(window,
+        itemWithText(itemsNamed(sidebar, u"attributeRow"_s), u"draft"_s));
+
+  QTRY_VERIFY(list->isVisible());
+  QTRY_COMPARE(list->property("count").toInt(), 1);
+  QCOMPARE(searchResultsOf(window)->pathAt(0), u"a.md"_s);
+}
+
+void tst_App::tagTapInANoteStartsASearch() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "See #idea here\n"));
+  QVERIFY(data.put(*repository, u"b.md"_s, "# B\n\n#idea\n"));
+  QVERIFY(data.put(*repository, u"c.md"_s, "# C\n"));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QQuickItem *view = viewOfNote(app, window, u"a.md"_s);
+  QVERIFY(view);
+  QTRY_COMPARE(view->property("count").toInt(), 1);
+  QQuickItem *row = rowAt(view, 0);
+  QVERIFY(row);
+  auto *text = row->findChild<QQuickItem *>(u"rowText"_s);
+  QVERIFY(text);
+
+  QVERIFY(clickLink(window, text));
+
+  auto *list = window->findChild<QQuickItem *>(u"searchResults"_s);
+  QVERIFY(list);
+  QTRY_VERIFY(list->isVisible());
+  QTRY_COMPARE(list->property("count").toInt(), 2);
+}
+
+void tst_App::queryErrorShowsAMessage() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "alpha\n"));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+  auto *message = window->findChild<QQuickItem *>(u"searchError"_s);
+  QVERIFY(message);
+
+  QVERIFY(typeSearch(window, "-beta"_L1));
+  QTest::keyClick(window, Qt::Key_Return);
+
+  QTRY_VERIFY(message->isVisible());
+  QVERIFY(!message->property("text").toString().isEmpty());
+}
+
+void tst_App::closeGivesTheFolderBack() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"Sub/a.md"_s, "alpha\n"));
+  QVERIFY(data.put(*repository, u"b.md"_s, "alpha\n"));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *list = window->findChild<QQuickItem *>(u"noteList"_s);
+  auto *close = window->findChild<QQuickItem *>(u"searchCloseButton"_s);
+  QVERIFY(list);
+  QVERIFY(close);
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+  app.workspace().setFolder(u"Sub"_s);
+  QTRY_COMPARE(list->property("count").toInt(), 1);
+  QVERIFY(typeSearch(window, "alpha"_L1));
+  QTest::keyClick(window, Qt::Key_Return);
+  SearchResultModel *results = searchResultsOf(window);
+  QVERIFY(results);
+  QTRY_COMPARE(results->count(), 2);
+  QVERIFY(!list->isVisible());
+
+  click(window, close);
+
+  QTRY_VERIFY(list->isVisible());
+  QCOMPARE(app.workspace().folder(), u"Sub"_s);
+  QTRY_COMPARE(list->property("count").toInt(), 1);
+}
+
+void tst_App::searchAt390FitsTheWindow() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  // More chips than lines of the window.
+  constexpr int tagCount = 48;
+  QStringList tags;
+  tags.reserve(tagCount);
+  for (int number = 1; number <= tagCount; ++number) {
+    tags.append(u"a-long-tag-name-%1"_s.arg(number));
+  }
+  QVERIFY(data.put(*repository, u"a.md"_s,
+                   (u"# A\n\n#"_s + tags.join(u" #"_s) + u'\n').toUtf8()));
+  App app(data);
+  QQuickWindow *window = app.load({390, 844});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *panel = window->findChild<QQuickItem *>(u"searchPanel"_s);
+  auto *list = window->findChild<QQuickItem *>(u"searchResults"_s);
+  QVERIFY(panel);
+  QVERIFY(list);
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+
+  auto *search = window->findChild<QObject *>(u"search"_s);
+  QVERIFY(search);
+  for (const QString &tag : tags) {
+    app.workspace().requestSearch({.attribute = u"tags"_s, .value = tag});
+    QTRY_COMPARE(list->property("count").toInt(), 1);
+  }
+
+  QTRY_COMPARE(search->property("tags").toStringList(), tags);
+  QTRY_VERIFY(list->isVisible());
+  // The positioners lay out the chips before a frame.
+  const QSignalSpy frames(window, &QQuickWindow::frameSwapped);
+  window->update();
+  QTRY_VERIFY(frames.count() >= 2);
+  QQuickItem *row = rowAt(list, 0);
+  QVERIFY(row);
+  QList<QQuickItem *> items = unclippedTree(panel);
+  items << row;
+  for (const QQuickItem *item : std::as_const(items)) {
+    const QRectF rect = sceneRect(item);
+    QVERIFY2(rect.left() >= 0 && rect.right() <= 390 && rect.top() >= 0 &&
+                 rect.bottom() <= 844,
+             qPrintable(u"%1 at %2, %3, %4 x %5"_s.arg(item->objectName())
+                            .arg(sceneRect(item).x())
+                            .arg(sceneRect(item).y())
+                            .arg(sceneRect(item).width())
+                            .arg(sceneRect(item).height())));
+  }
 }
 
 void tst_App::saveShots_data() {

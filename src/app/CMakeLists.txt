@@ -20,7 +20,8 @@ qt_add_qml_module(qtzettel_ui
         DestinationPicker.qml EditorToolbar.qml FolderRow.qml IconButton.qml ImageBlock.qml Main.qml
         MarkdownView.qml NewNoteDialog.qml NoteEditor.qml NoteInfoDialog.qml NotePane.qml NoteRow.qml
         NotesListPane.qml RecycleBinPage.qml RenameDialog.qml RepositoriesPage.qml
-        RepositoryForm.qml RightPanel.qml ShellState.qml Sidebar.qml SnippetsPage.qml TableBlock.qml TextBlock.qml
+        RepositoryForm.qml RightPanel.qml SearchResultRow.qml ShellState.qml Sidebar.qml
+        SnippetsPage.qml SortMenu.qml TableBlock.qml TextBlock.qml
     SOURCES
         appconfiguration.cpp appconfiguration.h
         attributemodel.cpp attributemodel.h
@@ -39,6 +40,8 @@ qt_add_qml_module(qtzettel_ui
         pickermodel.cpp pickermodel.h
         repositoryeditor.cpp repositoryeditor.h
         repositorylistmodel.cpp repositorylistmodel.h
+        searchcontroller.cpp searchcontroller.h
+        searchresultmodel.cpp searchresultmodel.h
         richtextwriter.cpp richtextwriter.h
         snippetmodel.cpp snippetmodel.h
         workspace.cpp workspace.h

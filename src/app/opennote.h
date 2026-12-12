@@ -44,7 +44,7 @@ public:
   Q_INVOKABLE void moveToBin();
   // D2: opens the folder of the note in the file manager of the system.
   Q_INVOKABLE void showInFolder();
-  // TAG-09 and NAV-31: phase 6 answers it.
+  // TAG-09 and NAV-31: SearchController answers it.
   Q_INVOKABLE void searchTag(const QString &tag);
 
 Q_SIGNALS:

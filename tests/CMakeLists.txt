@@ -47,6 +47,7 @@ qtzettel_ui_test(tst_notedocumentmodel)
 qtzettel_ui_test(tst_notelistmodel)
 qtzettel_ui_test(tst_repositorylistmodel)
 qtzettel_ui_test(tst_rightpanel)
+qtzettel_ui_test(tst_searchcontroller)
 qtzettel_ui_test(tst_viewer)
 qtzettel_ui_test(tst_workspace)
 set_tests_properties(tst_editorcontroller tst_markdownhighlighter tst_notedocumentmodel tst_viewer

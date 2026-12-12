@@ -569,6 +569,10 @@ SqlCondition conditionOf(const SearchTerm &term) {
   case SearchTerm::Kind::Author:
     return {.sql = u"id IN (SELECT note FROM authors WHERE author = ?)"_s,
             .values = {term.text}};
+  case SearchTerm::Kind::Attribute:
+    return {.sql = u"id IN (SELECT note FROM attributes WHERE key = ? AND "
+                   "value = ?)"_s,
+            .values = {term.key, term.text}};
   }
   return {};
 }
