@@ -631,9 +631,6 @@ std::expected<OpenedRepository, QString> expiryOn(WorkerState &state,
   }
   open.repository.properties = properties;
   open.bin = RecycleBin(state.paths, open.repository.id, days, state.clock);
-  if (const auto expired = open.bin.deleteExpired(); !expired) {
-    return std::unexpected(expired.error());
-  }
   return OpenedRepository{.repository = open.repository,
                           .repositories = state.registry->repositories(),
                           .start = state.registry->startRepository(),

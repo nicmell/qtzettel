@@ -91,7 +91,20 @@ private Q_SLOTS:
   void destinationPickerLeavesOutTheSourceFolder();
   void deleteRunsTheExpiryOfTheBin();
   void saveDuringAScanUpdatesTheIndex();
+  void expiryChangeKeepsTheBinItems();
 };
+
+namespace {
+
+// Waits until the worker did each task that came before this call, and the
+// main thread took their answers.
+bool workerIsIdle(Workspace &workspace) {
+  QSignalSpy refreshed(&workspace, &Workspace::notesChanged);
+  workspace.refresh();
+  return refreshed.wait();
+}
+
+} // namespace
 
 void tst_Workspace::typedTitleShowsAfterANameReplacement() {
   const AppData data;
@@ -325,6 +338,31 @@ void tst_Workspace::saveDuringAScanUpdatesTheIndex() {
                u"note 7.md"_s);
   QCOMPARE(workspaceFailures.count(), 0);
   QCOMPARE(listFailures.count(), 0);
+}
+
+void tst_Workspace::expiryChangeKeepsTheBinItems() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"old.md"_s, "# Old\n"));
+  const TestClock time;
+  Session session(data, time.clock());
+  BinModel bin;
+  bin.setWorkspace(&session.workspace());
+  QTRY_COMPARE(session.notes().rowCount(), 1);
+  session.notes().moveToBin({u"old.md"_s});
+  QTRY_COMPARE(columnOf(bin, BinModel::PathRole), QStringList{u"old.md"_s});
+  time.passDays(2);
+
+  // The steps of the spin box down to 0, which keeps the items forever.
+  for (int days = defaultBinExpiryDays - 1; days >= 0; --days) {
+    session.workspace().setBinExpiryDays(days);
+  }
+
+  QTRY_COMPARE(session.workspace().binExpiryDays(), 0);
+  QVERIFY(workerIsIdle(session.workspace()));
+  QCOMPARE(columnOf(bin, BinModel::PathRole), QStringList{u"old.md"_s});
 }
 
 QTEST_GUILESS_MAIN(tst_Workspace)
