@@ -1,6 +1,7 @@
 #pragma once
 
 #include "apppaths.h"
+#include "linkresolver.h"
 #include "localstate.h"
 #include "notemetadata.h"
 #include "notestore.h"
@@ -89,6 +90,12 @@ public:
   noteAt(const QString &path) const;
   [[nodiscard]] std::expected<std::optional<IndexedNote>, QString>
   noteWithId(const QString &noteId) const;
+  // LINK-14: the other notes with a link that resolves to the note at `path`.
+  [[nodiscard]] std::expected<QList<IndexedNote>, QString>
+  backlinks(const QString &path) const;
+  // A resolver for the notes of the index. LINK-11 and REPO-18: an excluded
+  // note is not in the index, so a link to it is invalid.
+  [[nodiscard]] std::expected<LinkResolver, QString> linkResolver() const;
 
 private:
   NoteIndex(SqlConnection connection, const QUrl &root,

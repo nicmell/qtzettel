@@ -34,6 +34,7 @@ endfunction()
 
 qtzettel_core_test(tst_filenames)
 qtzettel_core_test(tst_frontmatter)
+qtzettel_core_test(tst_linkresolver Qt6::Sql)
 qtzettel_core_test(tst_markdownparser)
 qtzettel_core_test(tst_noteindex Qt6::Sql)
 qtzettel_core_test(tst_notemetadata)

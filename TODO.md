@@ -26,7 +26,7 @@ starts.
   - [x] Step 7: `MarkdownParser` and `Frontmatter`
   - [x] Step 8: `NoteMetadata`
   - [x] Step 9: `NoteIndex` and `LocalState`
-  - [ ] Step 10: `LinkResolver` and backlinks
+  - [x] Step 10: `LinkResolver` and backlinks
   - [ ] Step 11: `SearchQuery`
 - [ ] Phase 3: explorer and navigation (`plans/phase-3-explorer-and-navigation.md`)
   - [ ] Step 12: the notes list

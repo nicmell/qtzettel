@@ -264,6 +264,77 @@ std::expected<void, QString> writeDetails(const SqlConnection &connection,
   return statements.result();
 }
 
+// The notes of the index for a LinkResolver, with the row of each path.
+struct LinkableRows {
+  QList<LinkableNote> notes;
+  QHash<QString, qint64> ids;
+};
+
+std::expected<LinkableRows, QString>
+linkableNotes(const SqlConnection &connection) {
+  auto query = connection.run(u"SELECT id, path, note_id FROM notes"_s);
+  if (!query) {
+    return std::unexpected(failure(query.error()));
+  }
+  LinkableRows rows;
+  while (query->next()) {
+    const QString path = query->value(1).toString();
+    rows.notes.append({.path = path, .noteId = query->value(2).toString()});
+    rows.ids.insert(path, query->value(0).toLongLong());
+  }
+  return rows;
+}
+
+// A link whose note changed.
+struct LinkChange {
+  qint64 link = 0;
+  std::optional<qint64> resolved;
+  QString heading;
+};
+
+// LINK-11 and LINK-14: stores the note of each link that resolves to one.
+std::expected<void, QString> resolveLinks(const SqlConnection &connection) {
+  const auto notes = linkableNotes(connection);
+  if (!notes) {
+    return std::unexpected(notes.error());
+  }
+  const LinkResolver resolver(notes->notes);
+  auto query = connection.run(
+      u"SELECT l.rowid, n.path, l.target, l.heading, l.resolved FROM links l "
+      "JOIN notes n ON n.id = l.source"_s);
+  if (!query) {
+    return std::unexpected(failure(query.error()));
+  }
+  QList<LinkChange> changes;
+  while (query->next()) {
+    const ResolvedLink link =
+        resolver.resolve({.target = query->value(2).toString(),
+                          .notePath = query->value(1).toString()});
+    const std::optional<qint64> resolved =
+        link.kind == LinkKind::Note
+            ? std::optional<qint64>(notes->ids.value(link.path))
+            : std::nullopt;
+    const QVariant stored = query->value(4);
+    const std::optional<qint64> storedResolved =
+        stored.isNull() ? std::nullopt
+                        : std::optional<qint64>(stored.toLongLong());
+    if (resolved != storedResolved ||
+        link.heading != query->value(3).toString()) {
+      changes.append({.link = query->value(0).toLongLong(),
+                      .resolved = resolved,
+                      .heading = link.heading});
+    }
+  }
+  Statements statements(connection);
+  for (const LinkChange &change : std::as_const(changes)) {
+    statements.run(
+        u"UPDATE links SET resolved = ?, heading = ? WHERE rowid = ?"_s,
+        {change.resolved ? QVariant(*change.resolved) : QVariant(),
+         change.heading, change.link});
+  }
+  return statements.result();
+}
+
 std::expected<void, QString> removeNote(const SqlConnection &connection,
                                         qint64 id) {
   QList<QStringView> statements(detailDeletions.begin(), detailDeletions.end());
@@ -551,7 +622,10 @@ std::expected<void, QString> NoteIndex::scanIn(const RepositoryConfig &config) {
       return removed;
     }
   }
-  return removeUnusedTagNames(m_connection);
+  if (const auto removed = removeUnusedTagNames(m_connection); !removed) {
+    return removed;
+  }
+  return resolveLinks(m_connection);
 }
 
 std::expected<void, QString>
@@ -597,5 +671,25 @@ NoteIndex::updateIn(const QString &path, const RepositoryConfig &config) {
       }
     }
   }
-  return removeUnusedTagNames(m_connection);
+  if (const auto removed = removeUnusedTagNames(m_connection); !removed) {
+    return removed;
+  }
+  return resolveLinks(m_connection);
+}
+
+std::expected<QList<IndexedNote>, QString>
+NoteIndex::backlinks(const QString &path) const {
+  return notesWhere(m_connection,
+                    u"id IN (SELECT l.source FROM links l JOIN notes t ON t.id "
+                    "= l.resolved WHERE t.path = ? AND l.source <> "
+                    "l.resolved)"_s,
+                    {path});
+}
+
+std::expected<LinkResolver, QString> NoteIndex::linkResolver() const {
+  const auto notes = linkableNotes(m_connection);
+  if (!notes) {
+    return std::unexpected(notes.error());
+  }
+  return LinkResolver(notes->notes);
 }

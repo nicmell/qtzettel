@@ -6,6 +6,7 @@ qt_add_library(qtzettel_core STATIC
     frontmatter.cpp frontmatter.h
     gitlibrary.cpp gitlibrary.h
     htmlentities.cpp htmlentities.h
+    linkresolver.cpp linkresolver.h
     localstate.cpp localstate.h
     markdowndocument.h
     markdownparser.cpp markdownparser.h
