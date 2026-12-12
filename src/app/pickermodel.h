@@ -85,7 +85,7 @@ private:
   void loadSnippets(int load);
   // The items of the load `load`, unless a later load started.
   void take(int load, QList<Item> items);
-  void selectRows();
+  [[nodiscard]] QList<qsizetype> matchingRows() const;
   [[nodiscard]] bool creates() const;
 
   QPointer<Workspace> m_workspace;

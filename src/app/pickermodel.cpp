@@ -53,8 +53,14 @@ void PickerModel::setKind(Kind kind) {
   if (kind == m_kind) {
     return;
   }
+  // Drops the answer of a load of the other kind.
+  ++m_load;
+  beginResetModel();
   m_kind = kind;
-  take(++m_load, {});
+  m_items.clear();
+  m_rows.clear();
+  m_loaded = false;
+  endResetModel();
   Q_EMIT kindChanged();
 }
 
@@ -64,8 +70,10 @@ void PickerModel::setFilter(const QString &filter) {
   if (filter == m_filter) {
     return;
   }
+  beginResetModel();
   m_filter = filter;
-  selectRows();
+  m_rows = matchingRows();
+  endResetModel();
   Q_EMIT filterChanged();
 }
 
@@ -73,8 +81,11 @@ void PickerModel::reload() {
   if (!m_workspace) {
     return;
   }
-  m_loaded = false;
   const int load = ++m_load;
+  // The row that creates a note waits for the notes.
+  beginResetModel();
+  m_loaded = false;
+  endResetModel();
   switch (m_kind) {
   case Kind::Notes:
     loadNotes(load);
@@ -221,14 +232,16 @@ void PickerModel::take(int load, QList<Item> items) {
   std::ranges::sort(items, [&collator](const Item &left, const Item &right) {
     return collator.compare(left.text, right.text) < 0;
   });
+  beginResetModel();
   m_items = std::move(items);
   m_loaded = true;
-  selectRows();
+  m_rows = matchingRows();
+  endResetModel();
 }
 
-void PickerModel::selectRows() {
-  beginResetModel();
-  m_rows.clear();
+QList<qsizetype> PickerModel::matchingRows() const {
+  QList<qsizetype> rows;
+  rows.reserve(m_items.size());
   const QString key = comparisonKey(m_filter.trimmed());
   for (qsizetype index = 0; index < m_items.size(); ++index) {
     const Item &item = m_items.at(index);
@@ -237,10 +250,10 @@ void PickerModel::selectRows() {
                          (m_kind == Kind::Notes &&
                           comparisonKey(nameOf(item.detail)).contains(key));
     if (matches) {
-      m_rows.append(index);
+      rows.append(index);
     }
   }
-  endResetModel();
+  return rows;
 }
 
 bool PickerModel::creates() const {
