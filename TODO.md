@@ -50,7 +50,7 @@ starts.
   - [x] Step 28: `SyncService`
   - [x] Step 29: sync interface
 - [ ] Phase 8: GitHub (`plans/phase-8-github.md`)
-  - [ ] Step 30: `GitHubClient`
+  - [x] Step 30: `GitHubClient`
   - [ ] Step 31: GitHub interface
 - [ ] Phase 9: SSH (`plans/phase-9-ssh.md`)
   - [ ] Step 26: `KeyManager`
