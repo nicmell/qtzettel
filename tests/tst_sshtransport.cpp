@@ -265,8 +265,7 @@ private Q_SLOTS:
   void scpLikeUrlIsAnSshUrl();
   void cloneOverSshWorksForEachKeyType_data();
   void cloneOverSshWorksForEachKeyType();
-  void wrongPassphraseFailsOnce_data();
-  void wrongPassphraseFailsOnce();
+  void refusedKeyIsTriedOnce();
   void unknownHostAsksTheUser();
   void trustedHostIsNotAskedAgain();
   void changedHostKeyStopsTheSync();
@@ -398,38 +397,28 @@ void tst_SshTransport::cloneOverSshWorksForEachKeyType() {
   QVERIFY(QFile::exists(folder.filePath(u"clone/a.md"_s)));
 }
 
-void tst_SshTransport::wrongPassphraseFailsOnce_data() {
-  QTest::addColumn<QString>("privateKey");
-  QTest::addColumn<QString>("passphrase");
-  QTest::newRow("wrong passphrase")
-      << QString(testkeys::ed25519OpenSshWithPassphrase.privateKey)
-      << u"wrong passphrase"_s;
-  const auto unknown = KeyManager::generate(u"test"_s, thursdayMorning());
-  QVERIFY2(unknown, errorOf(unknown).constData());
-  QTest::newRow("key that the server refuses")
-      << unknown->privateKey << QString();
-}
-
-void tst_SshTransport::wrongPassphraseFailsOnce() {
+// A wrong passphrase fails in libssh2 before any try at the server, so only a
+// refused key makes libgit2 ask again.
+void tst_SshTransport::refusedKeyIsTriedOnce() {
   const auto url = remoteUrl();
   if (!url) {
     QSKIP("No sshd");
   }
-  QFETCH(const QString, privateKey);
-  QFETCH(const QString, passphrase);
+  const auto unknown = KeyManager::generate(u"test"_s, thursdayMorning());
+  QVERIFY2(unknown, errorOf(unknown).constData());
   const QTemporaryDir folder;
   QVERIFY(folder.isValid());
   std::ignore = m_server->takeLog();
 
-  const auto cloned = GitRepository::clone({.url = *url, .branch = {}},
-                                           folder.filePath(u"clone"_s),
-                                           {.progress = {},
-                                            .cancel = nullptr,
-                                            .login = {.userName = {},
-                                                      .password = {},
-                                                      .privateKey = privateKey,
-                                                      .passphrase = passphrase},
-                                            .hostKey = trustEachHost});
+  const auto cloned = GitRepository::clone(
+      {.url = *url, .branch = {}}, folder.filePath(u"clone"_s),
+      {.progress = {},
+       .cancel = nullptr,
+       .login = {.userName = {},
+                 .password = {},
+                 .privateKey = unknown->privateKey,
+                 .passphrase = {}},
+       .hostKey = trustEachHost});
 
   QVERIFY(!cloned);
   QVERIFY(!QFile::exists(folder.filePath(u"clone"_s)));
