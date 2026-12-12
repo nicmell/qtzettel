@@ -35,6 +35,10 @@ A plan copies the requirements that it needs. You do not need the specification 
 The product follows a functional specification of a reference app. Work from these plans only. Do
 not search for the reference app, its user guide or its release notes.
 
+The specification is an example of what QtZettel does, not a contract. QtZettel needs no
+compatibility with the reference app: not its formats, not its syntax, not its file layout. If Qt
+has a feature, the plans take the Qt form of it. Each implementation stays as simple as it can.
+
 ## Sources
 
 | Document | Where |
@@ -159,6 +163,17 @@ Never add a library version that is less than 7 days old.
   their own.
 - Time each compile with `/usr/bin/time -l`, and keep the wall time and the maximum RSS in the
   project memory.
+
+### Text
+
+- Walk text by code point with `QStringIterator`, or by grapheme with `QTextBoundaryFinder`. Never
+  walk it by `QChar`: half of a surrogate pair, such as half of an emoji, is not a character.
+- Compare names and tags in Unicode form C with `toCaseFolded()`. Put form C into the search index
+  too. Never change the form of the text of a file.
+- Sort text that the user sees with `QCollator`.
+- In QML, a `Text` that shows a file name or a text of the user sets `textFormat: Text.PlainText`.
+- Emoji are text like any other character. The app has no emoji picker: the picker of the system
+  inserts them.
 
 ### Touch and desktop
 
