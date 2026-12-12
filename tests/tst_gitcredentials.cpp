@@ -134,6 +134,7 @@ private Q_SLOTS:
   void tokenIsInNoFileOfTheApp();
   void secondRequestOfOneKindFails();
   void removeOfARepositoryRemovesItsSecrets();
+  void urlWithAPasswordIsRefused_data();
   void urlWithAPasswordIsRefused();
 
 private:
@@ -219,6 +220,17 @@ void tst_GitCredentials::removeOfARepositoryRemovesItsSecrets() {
   QCOMPARE(secrets.read(passwordKey(kept)).result(), u"two"_s);
 }
 
+void tst_GitCredentials::urlWithAPasswordIsRefused_data() {
+  QTest::addColumn<QString>("url");
+  const QString secret = QString::fromUtf8(token);
+  QTest::newRow("password")
+      << u"https://me:"_s + secret + u"@example.com/notes.git"_s;
+  QTest::newRow("token as the user")
+      << u"https://"_s + secret + u"@github.com/me/notes.git"_s;
+  QTest::newRow("plain HTTP to another host")
+      << u"http://example.com/"_s + secret + u".git"_s;
+}
+
 void tst_GitCredentials::urlWithAPasswordIsRefused() {
   const QTemporaryDir data;
   QVERIFY(data.isValid());
@@ -226,8 +238,7 @@ void tst_GitCredentials::urlWithAPasswordIsRefused() {
   QVERIFY2(registry, errorOf(registry).constData());
   const auto repository = registry->create(u"Notes"_s);
   QVERIFY2(repository, errorOf(repository).constData());
-  const QString url =
-      u"https://me:"_s + QString::fromUtf8(token) + u"@example.com/notes.git"_s;
+  QFETCH(const QString, url);
   SyncSettings settings;
   settings.remoteUrl = url;
 

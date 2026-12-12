@@ -11,14 +11,15 @@ class RemoteUrl {
 
 public:
   enum class Kind {
-    // http:// or https://
+    // https://, or http:// to a loopback host.
     Http,
     // An absolute path or a file:// URL.
     LocalPath,
   };
 
-  // Refuses an address that holds a password, so that no secret goes into
-  // the configuration of Git or of the app.
+  // Refuses an HTTP(S) address with a user part, so that no secret goes into
+  // the configuration of Git or of the app, and plain HTTP to a host other
+  // than the loopback, so that no token goes out unencrypted.
   static std::expected<RemoteUrl, QString> parse(const QString &text);
 
   [[nodiscard]] Kind kind() const;
