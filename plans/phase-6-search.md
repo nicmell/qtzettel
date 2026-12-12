@@ -9,10 +9,10 @@ version 1 plan, with one step of clean-up before it.
 ## Before you start
 
 - Phases 0 to 4 are merged, and phase 5 is in review. The facts of phases 3 to 5 that this phase
-  uses are in this plan. The lead corrects them at the fork from the report of phase 5.
+  uses are in this plan.
 - The branch `phase-6-search` starts from the tip of phase 5, in the main checkout. The fixes of
-  phase 5 come from `main`: before each step, run `git fetch origin`, and merge `origin/main` if
-  it has new commits, as "How a phase is built" in `plans/README.md` says.
+  phase 5 come from `main`. Before each step, run `git fetch origin`. If `origin/main` has new
+  commits, merge it, as "How a phase is built" in `plans/README.md` says.
 - Decisions that apply: D5 and D15.
 - Mockup: the drawing "Telefono, edit mode, ricerca, drawer destro" of the version 1 plan.
 - `SearchQuery` and the search of `NoteIndex` come from phase 2. Read the report of that phase.
@@ -22,11 +22,17 @@ version 1 plan, with one step of clean-up before it.
   - `AttributeModel::search(row)` in the sidebar, which asks the workspace for that search. The
     sidebar lists the attributes in groups, tags included, each with its count.
   - `OpenNote::searchTag(tag)`, for a tag in view mode and in the right panel.
-- Six models of `src/app/` copy the `workspace` property, its connections and a load number
+- Seven models of `src/app/` copy the `workspace` property, its connections and a load number
   `m_load`: `AttributeModel`, `BinModel`, `DestinationModel`, `NoteListModel`, the models of
-  `notelinkmodels.h` and `RepositoryEditor`. `NoteLinkModel` already shares this code between
-  two models. The sort keys of the notes list are `AppConfiguration::SortKey`: title, modified,
-  created, words, file name and open count.
+  `notelinkmodels.h`, `RepositoryEditor` and `PickerModel` of phase 5. `SnippetModel` of phase 5
+  copies the `workspace` property with no load number. `NoteLinkModel` already shares this code
+  between two models.
+- The sort keys of the notes list are `AppConfiguration::SortKey`: title, modified, created,
+  words, file name and open count.
+- Phase 5 gives the editor. The standard "Find" key of `NotePane.qml` opens the find of view mode,
+  and find and replace in edit mode. Before any work that leaves or changes the open note,
+  `Workspace::aboutToChangeNote` makes the editor save. So the open of a search result goes
+  through `setNotePath`, as the notes list does.
 
 ## Requirements
 
@@ -101,8 +107,8 @@ Connect `Workspace::searchRequested` and `OpenNote::searchTag` here.
 ### Step 23a: one owner for the workspace of the models
 
 Give the `workspace` property, its connections and the load number one owner, as `NoteLinkModel`
-does for its two models. The six models above and the two new models of step 23b use it. The
-behavior does not change, so this step adds no test: the tests of the models stay green.
+does for its two models. The seven models above, `SnippetModel` and the new model of step 23b use
+it. The behavior does not change, so this step adds no test: the tests of the models stay green.
 
 ### Step 23b: search interface
 
