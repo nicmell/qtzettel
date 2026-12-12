@@ -274,9 +274,11 @@ private:
     countSpoilers(row);
   }
 
-  // A paragraph of images gives a row for each image.
+  // A paragraph of images gives a row for each image. The first paragraph of
+  // a task stays one text row, which has the checkbox.
   void addParagraph(const MarkdownBlock &block, Depths depths) {
-    if (!holdsOnlyImages(block.inlines)) {
+    const bool task = m_itemStart && m_itemStart->task != Task::None;
+    if (task || !holdsOnlyImages(block.inlines)) {
       addText(Kind::Text, block, depths);
       return;
     }

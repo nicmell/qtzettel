@@ -336,6 +336,7 @@ private Q_SLOTS:
   void informationShowsTheCountsOfTheNote();
   void renameKeepsThePlaceInTheNote();
   void taskTapKeepsThePlaceInATallRow();
+  void taskOfAnImageShowsItsCheckbox();
   void saveShots_data();
   void saveShots();
 };
@@ -1523,6 +1524,24 @@ void tst_App::taskTapKeepsThePlaceInATallRow() {
   QTRY_COMPARE(shown.count(), 1);
   QVERIFY(contentOf(data.filePath(*repository, u"a.md"_s)).contains("- [x] t"));
   QCOMPARE(view->property("contentY").toReal(), 100.0);
+}
+
+void tst_App::taskOfAnImageShowsItsCheckbox() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "- [ ] ![a](x.png)\n"));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+
+  QQuickItem *view = viewOfNote(app, window, u"a.md"_s);
+
+  QVERIFY(view);
+  QTRY_COMPARE(view->property("count").toInt(), 1);
+  QTRY_COMPARE(itemsNamed(view, u"taskBox"_s).size(), 1);
 }
 
 void tst_App::saveShots_data() {
