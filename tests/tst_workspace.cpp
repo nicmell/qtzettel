@@ -91,6 +91,7 @@ private Q_SLOTS:
   void destinationPickerLeavesOutTheSourceFolder();
   void deleteRunsTheExpiryOfTheBin();
   void saveDuringAScanUpdatesTheIndex();
+  void destructionWaitsForTheScan();
 };
 
 void tst_Workspace::typedTitleShowsAfterANameReplacement() {
@@ -325,6 +326,33 @@ void tst_Workspace::saveDuringAScanUpdatesTheIndex() {
                u"note 7.md"_s);
   QCOMPARE(workspaceFailures.count(), 0);
   QCOMPARE(listFailures.count(), 0);
+}
+
+void tst_Workspace::destructionWaitsForTheScan() {
+  QTest::failOnWarning();
+  constexpr int notes = 1000;
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  for (int number = 0; number < notes; ++number) {
+    QVERIFY(data.put(*repository, u"note %1.md"_s.arg(number),
+                     "# Note\n\nSome words of a note.\n"));
+  }
+  {
+    Workspace workspace(data.path(), thursdayMorning);
+    QTRY_VERIFY(!workspace.repositoryId().isEmpty());
+    for (int number = 0; number < notes; ++number) {
+      QVERIFY(data.put(*repository, u"note %1.md"_s.arg(number),
+                       "# Note\n\nOther words of a note.\n"));
+    }
+    workspace.refresh();
+    // The worker starts the scan.
+    QTest::qWait(50);
+  }
+
+  const Workspace again(data.path(), thursdayMorning);
+  QTRY_VERIFY(!again.repositoryId().isEmpty());
 }
 
 QTEST_GUILESS_MAIN(tst_Workspace)

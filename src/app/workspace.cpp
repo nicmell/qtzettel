@@ -849,11 +849,14 @@ Workspace::Workspace(const QString &dataFolder, Clock clock, QObject *parent)
 }
 
 Workspace::~Workspace() {
-  // The connections of SQLite close on the thread that opened them.
-  onWorker(m_pool, *m_state, [](WorkerState &state) {
+  // The connections of SQLite close on the thread that opened them, after the
+  // tasks before. QFuture::waitForFinished() runs a task that has not started
+  // on the calling thread.
+  std::ignore = onWorker(m_pool, *m_state, [](WorkerState &state) {
     state.open.reset();
     state.registry.reset();
-  }).waitForFinished();
+  });
+  m_pool.waitForDone();
 }
 
 QString Workspace::repositoryId() const {
