@@ -118,6 +118,7 @@ private Q_SLOTS:
   void regexReplaceWithEmptyTextRemovesTheMatches();
   void textTypedDuringAConflictingSaveIsSaved();
   void textTypedDuringASwitchOfRepositoryStaysInItsRepository();
+  void conflictCopyOfALeftNoteShowsAMessage();
 };
 
 void tst_EditorController::init() { QTest::failOnWarning(); }
@@ -407,6 +408,35 @@ void tst_EditorController::
            "more typed first\n"_ba);
   QCOMPARE(QDir(data.filePath(*archive, {})).entryList(QDir::Files),
            QStringList());
+}
+
+void tst_EditorController::conflictCopyOfALeftNoteShowsAMessage() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "first\n"));
+  QVERIFY(data.put(*repository, u"other.md"_s, "# Other\n"));
+  Editing editing(data);
+  editing.configuration().setAutoSave(false);
+  QVERIFY(editing.open(u"note.md"_s));
+  QTRY_COMPARE(editing.shown(), u"first\n"_s);
+  QVERIFY(editing.type(0, u"mine "_s));
+  QVERIFY(data.put(*repository, u"note.md"_s, "theirs\n",
+                   thursdayMorning().addDays(1)));
+  editing.workspace().refresh();
+  QTRY_COMPARE(editing.workspace().noteText(), u"theirs\n"_s);
+  QSignalSpy messages(&editing.controller(), &EditorController::notified);
+
+  editing.workspace().setNotePath(u"other.md"_s);
+
+  QTRY_COMPARE(editing.workspace().notePath(), u"other.md"_s);
+  QVERIFY(workerIsIdle(editing.workspace()));
+  const QStringList copies = conflictCopiesIn(data, *repository);
+  QCOMPARE(copies.size(), 1);
+  QCOMPARE(messages.count(), 1);
+  QVERIFY(messages.constFirst().constFirst().toString().contains(
+      copies.constFirst()));
 }
 
 QTEST_MAIN(tst_EditorController)

@@ -557,6 +557,12 @@ void EditorController::takeResult(
     const NoteEdit &edit, int load,
     const std::expected<std::variant<NoteStamp, ConflictCopy>, QString>
         &result) {
+  const auto *copy = result ? std::get_if<ConflictCopy>(&*result) : nullptr;
+  // Also for a note that the editor left, which shows no conflict.
+  if (copy != nullptr) {
+    Q_EMIT notified(tr("%1 changed outside the app, so your text went to %2")
+                        .arg(edit.path, copy->path));
+  }
   if (load != m_note.load) {
     if (!result) {
       Q_EMIT failed(result.error());
@@ -567,24 +573,10 @@ void EditorController::takeResult(
   if (!result) {
     m_failed = true;
     Q_EMIT failed(result.error());
-  } else if (const auto *copy = std::get_if<ConflictCopy>(&*result)) {
-    NoteFile file = edit.file;
-    file.stamp = copy->stamp;
-    m_copy = HeldNote{.load = m_note.load,
-                      .repository = m_note.repository,
-                      .path = copy->path,
-                      .file = file,
-                      .savedText = edit.text};
-    Q_EMIT readOnlyChanged();
+  } else if (copy != nullptr) {
+    takeConflictCopy(edit, *copy);
   } else {
-    m_failed = false;
-    HeldNote &saved = m_copy && edit.path == m_copy->path ? *m_copy : m_note;
-    saved.savedText = edit.text;
-    // A save on its way starts from the stamp that it knows, and the worker
-    // takes it as the stamp of the save before it.
-    if (m_saving == 0) {
-      saved.file.stamp = std::get<NoteStamp>(*result);
-    }
+    takeSave(edit, std::get<NoteStamp>(*result));
   }
   // The text that the user typed while a save that went to a conflict copy
   // was on its way.
@@ -595,6 +587,29 @@ void EditorController::takeResult(
     follow();
   }
   updateState();
+}
+
+void EditorController::takeConflictCopy(const NoteEdit &edit,
+                                        const ConflictCopy &copy) {
+  NoteFile file = edit.file;
+  file.stamp = copy.stamp;
+  m_copy = HeldNote{.load = m_note.load,
+                    .repository = m_note.repository,
+                    .path = copy.path,
+                    .file = file,
+                    .savedText = edit.text};
+  Q_EMIT readOnlyChanged();
+}
+
+void EditorController::takeSave(const NoteEdit &edit, const NoteStamp &stamp) {
+  m_failed = false;
+  HeldNote &saved = m_copy && edit.path == m_copy->path ? *m_copy : m_note;
+  saved.savedText = edit.text;
+  // A save on its way starts from the stamp that it knows, and the worker
+  // takes it as the stamp of the save before it.
+  if (m_saving == 0) {
+    saved.file.stamp = stamp;
+  }
 }
 
 void EditorController::documentChanged() {

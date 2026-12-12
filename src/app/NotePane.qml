@@ -336,6 +336,7 @@ Page {
                 workspace: pane.workspace
                 configuration: pane.configuration
                 onFailed: message => pane.failed(message)
+                onNotified: message => pane.notified(message)
                 onFindRequested: pane.openFind()
             }
         }

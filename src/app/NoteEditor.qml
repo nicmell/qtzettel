@@ -37,6 +37,7 @@ Item {
     }
 
     signal failed(message: string)
+    signal notified(message: string)
     // The user asked for the find bar.
     signal findRequested
 
@@ -181,6 +182,7 @@ Item {
         configuration: noteEditor.configuration
         editor: sourceText
         onFailed: message => noteEditor.failed(message)
+        onNotified: message => noteEditor.notified(message)
         onTriggered: (kind, position) => noteEditor.openPicker(kind, position, position + 2)
     }
 

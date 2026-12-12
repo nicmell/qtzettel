@@ -133,6 +133,8 @@ Q_SIGNALS:
   // EDIT-15: the user typed the trigger of `kind`, whose text starts at
   // `position`.
   void triggered(int kind, int position);
+  // NOTE-20: a save went to a conflict copy, which the message names.
+  void notified(const QString &message);
   void failed(const QString &message);
 
 private:
@@ -159,6 +161,8 @@ private:
   void takeResult(const NoteEdit &edit, int load,
                   const std::expected<std::variant<NoteStamp, ConflictCopy>,
                                       QString> &result);
+  void takeConflictCopy(const NoteEdit &edit, const ConflictCopy &copy);
+  void takeSave(const NoteEdit &edit, const NoteStamp &stamp);
   void documentChanged();
   // EDIT-15: after a change that added the text of `inserted`.
   void detectTrigger(TextRange inserted);
