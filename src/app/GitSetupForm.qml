@@ -9,6 +9,7 @@ import QtUiLib.Theme
 ColumnLayout {
     id: form
 
+    required property GitHubController github
     readonly property bool complete: urlField.text.trim() !== ""
     readonly property MapTokens maps: Theme.maps as MapTokens
 
@@ -26,6 +27,11 @@ ColumnLayout {
     }
 
     spacing: form.maps.spacing.margin.marginXS
+    // The committer of the GitHub account is a first value.
+    Component.onCompleted: {
+        committerNameField.text = form.github.name !== "" ? form.github.name : form.github.login;
+        committerEmailField.text = form.github.email;
+    }
 
     FieldLabel {
         text: qsTr("Remote URL")

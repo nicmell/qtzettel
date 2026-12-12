@@ -1,4 +1,6 @@
 #include "appconfiguration.h"
+#include "githubclient.h"
+#include "githubcontroller.h"
 #include "gitlibrary.h"
 #include "secretstore.h"
 #include "synccontroller.h"
@@ -9,6 +11,7 @@
 #include <QApplication>
 #include <QDateTime>
 #include <QDir>
+#include <QNetworkAccessManager>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
 #include <QStandardPaths>
@@ -38,6 +41,13 @@ int main(int argc, char *argv[]) {
   AppConfiguration configuration(
       QDir(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation))
           .filePath(u"QtZettel.ini"_s));
+  QNetworkAccessManager network;
+  GitHubController github({.workspace = &workspace,
+                           .service = &service,
+                           .sync = &sync,
+                           .secrets = &secrets,
+                           .configuration = &configuration,
+                           .client = GitHubClient(&network)});
   // The window goes before the objects that it shows.
   QQmlApplicationEngine engine;
   QObject::connect(
@@ -46,7 +56,8 @@ int main(int argc, char *argv[]) {
   engine.setInitialProperties(
       {{u"workspace"_s, QVariant::fromValue(&workspace)},
        {u"configuration"_s, QVariant::fromValue(&configuration)},
-       {u"sync"_s, QVariant::fromValue(&sync)}});
+       {u"sync"_s, QVariant::fromValue(&sync)},
+       {u"github"_s, QVariant::fromValue(&github)}});
   engine.loadFromModule(u"QtZettel"_s, u"Main"_s);
   return QApplication::exec();
 }

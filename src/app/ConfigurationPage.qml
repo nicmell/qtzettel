@@ -16,6 +16,8 @@ Page {
     signal closeRequested
     // SNIP-03
     signal snippetsRequested
+    // GH-01
+    signal gitHubRequested
 
     function withoutKey(removed: string): list<string> {
         const keys = page.configuration.attributeKeys;
@@ -389,6 +391,22 @@ Page {
                 objectName: "snippetsButton"
                 text: qsTr("Edit")
                 onClicked: page.snippetsRequested()
+            }
+
+            SectionTitle {
+                text: qsTr("GitHub")
+            }
+
+            Label {
+                text: qsTr("Account and personal access token")
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+
+            Button {
+                objectName: "gitHubButton"
+                text: qsTr("Open")
+                onClicked: page.gitHubRequested()
             }
 
             SectionTitle {

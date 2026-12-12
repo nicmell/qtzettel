@@ -12,10 +12,15 @@ Page {
     id: page
 
     required property SyncController sync
+    required property GitHubController github
+    // The name of a new repository on GitHub.
+    property string repositoryTitle
     readonly property MapTokens maps: Theme.maps as MapTokens
 
     signal closeRequested
     signal logRequested
+    // GH-01: the user asked for the account page.
+    signal gitHubRequested
 
     objectName: "syncPage"
 
@@ -67,10 +72,20 @@ Page {
                 Layout.fillWidth: true
             }
 
+            // GH-06
+            Button {
+                objectName: "syncSignIn"
+                visible: page.sync.configured && page.sync.usesGitHub && !page.github.signedIn
+                role: Button.Accent
+                text: qsTr("Sign in to GitHub")
+                onClicked: page.gitHubRequested()
+            }
+
             // NFR-01: no sync before the user sets a remote.
             GitSetupForm {
                 id: setupForm
 
+                github: page.github
                 visible: !page.sync.configured
                 Layout.fillWidth: true
             }
@@ -82,6 +97,14 @@ Page {
                 role: Button.Accent
                 text: qsTr("Connect to a Git remote")
                 onClicked: actions.connectRemote(setupForm.setup())
+            }
+
+            // GH-05
+            Button {
+                objectName: "publishButton"
+                visible: !page.sync.configured
+                text: qsTr("Publish to GitHub")
+                onClicked: publishDialog.ask(page.repositoryTitle)
             }
 
             Label {
@@ -173,6 +196,13 @@ Page {
         id: resetDialog
 
         sync: page.sync
+    }
+
+    PublishDialog {
+        id: publishDialog
+
+        github: page.github
+        onSignInRequested: page.gitHubRequested()
     }
 
     // The intervals of SYNC-05 as the values of a ComboBox, with their text.

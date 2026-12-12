@@ -43,6 +43,8 @@ enum class CredentialKind {
   None,
   // A password or a token, with the user name.
   Password,
+  // GH-06: the token of the GitHub account, with its login as the user name.
+  GitHub,
 };
 
 // SYNC-03

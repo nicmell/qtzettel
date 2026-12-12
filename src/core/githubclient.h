@@ -1,5 +1,6 @@
 #pragma once
 
+#include "gitcredentials.h"
 #include "secretstore.h"
 
 #include <QCoreApplication>
@@ -89,3 +90,7 @@ GitHubResult<GitHubAccount> signInToGitHub(const GitHubClient &client,
                                            const QString &token);
 // GH-02: removes the token from `store`.
 QFuture<std::expected<void, QString>> signOutOfGitHub(SecretStore &store);
+// GH-06: the login of a remote of the kind CredentialKind::GitHub: `userName`
+// with the token in `store`. Fails when `store` has no token.
+QFuture<std::expected<GitLogin, QString>> gitHubLogin(SecretStore &store,
+                                                      const QString &userName);

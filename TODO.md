@@ -49,9 +49,9 @@ starts.
   - [x] Step 25: credentials and `SecretStore`
   - [x] Step 28: `SyncService`
   - [x] Step 29: sync interface
-- [ ] Phase 8: GitHub (`plans/phase-8-github.md`)
+- [x] Phase 8: GitHub (`plans/phase-8-github.md`)
   - [x] Step 30: `GitHubClient`
-  - [ ] Step 31: GitHub interface
+  - [x] Step 31: GitHub interface
 - [ ] Phase 9: SSH (`plans/phase-9-ssh.md`)
   - [ ] Step 26: `KeyManager`
   - [ ] Step 27: SSH transport and interface

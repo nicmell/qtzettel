@@ -18,6 +18,8 @@ Page {
     signal closeRequested
     // REPO-01: the user chose the kind "Git clone" for the new repository.
     signal cloneRequested(title: string)
+    // GH-04: the user asked for a repository of GitHub to clone.
+    signal gitHubRequested
 
     // Copies the settings that the editor read into the fields, one time.
     function fill() {
@@ -126,6 +128,16 @@ Page {
                 visible: form.repositoryId === ""
                 model: [qsTr("Private"), qsTr("Git clone")]
                 Layout.fillWidth: true
+            }
+
+            Button {
+                objectName: "chooseFromGitHub"
+                visible: form.repositoryId === "" && kindBox.currentIndex === 1
+                text: qsTr("Choose from GitHub")
+                onClicked: {
+                    form.gitHubRequested();
+                    form.closeRequested();
+                }
             }
 
             TextField {

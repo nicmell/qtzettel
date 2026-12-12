@@ -30,6 +30,9 @@ constexpr QAnyStringView coloringKey = u"editor/coloring";
 constexpr QAnyStringView triggersKey = u"editor/triggers";
 constexpr QAnyStringView linkStyleKey = u"editor/linkStyle";
 constexpr QAnyStringView linksFromRootKey = u"editor/linksFromRoot";
+constexpr QAnyStringView gitHubLoginKey = u"github/login";
+constexpr QAnyStringView gitHubNameKey = u"github/name";
+constexpr QAnyStringView gitHubEmailKey = u"github/email";
 
 // Q-28
 constexpr int defaultAutoSavePause = 2000;
@@ -343,4 +346,16 @@ NoteOrder AppConfiguration::noteOrder() const {
   return {.key = coreKeyOf(m_sortKey),
           .direction =
               m_sortDescending ? Qt::DescendingOrder : Qt::AscendingOrder};
+}
+
+GitHubAccount AppConfiguration::gitHubAccount() const {
+  return {.login = m_settings.value(gitHubLoginKey).toString(),
+          .name = m_settings.value(gitHubNameKey).toString(),
+          .email = m_settings.value(gitHubEmailKey).toString()};
+}
+
+void AppConfiguration::setGitHubAccount(const GitHubAccount &account) {
+  m_settings.setValue(gitHubLoginKey, account.login);
+  m_settings.setValue(gitHubNameKey, account.name);
+  m_settings.setValue(gitHubEmailKey, account.email);
 }

@@ -310,3 +310,19 @@ GitHubResult<GitHubAccount> signInToGitHub(const GitHubClient &client,
 QFuture<std::expected<void, QString>> signOutOfGitHub(SecretStore &store) {
   return store.remove(gitHubTokenKey());
 }
+
+QFuture<std::expected<GitLogin, QString>> gitHubLogin(SecretStore &store,
+                                                      const QString &userName) {
+  return store.read(gitHubTokenKey())
+      .then([userName](const std::expected<QString, QString> &token)
+                -> std::expected<GitLogin, QString> {
+        if (!token) {
+          return std::unexpected(token.error());
+        }
+        if (token->isEmpty()) {
+          return std::unexpected(GitHubClient::tr(
+              "The app has no GitHub token. Sign in to GitHub again"));
+        }
+        return GitLogin{.userName = userName, .password = *token};
+      });
+}

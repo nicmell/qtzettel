@@ -11,6 +11,7 @@ ApplicationWindow {
     required property Workspace workspace
     required property AppConfiguration configuration
     required property SyncController sync
+    required property GitHubController github
     readonly property bool compact: width < 600
     readonly property bool expanded: width >= 900
     readonly property bool rightPanelFixed: width >= 1200
@@ -190,6 +191,7 @@ ApplicationWindow {
                 cloneDialog.repositoryTitle = title;
                 cloneDialog.open();
             }
+            onGitHubRequested: gitHubPicker.open()
         }
     }
 
@@ -198,8 +200,11 @@ ApplicationWindow {
 
         SyncPage {
             sync: window.sync
+            github: window.github
+            repositoryTitle: window.workspace.repositoryTitle
             onCloseRequested: pages.pop()
             onLogRequested: pages.push(syncLogPage)
+            onGitHubRequested: pages.push(gitHubAccountPage)
         }
     }
 
@@ -232,6 +237,37 @@ ApplicationWindow {
         id: cloneDialog
 
         sync: window.sync
+        github: window.github
+        onGitHubCloneFailed: message => window.report(message)
+    }
+
+    GitHubRepositoryPicker {
+        id: gitHubPicker
+
+        github: window.github
+        onSignInRequested: window.showPage(gitHubAccountPage)
+        onAccepted: cloneDialog.showProgress()
+    }
+
+    Component {
+        id: gitHubAccountPage
+
+        GitHubAccountPage {
+            github: window.github
+            onCloseRequested: pages.pop()
+        }
+    }
+
+    Connections {
+        target: window.github
+
+        function onFailed(message: string) {
+            window.report(message);
+        }
+
+        function onPublished() {
+            window.notify(qsTr("Published to GitHub"));
+        }
     }
 
     SyncStoppedDialog {
@@ -256,6 +292,7 @@ ApplicationWindow {
             configuration: window.configuration
             onCloseRequested: pages.pop()
             onSnippetsRequested: pages.push(snippetsPage)
+            onGitHubRequested: pages.push(gitHubAccountPage)
         }
     }
 

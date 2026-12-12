@@ -1,6 +1,7 @@
 #include "syncservice.h"
 
 #include "apppaths.h"
+#include "githubclient.h"
 
 #include <QDir>
 #include <QFile>
@@ -462,6 +463,9 @@ SyncService::reset(QUuid repository, const GitResetPlan &plan) {
 QFuture<std::expected<GitLogin, QString>>
 SyncService::loginOf(const Slot &slot) {
   const SyncSettings &sync = slot.repository.sync;
+  if (sync.credential == CredentialKind::GitHub) {
+    return gitHubLogin(*m_context.secrets, sync.userName);
+  }
   if (sync.credential != CredentialKind::Password) {
     return QtFuture::makeReadyValueFuture(
         std::expected<GitLogin, QString>(GitLogin{}));

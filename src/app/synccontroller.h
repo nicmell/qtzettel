@@ -22,8 +22,10 @@
 // log, the setup of a remote, the clone of a new repository and the reset.
 // QML calls the actions through SyncActions.
 //
-// A setup is a map with the keys url, branch, userName, password,
-// committerName, committerEmail and commitMessage. A missing key is empty.
+// A setup is a map with the keys url, branch, userName, password, credential,
+// committerName, committerEmail and commitMessage. A missing key is empty. The
+// credential "github" takes the token of the GitHub account in place of the
+// password.
 class SyncController : public QObject {
   Q_OBJECT
   QML_ELEMENT
@@ -49,6 +51,7 @@ class SyncController : public QObject {
   Q_PROPERTY(QStringList logLines READ logLines NOTIFY changed FINAL)
   Q_PROPERTY(QStringList resetFiles READ resetFiles NOTIFY resetPlanned FINAL)
   Q_PROPERTY(bool cloning READ isCloning NOTIFY cloningChanged FINAL)
+  Q_PROPERTY(bool usesGitHub READ usesGitHub NOTIFY changed FINAL)
 
 public:
   enum class State {
@@ -89,6 +92,8 @@ public:
   // The files of the last plan of a reset.
   [[nodiscard]] QStringList resetFiles() const;
   [[nodiscard]] bool isCloning() const;
+  // GH-06: the remote takes the token of the GitHub account.
+  [[nodiscard]] bool usesGitHub() const;
 
   // SYNC-04
   void syncNow();
@@ -119,6 +124,12 @@ private:
   [[nodiscard]] QUuid current() const;
   [[nodiscard]] SyncSettings settings() const;
   void saveSettings(const SyncSettings &sync);
+  // The login of the clone of `repository` with `sync`. Keeps `password`
+  // in the SecretStore.
+  QFuture<std::expected<GitLogin, QString>>
+  loginFor(QUuid repository, const SyncSettings &sync, const QString &password);
+  void startClone(QUuid repository, const SyncSettings &sync,
+                  const GitLogin &login);
   // Removes the repository of a failed clone, and its secret.
   void dropClone(QUuid repository, const QString &message);
 
