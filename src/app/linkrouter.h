@@ -46,6 +46,9 @@ Q_SIGNALS:
   void spoilerRequested(int spoiler);
   // Q-06: a link names no note, and the note `title` can be made.
   void noteOffered(const QString &title);
+  // LINK-05: a link showed a folder in the notes list, also the folder that
+  // the list showed before.
+  void folderShown();
   void failed(const QString &message);
 
 private:

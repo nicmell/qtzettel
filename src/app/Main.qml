@@ -131,6 +131,11 @@ ApplicationWindow {
             onFailed: message => window.report(message)
             onNotified: message => window.notify(message)
             onRightPanelRequested: shell.rightPanelOpen = true
+            // LINK-05: under 600 px the list shows only with no note open.
+            onFolderShown: {
+                if (window.compact)
+                    window.workspace.notePath = "";
+            }
         }
 
         Rectangle {

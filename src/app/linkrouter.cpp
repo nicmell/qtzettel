@@ -118,6 +118,7 @@ void LinkRouter::openTarget(const QString &target) {
   // LINK-05
   case LinkKind::Folder:
     m_workspace->setFolder(link.path);
+    Q_EMIT folderShown();
     break;
   case LinkKind::Outside:
     openOutside(link.path);

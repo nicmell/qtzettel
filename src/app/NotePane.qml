@@ -19,6 +19,8 @@ Page {
     signal rightPanelRequested
     // NOTE-03: phase 5 opens edit mode.
     signal editRequested
+    // LINK-05
+    signal folderShown
     signal failed(message: string)
     signal notified(message: string)
 
@@ -217,6 +219,7 @@ Page {
             Layout.fillWidth: true
             Layout.fillHeight: true
             onEditRequested: pane.editRequested()
+            onFolderShown: pane.folderShown()
             onFailed: message => pane.failed(message)
             onNotified: message => pane.notified(message)
         }

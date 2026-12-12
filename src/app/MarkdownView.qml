@@ -29,6 +29,8 @@ ListView {
 
     // NOTE-03: phase 5 opens edit mode.
     signal editRequested
+    // LINK-05
+    signal folderShown
     signal failed(message: string)
     signal notified(message: string)
 
@@ -234,6 +236,7 @@ ListView {
             createDialog.noteTitle = title;
             createDialog.open();
         }
+        onFolderShown: view.folderShown()
         onFailed: message => view.failed(message)
     }
 

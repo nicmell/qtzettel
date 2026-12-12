@@ -337,6 +337,7 @@ private Q_SLOTS:
   void renameKeepsThePlaceInTheNote();
   void taskTapKeepsThePlaceInATallRow();
   void taskOfAnImageShowsItsCheckbox();
+  void folderLinkToTheShownFolderShowsTheList();
   void saveShots_data();
   void saveShots();
 };
@@ -1542,6 +1543,32 @@ void tst_App::taskOfAnImageShowsItsCheckbox() {
   QVERIFY(view);
   QTRY_COMPARE(view->property("count").toInt(), 1);
   QTRY_COMPARE(itemsNamed(view, u"taskBox"_s).size(), 1);
+}
+
+void tst_App::folderLinkToTheShownFolderShowsTheList() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"Projects/plan.md"_s, "# Plan\n"));
+  QVERIFY(data.put(*repository, u"note.md"_s, "[[Projects/]]\n"));
+  App app(data);
+  QQuickWindow *window = app.load({390, 844});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+  app.workspace().setFolder(u"Projects"_s);
+  QQuickItem *view = viewOfNote(app, window, u"note.md"_s);
+  QVERIFY(view);
+  QTRY_COMPARE(view->property("count").toInt(), 1);
+  QQuickItem *row = rowAt(view, 0);
+  QVERIFY(row);
+  auto *text = row->findChild<QQuickItem *>(u"rowText"_s);
+  QVERIFY(text);
+
+  QVERIFY(clickLink(window, text));
+
+  QTRY_COMPARE(app.workspace().notePath(), QString());
 }
 
 void tst_App::saveShots_data() {
