@@ -1,16 +1,33 @@
-# Phase 9: closing
+# Phase 10: closing
 
 ## Goal
 
 After this phase, each screen is correct at the width of a phone and in both color schemes. The
-README gives the numbers of the measures for scan, search and large files. These are steps 32 and 33 of the
-version 1 plan.
+README gives the numbers of the measures for scan, search and large files. Two fixes of QtUiLib
+land first. These are steps 32 and 33 of the version 1 plan, with one step before them.
 
 ## Before you start
 
-- Phases 0 to 8 are merged.
+- Phases 0 to 8 are merged, and phase 9 is in review. The lead corrects this plan at the fork
+  from the report of phase 9.
+- The branch `phase-10-closing` starts from the tip of phase 9, in the main checkout. Before each
+  step, run `git fetch origin`, and merge `origin/main` if it has new commits.
 - Decisions that apply: D16 and D17.
 - Read the reports of phases 2, 4, 5, 6 and 7. They hold the first numbers.
+
+## Step 31a: fixes of QtUiLib
+
+A change to QtUiLib lands in its own repository first, as `CLAUDE.md` says. Follow the rules in
+the `CLAUDE.md` of QtUiLib. Then move the submodule, and run `npm ci --omit=dev` in
+`external/qtuilib` again in each lane.
+
+| Fix | Bug that its test catches |
+|---|---|
+| The label of `Toast` and the delegate of `ComboBox` set `textFormat: Text.PlainText` | A file name or a title with markup, such as `<b>x</b>`, shows as rich text |
+| The fonts of Lato register before the first control exists | Qt warns "missing font family Lato" once for each process, because the first control measures the font before the `FontLoader`s of `ApplicationWindow` run |
+
+After the move of the submodule, `tst_app` no longer needs to turn off the rule
+`qt.qpa.fonts.warning`. Remove that line.
 
 ## Requirements
 
@@ -50,8 +67,8 @@ Screens:
 - A note in edit mode, with the toolbar, a picker, the find bar and focus mode.
 - Search results, and the tags page.
 - The repositories page and the form, the configuration page, the recycle bin.
-- Git setup, the sync page, the log, the commits, the key manager, the GitHub account page and
-  the repository picker.
+- Git setup, the sync page, the log, the key manager, the GitHub account page and the repository
+  picker.
 - Each dialog: new note, rename, delete, note information, conflict copy, sync stopped, host key.
 
 ### Tests
@@ -92,17 +109,20 @@ Add a program `tests/bench_core.cpp` that prints these numbers:
 | List of a folder with 1,000 notes, each sort key | Under 50 ms |
 | Read, parse and build the view model of a note of 5 MB | Report the number |
 | Open a note of 5 MB in the editor, to the first paint | Report the number |
+| Scan of a repository with one note of 200 MB, on the desktop and on the emulator | Report the number. The scan has no size limit for a note |
+| Build of the sidebar with 1,000 tags, and its rebuild after one `notesChanged` | Report the number |
 
 The program is not a test of the gate. Run it by hand on a release build.
 
 If a number misses its target, find the cause with a profiler first. If the fix is small, do it
 in this step. In the other case, write the cause and a proposal in the report.
 
-Also measure these by hand, and write what you see:
+The sidebar builds every attribute row in a `Repeater`, and rebuilds all of them on each
+`repositoryChanged` and `notesChanged`. Each step of the SpinBox of `Workspace::setBinExpiryDays`
+emits `repositoryChanged`. If the rebuild with 1,000 tags is slow, this is the first cause to
+look at.
 
-- Scroll of the notes list with 1,000 rows, in each layout.
-- Scroll of a long note in view mode.
-- Typing in a note of 5 MB.
+The measures by hand of scroll and typing are not in version 1.
 
 Write the numbers in a section "Measures" of `README.md`, with the date and the machine.
 
@@ -132,6 +152,11 @@ Write this list in the report, with what you learned. It is the input for the ne
 - The editor toolbar above the on-screen keyboard.
 - Sync in the background, with its conditions and notifications.
 - The Back button on the main screen, and the permission requests.
+- `QCollator` has no ICU on Android, and bionic compares code points. A sort by title gives Adam,
+  Zoe, Émile (measured on the emulator on 2026-12-12). `accentedTitleSortsWithItsLetter` has
+  `QEXPECT_FAIL` on Android. Options: `java.text.Collator` through JNI, or a key of our own with
+  no accents.
+- The generation of ECDSA and RSA keys, if a user asks for it.
 
 ## Report back
 

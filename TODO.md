@@ -41,19 +41,21 @@ starts.
   - [ ] Step 19: coloring in edit mode
   - [ ] Step 20: toolbar
   - [ ] Step 21: triggers, pickers and links
-  - [ ] Step 22: second window
 - [ ] Phase 6: search (`plans/phase-6-search.md`)
-  - [ ] Step 23: search interface
-- [ ] Phase 7: Git (`plans/phase-7-git.md`)
+  - [ ] Step 23a: one owner for the workspace of the models
+  - [ ] Step 23b: search interface
+- [ ] Phase 7: Git over HTTPS (`plans/phase-7-git.md`)
   - [ ] Step 24: `GitRepository`
   - [ ] Step 25: credentials and `SecretStore`
-  - [ ] Step 26: `KeyManager`
-  - [ ] Step 27: SSH transport
   - [ ] Step 28: `SyncService`
   - [ ] Step 29: sync interface
 - [ ] Phase 8: GitHub (`plans/phase-8-github.md`)
   - [ ] Step 30: `GitHubClient`
   - [ ] Step 31: GitHub interface
-- [ ] Phase 9: closing (`plans/phase-9-closing.md`)
+- [ ] Phase 9: SSH (`plans/phase-9-ssh.md`)
+  - [ ] Step 26: `KeyManager`
+  - [ ] Step 27: SSH transport and interface
+- [ ] Phase 10: closing (`plans/phase-10-closing.md`)
+  - [ ] Step 31a: fixes of QtUiLib
   - [ ] Step 32: small screens
   - [ ] Step 33: measures

@@ -165,7 +165,7 @@ themes, fonts, shortcut remapping, languages and plugins.
 | D7 | Code coloring | Not in version 1. Code blocks use a monospace font with no colors |
 | D8 | Maps | Not in version 1. A map image does not load, so the viewer shows its alt text |
 | D9 | Emoji aliases and read aloud | Not in version 1 |
-| D10 | SSH | In version 1, with libssh2 and OpenSSL. A key manager for SSH keys |
+| D10 | SSH | In version 1, with libssh2 and OpenSSL. A key manager for SSH keys. Phase 9, after the sync over HTTPS and GitHub |
 | D11 | GitHub access | A personal access token only. No OAuth flow |
 | D12 | Secrets | QtKeychain 0.18.0 as a submodule |
 | D13 | libgit2 | Tag v1.9.7, static, no tests, no CLI, HTTPS through SecureTransport on macOS and through OpenSSL on Android |
@@ -176,7 +176,7 @@ themes, fonts, shortcut remapping, languages and plugins.
 | D18 | Configuration folder | `.qtzettel` in the repository root, with the JSON file `config.json`. The app does not read the folder of the reference app |
 | D19 | OpenSSL | OpenSSL 3 from Homebrew on macOS, found with `find_package(OpenSSL)`. On Android, the OpenSSL 3 of android_openssl of KDAB in the SDK: Qt Network loads the same libraries. The project builds no OpenSSL |
 | D20 | SSH host keys | A `known_hosts` file of the app. The app asks the user at the first connection. A changed key stops the sync |
-| D21 | Key types | ED25519, ECDSA and RSA. No DSA |
+| D21 | Key types | ED25519, ECDSA and RSA. No DSA. The key manager generates ED25519 keys only |
 
 ## Architecture
 
@@ -299,11 +299,12 @@ The touch gestures stay active on desktop, for the Android version.
 | `phase-2-markdown-and-index.md` | 7 to 11 | phase 1 |
 | `phase-3-explorer-and-navigation.md` | 12 to 14 | phase 2 |
 | `phase-4-viewer.md` | 15 to 17 | phase 3 |
-| `phase-5-editor.md` | 18 to 22 | phase 4 |
-| `phase-6-search.md` | 23 | phase 3. It can run before phase 4 |
-| `phase-7-git.md` | 24 to 29 | phase 5 |
+| `phase-5-editor.md` | 18 to 21 | phase 4 |
+| `phase-6-search.md` | 23a, 23b | phase 3. It can run before phase 4 |
+| `phase-7-git.md` | 24, 25, 28, 29 | phase 5 |
 | `phase-8-github.md` | 30, 31 | phase 7 |
-| `phase-9-closing.md` | 32, 33 | all phases |
+| `phase-9-ssh.md` | 26, 27 | phase 8 |
+| `phase-10-closing.md` | 31a, 32, 33 | all phases |
 | `storagekit.md` part B | none | Before the Android version, not before version 1 |
 
 The types and functions in a plan are a starting design. The phase that builds a type decides its
