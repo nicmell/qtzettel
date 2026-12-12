@@ -34,7 +34,6 @@
 #include <QJsonObject>
 #include <QKeySequence>
 #include <QList>
-#include <QLoggingCategory>
 #include <QMetaMethod>
 #include <QMetaObject>
 #include <QNetworkAccessManager>
@@ -559,20 +558,20 @@ private:
 };
 
 void tst_App::initTestCase() {
-  // QtUiLib registers Lato after the first controls of a window measure it,
-  // so the first window makes Qt look for the family (35 to 45 ms) and warn.
-  QLoggingCategory::setFilterRules(u"qt.qpa.fonts.warning=false"_s);
   QQuickStyle::setStyle(u"QtUiLib"_s);
   QVERIFY(m_emptyGitConfiguration.isValid());
   QVERIFY(isolateGitConfiguration(m_emptyGitConfiguration.path()));
 }
 
 void tst_App::init() {
-  // Each warning fails the test but one: under load, Qt warns this when an
-  // animation of a control stops (3 of 360 runs of openedNoteStartsAtItsTop
-  // with 12 runs at a time).
+  // Each warning fails the test but two: under load, Qt warns the first when
+  // an animation of a control stops (3 of 360 runs of openedNoteStartsAtItsTop
+  // with 12 runs at a time). On macOS the offscreen platform has no font
+  // family "Sans Serif", and Qt warns the second once.
   QTest::failOnWarning(QRegularExpression(
-      u"^(?!QUnifiedTimer::stopAnimationDriver: driver is not running$)"_s));
+      uR"(^(?!QUnifiedTimer::stopAnimationDriver: driver is not running$|)"
+      uR"(Populating font family aliases took \d+ ms\. )"
+      uR"(Replace uses of missing font family "Sans Serif"))"_s));
 }
 
 void tst_App::mainWindowLoadsWithoutWarnings() {
