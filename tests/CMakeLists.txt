@@ -19,6 +19,24 @@ target_link_libraries(tst_libraries PRIVATE qtzettel_core git2 md4c Qt6::Test)
 qtzettel_checks(tst_libraries)
 qtzettel_add_test(tst_libraries)
 
+if(QTZETTEL_LINT)
+    qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/testhelpers.h)
+endif()
+
+function(qtzettel_core_test name)
+    qt_add_executable(${name} ${name}.cpp)
+    target_link_libraries(${name} PRIVATE qtzettel_core Qt6::Test)
+    qtzettel_checks(${name})
+    qtzettel_add_test(${name})
+endfunction()
+
+qtzettel_core_test(tst_dateformatter)
+qtzettel_core_test(tst_filenames)
+qtzettel_core_test(tst_notestore)
+qtzettel_core_test(tst_recyclebin)
+qtzettel_core_test(tst_repositoryconfig)
+qtzettel_core_test(tst_repositoryregistry)
+
 add_test(NAME qmlpreview-maps-app-qml COMMAND ${CMAKE_COMMAND}
     -DRSP=$<TARGET_PROPERTY:QtZettel,BINARY_DIR>/.rcc/qmlpreview/$<CONFIG>/QtZettel.rsp
     -DSOURCE_DIR=${PROJECT_SOURCE_DIR}/src/app

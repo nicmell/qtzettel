@@ -11,17 +11,17 @@ Each phase is one branch and one pull request. The branch has the name of the pl
 The lead session:
 
 1. Makes sure that the plan agrees with the code and with the reports of the phases before it.
-2. Gives the plan to the owner for review. Then it gives each step to the coder agent.
-3. Reads the commit of each step and the output of its checks.
-4. After the last step, starts the review agents on the branch. It gives their findings to the
-   coder agent.
-5. Opens the pull request with the report of the phase, and merges it into `main` with a merge
+   The report of a phase is the description of its pull request.
+2. Gives the plan to the owner for review. Then it gives the whole plan to the coder agent.
+3. After the last step, reads the commits and the output of their checks, and starts the review
+   agents on the branch. It gives the findings that hold to the coder agent.
+4. Opens the pull request with the report of the phase, and merges it into `main` with a merge
    commit.
 
 The coder agent:
 
 1. Reads `CLAUDE.md`, then this file, then the plan of the phase.
-2. Does the steps of the plan in order. Each step is one commit on the branch.
+2. Does all the steps of the plan in order, in one run. Each step is one commit on the branch.
 3. Writes the tests of a step before its code. Each test in a plan names the bug that it catches.
 4. Runs `cmake --workflow --preset gate` before each commit. The pre-push hook runs it too.
 5. Ticks the step in `TODO.md`, as its first lines say.
