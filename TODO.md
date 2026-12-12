@@ -22,12 +22,12 @@ starts.
   - [x] Excluded paths through `QRegularExpression::wildcardToRegularExpression()`
   - [x] `.qtzettel/config.json` through `QJsonDocument`
   - [x] Notes in UTF-16 and UTF-32
-- [ ] Phase 2: Markdown and index (`plans/phase-2-markdown-and-index.md`)
+- [x] Phase 2: Markdown and index (`plans/phase-2-markdown-and-index.md`)
   - [x] Step 7: `MarkdownParser` and `Frontmatter`
   - [x] Step 8: `NoteMetadata`
   - [x] Step 9: `NoteIndex` and `LocalState`
   - [x] Step 10: `LinkResolver` and backlinks
-  - [ ] Step 11: `SearchQuery`
+  - [x] Step 11: `SearchQuery`
 - [ ] Phase 3: explorer and navigation (`plans/phase-3-explorer-and-navigation.md`)
   - [ ] Step 12: the notes list
   - [ ] Step 13: actions on the list

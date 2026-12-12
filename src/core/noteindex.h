@@ -7,8 +7,10 @@
 #include "notestore.h"
 #include "repository.h"
 #include "repositoryconfig.h"
+#include "searchquery.h"
 #include "sqlconnection.h"
 
+#include <QChar>
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QList>
@@ -57,6 +59,17 @@ struct TagCount {
   int notes = 0;
 };
 
+// The marks around each match in the snippet of a search result.
+inline constexpr QChar snippetMatchStart = u'\u0002';
+inline constexpr QChar snippetMatchEnd = u'\u0003';
+
+struct SearchResult {
+  IndexedNote note;
+  // A part of the text of the note with a match, from the FTS5 function
+  // snippet(). Empty for a search with no word.
+  QString snippet;
+};
+
 // D5: the SQLite index of the notes of a repository, in AppPaths::index() of
 // the data folder. The notes are the source of truth (GEN-09), so a delete of
 // the file loses nothing. The index works on the thread that opens it.
@@ -93,6 +106,11 @@ public:
   // LINK-14: the other notes with a link that resolves to the note at `path`.
   [[nodiscard]] std::expected<QList<IndexedNote>, QString>
   backlinks(const QString &path) const;
+  // SRCH-06 and SRCH-07: the notes of `folder` and of its subfolders that meet
+  // `query`.
+  [[nodiscard]] std::expected<QList<SearchResult>, QString>
+  search(const SearchQuery &query, const QString &folder, NoteOrder order,
+         const OpenCounts &openCounts) const;
   // A resolver for the notes of the index. LINK-11 and REPO-18: an excluded
   // note is not in the index, so a link to it is invalid.
   [[nodiscard]] std::expected<LinkResolver, QString> linkResolver() const;

@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <array>
+#include <functional>
 #include <optional>
 #include <utility>
 
@@ -435,15 +436,93 @@ private:
   QCollator m_collator;
 };
 
-// A stable sort: notes that compare equal keep the order of their paths.
-void sortNotes(QList<IndexedNote> &notes, NoteOrder order,
-               const OpenCounts &openCounts) {
+// A stable sort of the notes that `projection` gives for `items`: items that
+// compare equal keep their order.
+template <typename Item, typename Projection>
+void sortByOrder(QList<Item> &items, NoteOrder order,
+                 const OpenCounts &openCounts, Projection projection) {
   const NoteComparison compare(order.key, openCounts);
   const int sign = order.direction == Qt::AscendingOrder ? 1 : -1;
-  std::ranges::stable_sort(notes, [&compare, sign](const IndexedNote &left,
-                                                   const IndexedNote &right) {
-    return sign * compare(left, right) < 0;
-  });
+  std::ranges::stable_sort(
+      items,
+      [&compare, sign](const IndexedNote &left, const IndexedNote &right) {
+        return sign * compare(left, right) < 0;
+      },
+      projection);
+}
+
+// FTS5: the text of `term` between double quotes, with each quote doubled. The
+// tokenizer makes a phrase of the parts of a text such as `a_b`, `a-b` or
+// `a/b` (SRCH-04).
+QString ftsPhraseOf(const SearchTerm &term) {
+  QString text = term.text;
+  text.replace(u'"', u"\"\""_s);
+  return u'"' + text + u'"' +
+         (term.kind == SearchTerm::Kind::Prefix ? u"*"_s : QString());
+}
+
+// A condition of SQL on the table notes, with the values of its placeholders.
+struct SqlCondition {
+  QString sql;
+  QVariantList values;
+};
+
+SqlCondition conditionOf(const SearchTerm &term) {
+  switch (term.kind) {
+  case SearchTerm::Kind::Word:
+  case SearchTerm::Kind::Prefix:
+    return {
+        .sql = u"id IN (SELECT rowid FROM notes_fts WHERE notes_fts MATCH ?)"_s,
+        .values = {ftsPhraseOf(term)}};
+  case SearchTerm::Kind::Tag: {
+    const QString below = term.text + u'/';
+    return {.sql = u"id IN (SELECT note FROM tags WHERE tag = ? OR "
+                   "substr(tag, 1, length(?)) = ?)"_s,
+            .values = {term.text, below, below}};
+  }
+  case SearchTerm::Kind::Author:
+    return {.sql = u"id IN (SELECT note FROM authors WHERE author = ?)"_s,
+            .values = {term.text}};
+  }
+  return {};
+}
+
+SqlCondition conditionOf(const SearchClause &clause) {
+  QStringList parts;
+  parts.reserve(clause.terms.size());
+  QVariantList values;
+  for (const SearchTerm &term : clause.terms) {
+    SqlCondition condition = conditionOf(term);
+    parts.append(std::move(condition.sql));
+    values.append(std::move(condition.values));
+  }
+  const QString any = u'(' + parts.join(u" OR "_s) + u')';
+  return {.sql = clause.excluded ? u"NOT "_s + any : any, .values = values};
+}
+
+// SRCH-06: the notes of `folder` and of its subfolders.
+SqlCondition folderCondition(const QString &folder) {
+  if (folder.isEmpty()) {
+    return {.sql = u"1"_s, .values = {}};
+  }
+  const QString below = folder + u'/';
+  return {.sql = u"(folder = ? OR substr(folder, 1, length(?)) = ?)"_s,
+          .values = {folder, below, below}};
+}
+
+// The words that the snippet of a result marks.
+QString snippetMatchOf(const SearchQuery &query) {
+  QStringList phrases;
+  for (const SearchClause &clause : query.clauses()) {
+    for (const SearchTerm &term : clause.terms) {
+      const bool textTerm = term.kind == SearchTerm::Kind::Word ||
+                            term.kind == SearchTerm::Kind::Prefix;
+      if (!clause.excluded && textTerm) {
+        phrases.append(ftsPhraseOf(term));
+      }
+    }
+  }
+  return phrases.join(u" OR "_s);
 }
 
 } // namespace
@@ -498,7 +577,7 @@ NoteIndex::notesIn(const QString &folder, NoteOrder order,
     return std::unexpected(found.error());
   }
   QList<IndexedNote> notes = std::move(*found);
-  sortNotes(notes, order, openCounts);
+  sortByOrder(notes, order, openCounts, std::identity());
   std::ranges::stable_partition(
       notes, [](const IndexedNote &note) { return note.pinned; });
   return notes;
@@ -692,4 +771,43 @@ std::expected<LinkResolver, QString> NoteIndex::linkResolver() const {
     return std::unexpected(notes.error());
   }
   return LinkResolver(notes->notes);
+}
+
+std::expected<QList<SearchResult>, QString>
+NoteIndex::search(const SearchQuery &query, const QString &folder,
+                  NoteOrder order, const OpenCounts &openCounts) const {
+  const QString match = snippetMatchOf(query);
+  QVariantList values;
+  QString snippet = u"''"_s;
+  if (!match.isEmpty()) {
+    snippet = u"(SELECT snippet(notes_fts, -1, char(2), char(3), "
+              "'\u2026', 12) FROM notes_fts WHERE notes_fts MATCH ? AND rowid "
+              "= notes.id)"_s;
+    values.append(match);
+  }
+  QStringList conditions;
+  conditions.reserve(query.clauses().size() + 1);
+  SqlCondition limit = folderCondition(folder);
+  conditions.append(std::move(limit.sql));
+  values.append(std::move(limit.values));
+  for (const SearchClause &clause : query.clauses()) {
+    SqlCondition condition = conditionOf(clause);
+    conditions.append(std::move(condition.sql));
+    values.append(std::move(condition.values));
+  }
+  auto rows =
+      m_connection.run(u"SELECT "_s + noteColumns + u", "_s + snippet +
+                           u" AS snippet FROM notes WHERE "_s +
+                           conditions.join(u" AND "_s) + u" ORDER BY path"_s,
+                       values);
+  if (!rows) {
+    return std::unexpected(failure(rows.error()));
+  }
+  QList<SearchResult> results;
+  while (rows->next()) {
+    results.append({.note = noteOf(*rows),
+                    .snippet = rows->value(u"snippet"_s).toString()});
+  }
+  sortByOrder(results, order, openCounts, &SearchResult::note);
+  return results;
 }

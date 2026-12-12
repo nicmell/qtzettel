@@ -17,6 +17,7 @@ qt_add_library(qtzettel_core STATIC
     repository.h
     repositoryconfig.cpp repositoryconfig.h
     repositoryregistry.cpp repositoryregistry.h
+    searchquery.cpp searchquery.h
     sqlconnection.cpp sqlconnection.h
     textkey.h
     textvariables.cpp textvariables.h
