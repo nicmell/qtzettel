@@ -233,10 +233,10 @@ QString EditorController::conflictCopy() const {
 }
 
 QString EditorController::notice() const {
-  if (!m_note.file.lossless) {
+  if (!m_note.file.lossless && !m_note.file.mixedLineEndings) {
     return tr("This note is not valid text, so it is read-only");
   }
-  if (!m_exact) {
+  if (!keepsTheText()) {
     return tr("The editor would change the line breaks of this note, so it is "
               "read-only");
   }

@@ -41,10 +41,13 @@ struct NoteFile {
   // The encoding that the byte order mark at the start of the file names. A
   // file with no mark is UTF-8.
   std::optional<QStringConverter::Encoding> byteOrderMark = std::nullopt;
-  // Q-36: false when the encoding of the text does not give back the bytes of
-  // the file, as for a file that is not valid UTF-8. Such a file opens
-  // read-only.
+  // Q-36: false when a save of the text does not give back the bytes of the
+  // file, as for a file that is not valid UTF-8, or one whose lines end in
+  // different ways. Such a file opens read-only.
   bool lossless = true;
+  // True when only the endings of some lines keep a save from giving back the
+  // bytes.
+  bool mixedLineEndings = false;
 };
 
 struct Note {
