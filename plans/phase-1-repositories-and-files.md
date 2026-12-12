@@ -215,6 +215,8 @@ Each file that the app writes goes through `safeWrite()`: notes, conflict copies
   `mount`, and the arrays of texts `excluded_paths` and `excluded_tags`.
 - A save reads the file again and changes only the keys that the app set. Each other key stays:
   a key that another version of the app wrote, and a change from another device.
+- A save writes the whole object again through `QJsonDocument`, so the order of the keys and the
+  white space change.
 - A value of another type reads as empty.
 - An empty file, or a file of white space, is an empty configuration.
 - Each other file that does not hold a JSON object is an error, and a save does not change it.
@@ -280,7 +282,7 @@ Tests in `tests/tst_notestore.cpp` and `tests/tst_filenames.cpp`.
 | `moveOf1200FilesToAnotherRepositoryLosesNone` | A bulk move stops after 999 files |
 | `stoppedMoveKeepsEachFileOnOneSide` | A move that fails half-way leaves files in no repository |
 | `listOfAMissingFolderIsAnError` | A missing folder looks like an empty folder |
-| `fileThatASaveCannotKeepOpensReadOnly` | A save writes replacement characters over a file in another encoding, or drops the last byte of a cut UTF-16 file |
+| `fileThatASaveCannotKeepOpensReadOnly` | A save writes replacement characters over a file in another encoding, or replaces the last byte of a cut UTF-16 file with U+FFFD |
 | `moveOntoANameThatExistsKeepsBothNotes` | A move into a folder with a note of the same name replaces that note |
 | `secondConflictCopyInOneSecondKeepsTheFirst` | Two saves with a conflict in one second leave one conflict copy, and the text of the first save is lost |
 | `saveKeepsTheByteOrderMark` | A note that starts with a byte order mark loses it at the first save |
