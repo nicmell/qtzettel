@@ -107,6 +107,7 @@ private Q_SLOTS:
   void failedStartStillListsTheRepositories();
   void startSkipsARepositoryWhoseStateCannotOpen();
   void failedSaveShowsWhatTheListHolds();
+  void closeDuringAReadKeepsTheNoteClosed();
 };
 
 namespace {
@@ -592,6 +593,22 @@ void tst_Workspace::failedSaveShowsWhatTheListHolds() {
   QTRY_VERIFY(saved.isFinished());
   QVERIFY(!saved.result());
   QCOMPARE(workspace.repositories().constFirst().title, u"Diary"_s);
+}
+
+void tst_Workspace::closeDuringAReadKeepsTheNoteClosed() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "# A\n"));
+  Session session(data);
+  QTRY_COMPARE(session.notes().rowCount(), 1);
+
+  session.workspace().setNotePath(u"a.md"_s);
+  session.workspace().setNotePath(QString());
+
+  QVERIFY(workerIsIdle(session.workspace()));
+  QCOMPARE(session.workspace().notePath(), QString());
 }
 
 QTEST_GUILESS_MAIN(tst_Workspace)

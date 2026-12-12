@@ -244,6 +244,8 @@ Q_SIGNALS:
 private:
   void start();
   void showNote(const NoteContent &note);
+  // Also drops the answers of the opens on their way.
+  void closeNote();
   void reloadNote(const QString &path);
   void finish(const std::expected<NotesChange, QString> &change);
   void show(const WorkerView &view);
@@ -258,4 +260,7 @@ private:
   Repository m_repository;
   QString m_folder;
   NoteContent m_note;
+  // The number of the last open or close. An open with an older number is
+  // dropped.
+  int m_noteRequest = 0;
 };

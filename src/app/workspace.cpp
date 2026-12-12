@@ -805,9 +805,10 @@ QString Workspace::notePath() const { return m_note.path; }
 
 void Workspace::setNotePath(const QString &path) {
   if (path.isEmpty()) {
-    showNote({});
+    closeNote();
     return;
   }
+  const int request = ++m_noteRequest;
   onWorker(m_pool, *m_state,
            [path](WorkerState &state) -> std::expected<NoteContent, QString> {
              auto note = readOn(state, path);
@@ -817,13 +818,17 @@ void Workspace::setNotePath(const QString &path) {
              }
              return note;
            })
-      .then(this, [this](const std::expected<NoteContent, QString> &note) {
-        if (!note) {
-          Q_EMIT failed(note.error());
-          return;
-        }
-        showNote(*note);
-      });
+      .then(this,
+            [this, request](const std::expected<NoteContent, QString> &note) {
+              if (request != m_noteRequest) {
+                return;
+              }
+              if (!note) {
+                Q_EMIT failed(note.error());
+                return;
+              }
+              showNote(*note);
+            });
 }
 
 QString Workspace::noteTitle() const { return m_note.title; }
@@ -1028,6 +1033,13 @@ void Workspace::showNote(const NoteContent &note) {
   Q_EMIT noteChanged();
 }
 
+void Workspace::closeNote() {
+  ++m_noteRequest;
+  if (!m_note.path.isEmpty()) {
+    showNote({});
+  }
+}
+
 void Workspace::reloadNote(const QString &path) {
   onWorker(m_pool, *m_state, [path](const WorkerState &state) {
     return readOn(state, path);
@@ -1058,7 +1070,7 @@ void Workspace::finish(const std::expected<NotesChange, QString> &change) {
   if (std::ranges::any_of(change->removed, [this](const QString &path) {
         return !m_note.path.isEmpty() && isWithin(m_note.path, path);
       })) {
-    showNote({});
+    closeNote();
   }
   if (!change->created.isEmpty()) {
     setNotePath(change->created);
@@ -1076,9 +1088,7 @@ void Workspace::show(const WorkerView &view) {
   }
   if (switched) {
     setFolder({});
-    if (!m_note.path.isEmpty()) {
-      showNote({});
-    }
+    closeNote();
   }
   if (view.reopened) {
     Q_EMIT notesChanged();
