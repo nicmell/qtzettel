@@ -218,7 +218,7 @@ After md4c, one pass of our own reads the plain text pieces. It never reads code
 | `#two words#` | From `#` to the next `#` on the same line. No space after the first `#` or before the last one. No tag character after the last `#` |
 | `#3A7BD5` | `#` and exactly 6 hex digits is a color sample, not a tag |
 | `@name` | `@` at the start of the text or after a space or an opening bracket, then letters, digits, `_` or `-` |
-| `\#` and `\@` | md4c removes the backslash. Look at the character before the piece in the source. A backslash there means no tag and no author |
+| `\#` and `\@` | md4c gives the escaped `#` or `@` as a text piece of its own. The pass reads each piece apart, so that `#` or `@` starts no tag and no author |
 | `${key}$` and `${$pattern$}$` | A variable node. View mode gives it a value in phase 4 |
 | `[TOC]` | A paragraph that holds only this text becomes a contents marker |
 
@@ -294,6 +294,9 @@ Scan:
 An excluded file has no rows. That gives REPO-18: no tags, no backlinks, and links to it are
 invalid.
 
+If the scan cannot read a note, the note keeps its old rows, and `scan()` returns its path. If the
+scan cannot list a folder, the scan still fails, and the index stays as it was.
+
 The index also updates one note, after a save. It runs steps 3 and 5 for that note.
 
 Queries:
@@ -326,17 +329,27 @@ caller of the rename tells both.
 Resolve in this order:
 
 1. A target with a URI scheme is an outside link (LINK-10).
-2. Decode percent codes with `QUrl::fromPercentEncoding()`, and entities as the parser does
+2. Decode percent codes with `QUrl::fromPercentEncoding()`, then entities as the parser does
    (LINK-09).
-3. Split a `#heading` from the end (LINK-06). An empty target with a heading means the current
-   note.
-4. A target equal to a note ID gives that note (LINK-03).
-5. A target that ends with `/` is a folder (LINK-05).
-6. A target that starts with `/` resolves from the root (LINK-02).
-7. A target with a `/` or a `..` resolves from the folder of the note (LINK-02).
-8. Another target is a file name, with or without extension (LINK-01). For two notes with that
-   name, take the one in the folder of the note, then the shortest path (Q-05).
-9. A target with no note is invalid (LINK-11).
+3. Try the whole target as a note, by the rules for a note below. A file name can hold a `#`, so
+   this comes before the split of step 5.
+4. If the target has no `#` and ends with `/`, it is a folder (LINK-05). The folder must hold a
+   note of the index. A leading `/` resolves it from the root, and another path from the folder of
+   the note.
+5. If the target has a `#`, split it at the first `#` (LINK-06). If the part before the `#` is
+   empty, the note is the note of the link. Else that part must resolve by the rules for a note.
+   If the heading after the `#` is empty, the link is invalid.
+6. A target with no note and no folder is invalid (LINK-11).
+
+The rules for a note:
+
+- A target equal to a note ID gives that note (LINK-03).
+- A target that ends with `/` gives no note.
+- A target with a `/` is a path, and so is the target `..`. A `..` inside a name, as in `v1..v2`,
+  makes no path. A path that starts with `/` resolves from the root, and another path from the
+  folder of the note (LINK-02).
+- Another target is a file name, with or without extension (LINK-01). For two notes with that
+  name, take the one in the folder of the note, then the one with the fewest folders (Q-05).
 
 Compare names and paths with `comparisonKey()`. A heading matches by its text or by its slug
 (LINK-07).
