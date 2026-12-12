@@ -19,9 +19,9 @@ class RepositoryConfig {
 public:
   RepositoryConfig() = default;
 
-  // The configuration of the repository at `root`. With no file, the
-  // configuration is empty. A value of another type reads as empty. Refuses a
-  // file that does not hold a JSON object.
+  // The configuration of the repository at `root`. With no file, or with a
+  // file of white space, the configuration is empty. A value of another type
+  // reads as empty. Refuses a file that does not hold a JSON object.
   static std::expected<RepositoryConfig, QString> load(const QUrl &root);
 
   // Reads the file again, and changes only the keys whose setters ran. Each

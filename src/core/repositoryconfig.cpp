@@ -81,7 +81,7 @@ QRegularExpression uidRegexOf(const QString &pattern) {
 }
 
 // The object in the configuration file of the repository at `root`. Empty with
-// no file.
+// no file, and with a file of white space.
 std::expected<QJsonObject, QString> readObject(const QUrl &root) {
   const StorageKit::Dir dir(root);
   if (!dir.exists()) {
@@ -95,6 +95,9 @@ std::expected<QJsonObject, QString> readObject(const QUrl &root) {
   const auto bytes = readFile(dir, configPath.toString());
   if (!bytes) {
     return std::unexpected(bytes.error());
+  }
+  if (bytes->trimmed().isEmpty()) {
+    return QJsonObject();
   }
   const QJsonDocument document = QJsonDocument::fromJson(*bytes);
   if (!document.isObject()) {

@@ -216,8 +216,9 @@ Each file that the app writes goes through `safeWrite()`: notes, conflict copies
 - A save reads the file again and changes only the keys that the app set. Each other key stays:
   a key that another version of the app wrote, and a change from another device.
 - A value of another type reads as empty.
-- A file that does not hold a JSON object is an error, and a save does not change it. The JSON
-  parser of Qt also refuses a file that is not valid UTF-8.
+- An empty file, or a file of white space, is an empty configuration.
+- Each other file that does not hold a JSON object is an error, and a save does not change it.
+  The JSON parser of Qt also refuses a file that is not valid UTF-8.
 - `mount` has no effect on desktop. Keep its value.
 - `*` in a pattern also matches `/` (default REPO-17).
 - Tags in `excluded_tags` compare with no regard to letter case.

@@ -30,6 +30,7 @@ private Q_SLOTS:
   void unknownKeysSurviveASave();
   void saveKeepsAChangeFromOutside();
   void saveRefusesAFileThatIsNotJson();
+  void emptyFileIsAnEmptyConfiguration();
   void patternOutsideTheBmpMatches();
   void patternThatCannotCompileMatchesNothing();
   void emptyPatternHidesNothing();
@@ -140,6 +141,16 @@ void tst_RepositoryConfig::saveRefusesAFileThatIsNotJson() {
   config->setExcludedTags({u"draft"_s});
   QVERIFY(!config->save(url));
   QCOMPARE(contentOf(path), conflict);
+}
+
+void tst_RepositoryConfig::emptyFileIsAnEmptyConfiguration() {
+  const QTemporaryDir root;
+  QVERIFY(root.isValid());
+  QVERIFY(QDir(root.path()).mkdir(u".qtzettel"_s));
+  QVERIFY(writeFile(root.filePath(u".qtzettel/config.json"_s), ""));
+
+  const auto config = RepositoryConfig::load(QUrl::fromLocalFile(root.path()));
+  QVERIFY2(config, errorOf(config).constData());
 }
 
 void tst_RepositoryConfig::patternOutsideTheBmpMatches() {
