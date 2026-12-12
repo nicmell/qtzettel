@@ -20,6 +20,22 @@ if(PROJECT_IS_TOP_LEVEL AND EXISTS ${PROJECT_SOURCE_DIR}/.git)
         WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 endif()
 
+if(ANDROID)
+    set(android_openssl ${ANDROID_SDK_ROOT}/android_openssl/ssl_3)
+    set(OPENSSL_INCLUDE_DIR ${android_openssl}/include CACHE PATH "")
+    set(OPENSSL_CRYPTO_LIBRARY ${android_openssl}/${CMAKE_ANDROID_ARCH_ABI}/libcrypto_3.so
+        CACHE FILEPATH "")
+    set(OPENSSL_SSL_LIBRARY ${android_openssl}/${CMAKE_ANDROID_ARCH_ABI}/libssl_3.so
+        CACHE FILEPATH "")
+    add_library(OpenSSL::Crypto SHARED IMPORTED)
+    set_target_properties(OpenSSL::Crypto PROPERTIES
+        IMPORTED_LOCATION ${OPENSSL_CRYPTO_LIBRARY}
+        INTERFACE_INCLUDE_DIRECTORIES ${OPENSSL_INCLUDE_DIR})
+    add_library(OpenSSL::SSL SHARED IMPORTED)
+    set_target_properties(OpenSSL::SSL PROPERTIES
+        IMPORTED_LOCATION ${OPENSSL_SSL_LIBRARY}
+        INTERFACE_LINK_LIBRARIES OpenSSL::Crypto)
+endif()
 find_package(OpenSSL 3...<4 REQUIRED)
 
 block()
@@ -27,6 +43,9 @@ block()
     set(CMAKE_POLICY_VERSION_MINIMUM 3.10)
     set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
     set(CMAKE_POLICY_DEFAULT_CMP0126 NEW)
+    # On Android, Qt leaves CMAKE_REQUIRED_LIBRARIES set, and the include checks of libssh2 then
+    # warn about CMP0075.
+    set(CMAKE_POLICY_DEFAULT_CMP0075 NEW)
     set(BUILD_SHARED_LIBS OFF)
     set(BUILD_TESTING OFF)
     add_subdirectory(external/qtuilib SYSTEM)
@@ -52,7 +71,11 @@ block()
     unset(CMAKE_C_EXTENSIONS)
     set(BUILD_TESTS OFF)
     set(BUILD_CLI OFF)
-    set(USE_HTTPS SecureTransport)
+    if(APPLE)
+        set(USE_HTTPS SecureTransport)
+    else()
+        set(USE_HTTPS OpenSSL)
+    endif()
     set(USE_SSH libssh2)
     set(USE_BUNDLED_ZLIB ON)
     set(REGEX_BACKEND builtin)

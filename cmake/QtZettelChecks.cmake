@@ -22,6 +22,11 @@ if(QTZETTEL_LINT)
     file(STRINGS ${PROJECT_SOURCE_DIR}/clazy-checks.txt QTZETTEL_CLAZY_CHECKS)
 endif()
 
+if(ANDROID)
+    # Without it, the APK targets of one folder share android-build/ and mix their libraries.
+    set(QT_USE_TARGET_ANDROID_BUILD_DIR TRUE CACHE BOOL "Build each APK in android-build-<target>")
+endif()
+
 function(qtzettel_lint_file path)
     cmake_path(RELATIVE_PATH path BASE_DIRECTORY ${PROJECT_SOURCE_DIR} OUTPUT_VARIABLE name)
     if(path MATCHES "\\.(cpp|h)$")
@@ -63,4 +68,20 @@ function(qtzettel_checks target)
             qtzettel_lint_file(${path})
         endif()
     endforeach()
+endfunction()
+
+# qtzettel_add_test(<target>) registers the test program <target>. On Android, androidtestrunner
+# runs its APK on the device that adb reaches, and the test has the label device.
+function(qtzettel_add_test target)
+    if(NOT ANDROID)
+        add_test(NAME ${target} COMMAND ${target})
+        return()
+    endif()
+    set(apk_dir ${CMAKE_CURRENT_BINARY_DIR}/android-build-${target})
+    add_test(NAME ${target} COMMAND ${QT_HOST_PATH}/bin/androidtestrunner
+        --path ${apk_dir}
+        --adb ${ANDROID_SDK_ROOT}/platform-tools/adb
+        --make "${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target ${target}_make_apk"
+        --apk ${apk_dir}/${target}.apk)
+    set_tests_properties(${target} PROPERTIES LABELS device)
 endfunction()

@@ -434,7 +434,8 @@ Tests in `tests/tst_searchquery.cpp`.
 - Qt links a private copy of md4c that the app cannot use. Use the submodule.
 - A `QSqlDatabase` connection belongs to the thread that opened it. Give each connection its own
   name.
-- FTS5 in the SQLite plugin of the Android kit is not measured. Note it for the Android version.
+- The SQLite plugin of the Android kit has FTS5 with the porter tokenizer. It was measured on the
+  emulator on 2026-12-11, with SQLite 3.53.4.
 - The porter stemmer knows English only. For other languages, close variants need the `*` query.
 
 ## Out of scope
