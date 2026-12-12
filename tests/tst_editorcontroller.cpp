@@ -119,6 +119,7 @@ private Q_SLOTS:
   void textTypedDuringAConflictingSaveIsSaved();
   void textTypedDuringASwitchOfRepositoryStaysInItsRepository();
   void conflictCopyOfALeftNoteShowsAMessage();
+  void largeNoteDrawsOnlyTheLinesThatShow();
 };
 
 void tst_EditorController::init() { QTest::failOnWarning(); }
@@ -437,6 +438,21 @@ void tst_EditorController::conflictCopyOfALeftNoteShowsAMessage() {
   QCOMPARE(messages.count(), 1);
   QVERIFY(messages.constFirst().constFirst().toString().contains(
       copies.constFirst()));
+}
+
+void tst_EditorController::largeNoteDrawsOnlyTheLinesThatShow() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  const QByteArray line = "A line of a long note.\n";
+  QVERIFY(data.put(*repository, u"long.md"_s, line.repeated(1000)));
+  Editing editing(data);
+
+  QVERIFY(editing.open(u"long.md"_s));
+
+  QTRY_COMPARE(editing.shown().size(), line.size() * 1000);
+  QVERIFY(editing.text()->flags().testFlag(QQuickItem::ItemObservesViewport));
 }
 
 QTEST_MAIN(tst_EditorController)

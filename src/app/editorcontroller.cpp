@@ -11,6 +11,7 @@
 #include <QChar>
 #include <QCoreApplication>
 #include <QGuiApplication>
+#include <QQuickItem>
 #include <QQuickTextDocument>
 #include <QRegularExpression>
 #include <QRegularExpressionMatch>
@@ -26,6 +27,10 @@
 using namespace Qt::StringLiterals;
 
 namespace {
+
+// The length of a text above which QQuickTextEdit::setText makes the text
+// edit draw only the lines that show: QQUICKTEXT_LARGETEXT_THRESHOLD of Qt.
+constexpr qsizetype largeText = 10'000;
 
 // EDIT-01: the position of the cursor when edit mode opens `note`, in a text
 // of `length` characters.
@@ -549,6 +554,12 @@ void EditorController::reload(const NoteContent &note) {
 }
 
 void EditorController::putText(const QString &text) {
+  // NFR-06: the flag that the setter of `text` sets. That setter skips a text
+  // equal to the shown one, and so keeps the undo history of the note before.
+  if (m_editor) {
+    m_editor->setFlag(QQuickItem::ItemObservesViewport,
+                      text.size() > largeText);
+  }
   {
     const QScopedValueRollback loading(m_loading, true);
     m_document->setPlainText(text);
