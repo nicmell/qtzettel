@@ -530,6 +530,7 @@ private Q_SLOTS:
   void syncAfterSignOutAsksForAToken();
   void titleOfACloneIsFree();
   void cancelledCreateLeavesNoRepository();
+  void cloneDialogTakesTheCommitterOfTheAccount();
   void saveShots_data();
   void saveShots();
 
@@ -2883,6 +2884,27 @@ void tst_App::cancelledCreateLeavesNoRepository() {
   QVERIFY(failed.wait());
   QTRY_COMPARE(app.workspace().repositories().size(), 1);
   QCOMPARE(repositoryFolders(data), 1);
+}
+
+void tst_App::cloneDialogTakesTheCommitterOfTheAccount() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  GitHubServer server;
+  QVERIFY(server.isListening());
+  App app(data, server.url());
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QVERIFY(signIn(app, server));
+  auto *dialog = window->findChild<QQuickItem *>(u"cloneDialog"_s);
+  QVERIFY(dialog);
+
+  QVERIFY(QMetaObject::invokeMethod(dialog, "open"));
+
+  QTRY_VERIFY(dialog->property("opened").toBool());
+  auto *committer = dialog->findChild<QQuickItem *>(u"committerName"_s);
+  QVERIFY(committer);
+  QCOMPARE(committer->property("text").toString(), u"The Octocat"_s);
 }
 
 void tst_App::saveShots_data() {
