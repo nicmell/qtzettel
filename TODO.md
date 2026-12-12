@@ -42,7 +42,7 @@ starts.
   - [x] Step 20: toolbar
   - [x] Step 21: triggers, pickers and links
 - [ ] Phase 6: search (`plans/phase-6-search.md`)
-  - [ ] Step 23a: one owner for the workspace of the models
+  - [x] Step 23a: one owner for the workspace of the models
   - [ ] Step 23b: search interface
 - [ ] Phase 7: Git over HTTPS (`plans/phase-7-git.md`)
   - [ ] Step 24: `GitRepository`

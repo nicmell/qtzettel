@@ -42,6 +42,7 @@ qt_add_qml_module(qtzettel_ui
         richtextwriter.cpp richtextwriter.h
         snippetmodel.cpp snippetmodel.h
         workspace.cpp workspace.h
+        workspacemodel.cpp workspacemodel.h
     RESOURCES ${phosphor_icons} ${phosphor_license}
 )
 target_include_directories(qtzettel_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

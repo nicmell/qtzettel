@@ -2,26 +2,8 @@
 
 using namespace Qt::StringLiterals;
 
-AttributeModel::AttributeModel(QObject *parent) : QAbstractListModel(parent) {}
-
-Workspace *AttributeModel::workspace() const { return m_workspace; }
-
-void AttributeModel::setWorkspace(Workspace *workspace) {
-  if (workspace == m_workspace) {
-    return;
-  }
-  if (m_workspace) {
-    disconnect(m_workspace, nullptr, this, nullptr);
-  }
-  m_workspace = workspace;
-  if (m_workspace) {
-    connect(m_workspace, &Workspace::repositoryChanged, this,
-            &AttributeModel::load);
-    connect(m_workspace, &Workspace::notesChanged, this, &AttributeModel::load);
-  }
-  Q_EMIT workspaceChanged();
-  load();
-}
+AttributeModel::AttributeModel(QObject *parent)
+    : WorkspaceModel(parent, Reload::Repository | Reload::Notes) {}
 
 AppConfiguration *AttributeModel::configuration() const {
   return m_configuration;
@@ -44,8 +26,8 @@ void AttributeModel::setConfiguration(AppConfiguration *configuration) {
 }
 
 void AttributeModel::search(int row) {
-  if (m_workspace && row >= 0 && row < m_rows.size()) {
-    m_workspace->requestSearch(m_rows.at(row).value);
+  if (workspace() != nullptr && row >= 0 && row < m_rows.size()) {
+    workspace()->requestSearch(m_rows.at(row).value);
   }
 }
 
@@ -82,16 +64,17 @@ QHash<int, QByteArray> AttributeModel::roleNames() const {
 }
 
 void AttributeModel::load() {
-  const int load = ++m_load;
-  if (!m_workspace || !m_configuration ||
-      m_workspace->repositoryId().isEmpty()) {
+  const int load = startLoad();
+  if (workspace() == nullptr || !m_configuration ||
+      workspace()->repositoryId().isEmpty()) {
     show({});
     return;
   }
-  m_workspace->attributes(m_configuration->attributeKeys())
+  workspace()
+      ->attributes(m_configuration->attributeKeys())
       .then(this, [this, load](
                       const std::expected<AttributeContent, QString> &content) {
-        if (load != m_load) {
+        if (!isLatest(load)) {
           return;
         }
         if (!content) {

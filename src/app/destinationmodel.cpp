@@ -6,27 +6,7 @@
 #include <algorithm>
 
 DestinationModel::DestinationModel(QObject *parent)
-    : QAbstractListModel(parent) {}
-
-Workspace *DestinationModel::workspace() const { return m_workspace; }
-
-void DestinationModel::setWorkspace(Workspace *workspace) {
-  if (workspace == m_workspace) {
-    return;
-  }
-  if (m_workspace) {
-    disconnect(m_workspace, nullptr, this, nullptr);
-  }
-  m_workspace = workspace;
-  if (m_workspace) {
-    connect(m_workspace, &Workspace::repositoryChanged, this,
-            &DestinationModel::load);
-    connect(m_workspace, &Workspace::notesChanged, this,
-            &DestinationModel::load);
-  }
-  Q_EMIT workspaceChanged();
-  load();
-}
+    : WorkspaceModel(parent, Reload::Repository | Reload::Notes) {}
 
 QString DestinationModel::repositoryId() const { return m_repositoryId; }
 
@@ -79,10 +59,10 @@ QVariant DestinationModel::data(const QModelIndex &index, int role) const {
     return folder;
   case Qt::DisplayRole:
   case NameRole: {
-    if (!folder.isEmpty() || !m_workspace) {
+    if (!folder.isEmpty() || workspace() == nullptr) {
       return nameOf(folder);
     }
-    const QList<Repository> &repositories = m_workspace->repositories();
+    const QList<Repository> &repositories = workspace()->repositories();
     const auto found =
         std::ranges::find(repositories, m_foldersRepository, &Repository::id);
     return found != repositories.cend() ? found->title : QString();
@@ -99,25 +79,26 @@ QHash<int, QByteArray> DestinationModel::roleNames() const {
 }
 
 QUuid DestinationModel::target() const {
-  if (!m_repositoryId.isEmpty() || !m_workspace) {
+  if (!m_repositoryId.isEmpty() || workspace() == nullptr) {
     return QUuid::fromString(m_repositoryId);
   }
-  return QUuid::fromString(m_workspace->repositoryId());
+  return QUuid::fromString(workspace()->repositoryId());
 }
 
 void DestinationModel::load() {
-  const int load = ++m_load;
+  const int load = startLoad();
   const QUuid repository = target();
-  if (!m_workspace || repository.isNull()) {
+  if (workspace() == nullptr || repository.isNull()) {
     clearRows();
     return;
   }
   const bool inside =
-      repository == QUuid::fromString(m_workspace->repositoryId());
-  m_workspace->foldersOf(repository)
+      repository == QUuid::fromString(workspace()->repositoryId());
+  workspace()
+      ->foldersOf(repository)
       .then(this, [this, load, repository, inside, going = m_paths](
                       const std::expected<QStringList, QString> &found) {
-        if (load != m_load) {
+        if (!isLatest(load)) {
           return;
         }
         beginResetModel();
@@ -145,11 +126,11 @@ void DestinationModel::clearRows() {
 
 void DestinationModel::send(const QString &folder, Transfer::Mode mode) {
   const QUuid repository = target();
-  if (!m_workspace || repository.isNull()) {
+  if (workspace() == nullptr || repository.isNull()) {
     return;
   }
   const bool inside =
-      repository == QUuid::fromString(m_workspace->repositoryId());
+      repository == QUuid::fromString(workspace()->repositoryId());
   if (inside && std::ranges::any_of(m_paths, [&folder](const QString &path) {
         return isWithin(folder, path);
       })) {
@@ -158,7 +139,7 @@ void DestinationModel::send(const QString &folder, Transfer::Mode mode) {
                       .arg(folder));
     return;
   }
-  m_workspace->transfer({.paths = m_paths,
+  workspace()->transfer({.paths = m_paths,
                          .repository = repository,
                          .folder = folder,
                          .mode = mode});

@@ -1,32 +1,14 @@
 #include "notelinkmodels.h"
 
-NoteLinkModel::NoteLinkModel(QObject *parent) : QAbstractListModel(parent) {}
-
-Workspace *NoteLinkModel::workspace() const { return m_workspace; }
-
-void NoteLinkModel::setWorkspace(Workspace *workspace) {
-  if (workspace == m_workspace) {
-    return;
-  }
-  if (m_workspace) {
-    disconnect(m_workspace, nullptr, this, nullptr);
-  }
-  m_workspace = workspace;
-  if (m_workspace) {
-    connect(m_workspace, &Workspace::repositoryChanged, this,
-            &NoteLinkModel::load);
-    connect(m_workspace, &Workspace::notesChanged, this, &NoteLinkModel::load);
-    connect(m_workspace, &Workspace::noteChanged, this, &NoteLinkModel::load);
-  }
-  Q_EMIT workspaceChanged();
-  load();
-}
+NoteLinkModel::NoteLinkModel(QObject *parent)
+    : WorkspaceModel(parent,
+                     Reload::Repository | Reload::Notes | Reload::Note) {}
 
 int NoteLinkModel::count() const { return static_cast<int>(m_notes.size()); }
 
 void NoteLinkModel::open(int row) {
-  if (m_workspace && row >= 0 && row < m_notes.size()) {
-    m_workspace->setNotePath(m_notes.at(row).path);
+  if (workspace() != nullptr && row >= 0 && row < m_notes.size()) {
+    workspace()->setNotePath(m_notes.at(row).path);
   }
 }
 
@@ -56,17 +38,17 @@ QHash<int, QByteArray> NoteLinkModel::roleNames() const {
 }
 
 void NoteLinkModel::load() {
-  const int load = ++m_load;
-  if (!m_workspace || m_workspace->repositoryId().isEmpty()) {
+  const int load = startLoad();
+  if (workspace() == nullptr || workspace()->repositoryId().isEmpty()) {
     beginResetModel();
     m_notes.clear();
     endResetModel();
     return;
   }
-  fetch(*m_workspace)
+  fetch(*workspace())
       .then(this, [this, load](
                       const std::expected<QList<IndexedNote>, QString> &notes) {
-        if (load != m_load) {
+        if (!isLatest(load)) {
           return;
         }
         beginResetModel();

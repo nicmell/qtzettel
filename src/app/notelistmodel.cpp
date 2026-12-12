@@ -19,27 +19,9 @@ FrontmatterChange flagChange(const QString &key, bool value) {
 
 } // namespace
 
-NoteListModel::NoteListModel(QObject *parent) : QAbstractListModel(parent) {}
-
-Workspace *NoteListModel::workspace() const { return m_workspace; }
-
-void NoteListModel::setWorkspace(Workspace *workspace) {
-  if (workspace == m_workspace) {
-    return;
-  }
-  if (m_workspace) {
-    disconnect(m_workspace, nullptr, this, nullptr);
-  }
-  m_workspace = workspace;
-  if (m_workspace) {
-    connect(m_workspace, &Workspace::repositoryChanged, this,
-            &NoteListModel::load);
-    connect(m_workspace, &Workspace::folderChanged, this, &NoteListModel::load);
-    connect(m_workspace, &Workspace::notesChanged, this, &NoteListModel::load);
-  }
-  Q_EMIT workspaceChanged();
-  load();
-}
+NoteListModel::NoteListModel(QObject *parent)
+    : WorkspaceModel(parent,
+                     Reload::Repository | Reload::Folder | Reload::Notes) {}
 
 AppConfiguration *NoteListModel::configuration() const {
   return m_configuration;
@@ -117,19 +99,19 @@ void NoteListModel::clearSelection() {
 }
 
 void NoteListModel::open(int row) {
-  if (!m_workspace || row < 0 || row >= m_rows.size()) {
+  if (workspace() == nullptr || row < 0 || row >= m_rows.size()) {
     return;
   }
   const Row &item = m_rows.at(row);
   switch (item.kind) {
   case Kind::Folder:
-    m_workspace->setFolder(item.path);
+    workspace()->setFolder(item.path);
     return;
   case Kind::Note:
-    m_workspace->setNotePath(item.path);
+    workspace()->setNotePath(item.path);
     return;
   case Kind::File:
-    if (!QDesktopServices::openUrl(m_workspace->fileUrl(item.path))) {
+    if (!QDesktopServices::openUrl(workspace()->fileUrl(item.path))) {
       Q_EMIT failed(tr("No app opens %1").arg(item.name));
     }
     return;
@@ -156,60 +138,60 @@ QString NoteListModel::editableNameAt(int row) const {
 }
 
 void NoteListModel::refresh() {
-  if (m_workspace) {
-    m_workspace->refresh();
+  if (workspace() != nullptr) {
+    workspace()->refresh();
   }
 }
 
 QString NoteListModel::newNoteFileName(const QString &title) const {
-  if (!m_workspace) {
+  if (workspace() == nullptr) {
     return {};
   }
   FileNames names(m_names);
-  return names.takeFileName(m_workspace->newNoteName(title));
+  return names.takeFileName(workspace()->newNoteName(title));
 }
 
 void NoteListModel::createNote(const QString &title) {
-  if (m_workspace) {
-    m_workspace->createNote(title);
+  if (workspace() != nullptr) {
+    workspace()->createNote(title);
   }
 }
 
 void NoteListModel::createFleetingNote() {
-  if (m_workspace) {
-    m_workspace->createFleetingNote();
+  if (workspace() != nullptr) {
+    workspace()->createFleetingNote();
   }
 }
 
 void NoteListModel::makeFolder(const QString &name) {
-  if (m_workspace) {
-    m_workspace->makeFolder(name);
+  if (workspace() != nullptr) {
+    workspace()->makeFolder(name);
   }
 }
 
 void NoteListModel::rename(const QString &path, const QString &newName) {
-  if (m_workspace) {
-    m_workspace->rename({.path = path, .newName = newName});
+  if (workspace() != nullptr) {
+    workspace()->rename({.path = path, .newName = newName});
   }
 }
 
 void NoteListModel::moveToBin(const QStringList &paths) {
-  if (m_workspace && !paths.isEmpty()) {
-    m_workspace->moveToBin(paths);
+  if (workspace() != nullptr && !paths.isEmpty()) {
+    workspace()->moveToBin(paths);
   }
 }
 
 void NoteListModel::setPinned(const QStringList &paths, bool pinned) {
   const QStringList notes = notePathsIn(paths);
-  if (m_workspace && !notes.isEmpty()) {
-    m_workspace->changeFrontmatter(notes, flagChange(u"pin"_s, pinned));
+  if (workspace() != nullptr && !notes.isEmpty()) {
+    workspace()->changeFrontmatter(notes, flagChange(u"pin"_s, pinned));
   }
 }
 
 void NoteListModel::setBookmarked(const QStringList &paths, bool bookmarked) {
   const QStringList notes = notePathsIn(paths);
-  if (m_workspace && !notes.isEmpty()) {
-    m_workspace->changeFrontmatter(notes,
+  if (workspace() != nullptr && !notes.isEmpty()) {
+    workspace()->changeFrontmatter(notes,
                                    flagChange(u"bookmark"_s, bookmarked));
   }
 }
@@ -261,16 +243,17 @@ QHash<int, QByteArray> NoteListModel::roleNames() const {
 }
 
 void NoteListModel::load() {
-  const int load = ++m_load;
-  if (!m_workspace || !m_configuration ||
-      m_workspace->repositoryId().isEmpty()) {
+  const int load = startLoad();
+  if (workspace() == nullptr || !m_configuration ||
+      workspace()->repositoryId().isEmpty()) {
     show({});
     return;
   }
-  m_workspace->listFolder(m_workspace->folder(), m_configuration->noteOrder())
+  workspace()
+      ->listFolder(workspace()->folder(), m_configuration->noteOrder())
       .then(this,
             [this, load](const std::expected<FolderContent, QString> &content) {
-              if (load != m_load) {
+              if (!isLatest(load)) {
                 return;
               }
               if (!content) {
