@@ -25,11 +25,12 @@ QByteArray hashOf(QByteArrayView bytes) {
 
 // `text` in the encoding of `byteOrderMark`, after that mark. With no mark,
 // UTF-8.
-QByteArray encodedAs(QStringView text,
+QByteArray encodedAs(QString text,
                      std::optional<QStringConverter::Encoding> byteOrderMark) {
-  QStringEncoder encoder(byteOrderMark.value_or(QStringConverter::Utf8),
-                         byteOrderMark ? QStringConverter::Flag::WriteBom
-                                       : QStringConverter::Flag::Default);
+  if (byteOrderMark) {
+    text.prepend(QChar(QChar::ByteOrderMark));
+  }
+  QStringEncoder encoder(byteOrderMark.value_or(QStringConverter::Utf8));
   return encoder.encode(text);
 }
 
@@ -56,7 +57,7 @@ QByteArray encoded(QStringView text, const NoteFile &file) {
   if (file.lineEnding == LineEnding::CrLf) {
     lines.replace(u'\n', u"\r\n"_s);
   }
-  return encodedAs(lines, file.byteOrderMark);
+  return encodedAs(std::move(lines), file.byteOrderMark);
 }
 
 bool changedSince(const StorageKit::Dir &root, const QString &path,

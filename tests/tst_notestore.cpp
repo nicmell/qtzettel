@@ -55,6 +55,7 @@ private Q_SLOTS:
   void secondConflictCopyInOneSecondKeepsTheFirst();
   void saveKeepsTheByteOrderMark();
   void utf16NoteSavesInUtf16();
+  void emptyNoteKeepsItsByteOrderMark();
   void moveStopsAtAFolderThatCannotBeListed();
   void saveAfterItsFolderWentAwayWritesAConflictCopy();
   void longNameSaves();
@@ -400,6 +401,19 @@ void tst_NoteStore::utf16NoteSavesInUtf16() {
   QCOMPARE(contentOf(root.filePath(u"Wide.txt"_s)),
            "\xFF\xFE\xE9\x00\r\x00\n\x00"
            "b\x00\r\x00\n\x00"_ba);
+}
+
+void tst_NoteStore::emptyNoteKeepsItsByteOrderMark() {
+  const QTemporaryDir root;
+  QVERIFY(root.isValid());
+  QVERIFY(writeFile(root.filePath(u"Empty.md"_s), "\xEF\xBB\xBF"));
+  NoteStore store = storeAt(root);
+  const auto note = store.read(u"Empty.md"_s);
+  QVERIFY2(note, errorOf(note).constData());
+
+  const auto saved = store.save(u"Empty.md"_s, QString(), note->file);
+  QVERIFY2(saved, errorOf(saved).constData());
+  QCOMPARE(contentOf(root.filePath(u"Empty.md"_s)), "\xEF\xBB\xBF"_ba);
 }
 
 void tst_NoteStore::moveStopsAtAFolderThatCannotBeListed() {
