@@ -705,10 +705,11 @@ Workspace::Workspace(const QString &dataFolder, Clock clock, QObject *parent)
 
 Workspace::~Workspace() {
   // The connections of SQLite close on the thread that opened them.
-  onWorker(m_pool, *m_state, [](WorkerState &state) {
-    state.open.reset();
-    state.registry.reset();
-  }).waitForFinished();
+  m_pool.start([state = m_state.get()] {
+    state->open.reset();
+    state->registry.reset();
+  });
+  m_pool.waitForDone();
 }
 
 QString Workspace::repositoryId() const {
@@ -836,6 +837,11 @@ Workspace::saveRepository(const RepositorySettings &settings) {
               }
               return {};
             });
+}
+
+void Workspace::runOnWorker(std::function<void()> task) {
+  onWorker(m_pool, *m_state,
+           [job = std::move(task)](const WorkerState &) { job(); });
 }
 
 void Workspace::requestSearch(const AttributeValue &value) {

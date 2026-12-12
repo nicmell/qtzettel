@@ -11,14 +11,19 @@
 #include <QAbstractItemModelTester>
 #include <QAtomicInteger>
 #include <QDateTime>
+#include <QDeadlineTimer>
 #include <QDir>
 #include <QFile>
 #include <QObject>
+#include <QSemaphore>
 #include <QSignalSpy>
+#include <QSqlDatabase>
 #include <QStringList>
 #include <QTest>
+#include <QThread>
 #include <QUuid>
 
+#include <atomic>
 #include <memory>
 #include <utility>
 
@@ -94,6 +99,7 @@ private Q_SLOTS:
   void saveDuringAScanUpdatesTheIndex();
   void expiryChangeKeepsTheBinItems();
   void pinOfTheSelectionChangesOnlyNotes();
+  void quitDuringWorkClosesTheConnectionsOnTheWorker();
 };
 
 namespace {
@@ -395,6 +401,36 @@ void tst_Workspace::pinOfTheSelectionChangesOnlyNotes() {
   QCOMPARE(contentOf(data.filePath(*repository, u"paper.pdf"_s)),
            "%PDF-1.7\n"_ba);
   QCOMPARE(failures.count(), 1);
+}
+
+void tst_Workspace::quitDuringWorkClosesTheConnectionsOnTheWorker() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  auto workspace = std::make_unique<Workspace>(data.path(), thursdayMorning);
+  QTRY_VERIFY(!workspace->repositoryId().isEmpty());
+  QSemaphore started;
+  std::atomic<bool> closedDuringTask = false;
+  // A task that keeps the worker busy, and sees a close of the connections of
+  // the repository while it runs.
+  workspace->runOnWorker([&started, &closedDuringTask] {
+    const qsizetype connections = QSqlDatabase::connectionNames().size();
+    started.release();
+    const QDeadlineTimer deadline(300);
+    while (!deadline.hasExpired()) {
+      if (QSqlDatabase::connectionNames().size() < connections) {
+        closedDuringTask = true;
+        return;
+      }
+      QThread::msleep(5);
+    }
+  });
+  started.acquire();
+
+  workspace.reset();
+
+  QVERIFY(!closedDuringTask);
 }
 
 QTEST_GUILESS_MAIN(tst_Workspace)

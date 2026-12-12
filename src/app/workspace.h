@@ -22,6 +22,7 @@
 #include <QtQmlIntegration/qqmlintegration.h>
 
 #include <expected>
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -209,6 +210,8 @@ public:
   saveRepository(const RepositorySettings &settings);
   // NAV-24: phase 6 answers it.
   void requestSearch(const AttributeValue &value);
+  // For tests: runs `task` on the worker thread, after the work before it.
+  void runOnWorker(std::function<void()> task);
 
   [[nodiscard]] QFuture<std::expected<FolderContent, QString>>
   listFolder(const QString &folder, NoteOrder order);
