@@ -172,6 +172,7 @@ private Q_SLOTS:
   void returnDuringASelectionTogglesTheRow();
   void bookmarkInTheDrawerShowsItsNote();
   void listShortcutsSleepUnderAPage();
+  void binLineKeepsAPercentOfTheFolder();
   void saveShots_data();
   void saveShots();
 };
@@ -907,6 +908,40 @@ void tst_App::listShortcutsSleepUnderAPage() {
 
   QCOMPARE(refreshes.count(), 0);
   QCOMPARE(newNotes.count(), 0);
+}
+
+void tst_App::binLineKeepsAPercentOfTheFolder() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"Draft %2/a.md"_s, "# A\n"));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *list = window->findChild<QQuickItem *>(u"noteList"_s);
+  auto *sidebar = window->findChild<QQuickItem *>(u"sidebar"_s);
+  QVERIFY(list);
+  QVERIFY(sidebar);
+  QTRY_COMPARE(list->property("count").toInt(), 1);
+  auto *notes = list->property("model").value<NoteListModel *>();
+  QVERIFY(notes);
+  app.workspace().setFolder(u"Draft %2"_s);
+  QTRY_COMPARE(notes->pathAt(0), u"Draft %2/a.md"_s);
+  notes->moveToBin({u"Draft %2/a.md"_s});
+  QTRY_COMPARE(list->property("count").toInt(), 0);
+
+  QVERIFY(QMetaObject::invokeMethod(sidebar, "binRequested"));
+
+  QTRY_VERIFY(window->findChild<QQuickItem *>(u"recycleBinPage"_s));
+  auto *page = window->findChild<QQuickItem *>(u"recycleBinPage"_s);
+  QTRY_COMPARE(itemsNamed(page, u"binItemDetail"_s).size(), 1);
+  QVERIFY(itemsNamed(page, u"binItemDetail"_s)
+              .constFirst()
+              ->property("text")
+              .toString()
+              .startsWith(u"In Draft %2, "_s));
 }
 
 void tst_App::saveShots_data() {

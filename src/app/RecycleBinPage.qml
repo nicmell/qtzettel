@@ -89,8 +89,7 @@ Page {
 
                 required property string itemId
                 required property string name
-                required property string folder
-                required property string date
+                required property string detail
 
                 width: ListView.view.width
 
@@ -111,7 +110,8 @@ Page {
 
                         Label {
                             variant: Label.BodySmall
-                            text: item.folder === "" ? qsTr("Deleted on %1").arg(item.date) : qsTr("In %1, deleted on %2").arg(item.folder).arg(item.date)
+                            objectName: "binItemDetail"
+                            text: item.detail
                             textFormat: Text.PlainText
                             elide: Text.ElideMiddle
                             color: page.maps.colors.text.colorTextSecondary
