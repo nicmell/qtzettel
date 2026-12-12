@@ -44,11 +44,11 @@ starts.
 - [x] Phase 6: search (`plans/phase-6-search.md`)
   - [x] Step 23a: one owner for the workspace of the models
   - [x] Step 23b: search interface
-- [ ] Phase 7: Git over HTTPS (`plans/phase-7-git.md`)
-  - [ ] Step 24: `GitRepository`
-  - [ ] Step 25: credentials and `SecretStore`
-  - [ ] Step 28: `SyncService`
-  - [ ] Step 29: sync interface
+- [x] Phase 7: Git over HTTPS (`plans/phase-7-git.md`)
+  - [x] Step 24: `GitRepository`
+  - [x] Step 25: credentials and `SecretStore`
+  - [x] Step 28: `SyncService`
+  - [x] Step 29: sync interface
 - [ ] Phase 8: GitHub (`plans/phase-8-github.md`)
   - [ ] Step 30: `GitHubClient`
   - [ ] Step 31: GitHub interface

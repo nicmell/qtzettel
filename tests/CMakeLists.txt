@@ -3,7 +3,7 @@ set_target_properties(tst_app PROPERTIES MACOSX_BUNDLE FALSE)
 target_link_libraries(tst_app PRIVATE
     qtzettel_ui qtzettel_uiplugin
     QtUiLibplugin StorageKit::StorageKit StorageKitplugin
-    Qt6::QuickControls2 Qt6::QuickTest Qt6::Sql Qt6::Widgets Qt6::Test
+    Qt6::QuickControls2 Qt6::QuickTest Qt6::Sql Qt6::Widgets Qt6::Test git2
 )
 qtzettel_checks(tst_app)
 qtzettel_add_test(tst_app)
@@ -14,8 +14,20 @@ target_link_libraries(tst_libraries PRIVATE qtzettel_core git2 md4c Qt6::Test)
 qtzettel_checks(tst_libraries)
 qtzettel_add_test(tst_libraries)
 
+qt_add_executable(tst_gitrepository tst_gitrepository.cpp)
+target_link_libraries(tst_gitrepository PRIVATE qtzettel_core git2 Qt6::Test)
+qtzettel_checks(tst_gitrepository)
+qtzettel_add_test(tst_gitrepository)
+
+qt_add_executable(tst_gitcredentials tst_gitcredentials.cpp)
+# On Android, a program that links Qt Network and no Qt Gui gets no platform plugin in its APK.
+target_link_libraries(tst_gitcredentials PRIVATE qtzettel_core git2 Qt6::Gui Qt6::Network Qt6::Test)
+qtzettel_checks(tst_gitcredentials)
+qtzettel_add_test(tst_gitcredentials)
+
 if(QTZETTEL_LINT)
     qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/appdata.h)
+    qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/gittesting.h)
     qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/indexfixture.h)
     qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/testhelpers.h)
 endif()
@@ -46,9 +58,12 @@ qtzettel_ui_test(tst_rightpanel)
 qtzettel_ui_test(tst_pickermodel)
 qtzettel_ui_test(tst_searchcontroller)
 qtzettel_ui_test(tst_snippetmodel)
+qtzettel_ui_test(tst_syncservice)
+target_link_libraries(tst_syncservice PRIVATE git2)
 qtzettel_ui_test(tst_viewer)
 qtzettel_ui_test(tst_workspace)
-set_tests_properties(tst_editorcontroller tst_markdownhighlighter tst_notedocumentmodel tst_viewer
+set_tests_properties(tst_editorcontroller tst_markdownhighlighter tst_notedocumentmodel tst_syncservice
+    tst_viewer
     PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_LOGGING_RULES=qt.qpa.fonts.warning=false")
 

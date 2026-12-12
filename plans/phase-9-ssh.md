@@ -14,7 +14,7 @@ over HTTPS, and phase 8 the access to GitHub.
   `.claude/worktrees/lane-b`. Before each step, run `git fetch origin`, and merge `origin/main` if
   it has new commits.
 - Step 26 is hard: it adds the stored format `keys.json` and keeps private keys in the keychain.
-  The phase runs on `nick-rules:coder-deep`.
+  The phase runs on `nick-rules:coder`.
 - Decisions that apply: D10, D12, D19, D20 and D21. The key manager generates ED25519 keys only.
   It imports ED25519, ECDSA and RSA keys.
 - Mockups: the drawings "Git e GitHub" and "Dialoghi e stati" of the version 1 plan.

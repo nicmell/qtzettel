@@ -40,3 +40,7 @@ QString AppPaths::knownHosts() { return u"known_hosts"_s; }
 QString AppPaths::log(QUuid repository) {
   return u"logs/"_s + idText(repository) + u".log"_s;
 }
+
+QString AppPaths::oldLog(QUuid repository) {
+  return u"logs/"_s + idText(repository) + u".1.log"_s;
+}

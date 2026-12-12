@@ -10,6 +10,7 @@
 #include <QCollator>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -151,9 +152,18 @@ bool isUnchanged(const StoredStamp &stored, const ListedNote &note) {
          stored.modified == note.modified.toMSecsSinceEpoch();
 }
 
-// The notes of the repository, without the excluded ones (REPO-18).
+// StorageKit follows a link, so a link `loop -> .` repeats its folder until
+// ELOOP.
+bool isSymbolicLink(const QUrl &root, const QString &path) {
+  return root.isLocalFile() &&
+         QFileInfo(QDir(root.toLocalFile()).filePath(path)).isSymLink();
+}
+
+// The notes of the repository, without the excluded ones (REPO-18) and the
+// symbolic links.
 std::expected<QList<ListedNote>, QString>
-listNotes(const NoteStore &store, const RepositoryConfig &config) {
+listNotes(const NoteStore &store, const QUrl &root,
+          const RepositoryConfig &config) {
   QList<ListedNote> notes;
   QStringList folders{QString()};
   while (!folders.isEmpty()) {
@@ -164,7 +174,7 @@ listNotes(const NoteStore &store, const RepositoryConfig &config) {
     }
     for (const StorageKit::FileInfo &entry : *entries) {
       const QString path = pathIn(folder, entry.fileName());
-      if (config.isExcluded(path)) {
+      if (config.isExcluded(path) || isSymbolicLink(root, path)) {
         continue;
       }
       if (entry.isDir()) {
@@ -778,7 +788,7 @@ NoteIndex::noteWithId(const QString &noteId) const {
 
 std::expected<QStringList, QString>
 NoteIndex::scanIn(const RepositoryConfig &config) {
-  const auto notes = listNotes(m_store, config);
+  const auto notes = listNotes(m_store, m_root, config);
   if (!notes) {
     return std::unexpected(notes.error());
   }

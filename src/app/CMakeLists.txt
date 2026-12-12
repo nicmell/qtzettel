@@ -16,12 +16,13 @@ set_source_files_properties(${phosphor_license} PROPERTIES QT_RESOURCE_ALIAS ico
 qt_add_qml_module(qtzettel_ui
     URI QtZettel
     QML_FILES
-        AdaptiveDialog.qml Breadcrumb.qml CodeBlock.qml ConfigurationPage.qml ConfirmDialog.qml
-        DestinationPicker.qml EditorToolbar.qml FolderRow.qml IconButton.qml ImageBlock.qml Main.qml
-        MarkdownView.qml NewNoteDialog.qml NoteEditor.qml NoteInfoDialog.qml NotePane.qml NoteRow.qml
-        NotesListPane.qml RecycleBinPage.qml RenameDialog.qml RepositoriesPage.qml
-        RepositoryForm.qml RightPanel.qml SearchResultRow.qml ShellState.qml Sidebar.qml
-        SnippetsPage.qml SortMenu.qml TableBlock.qml TextBlock.qml
+        AdaptiveDialog.qml Breadcrumb.qml CloneDialog.qml CodeBlock.qml ConfigurationPage.qml
+        ConfirmDialog.qml DestinationPicker.qml EditorToolbar.qml FolderRow.qml GitSetupForm.qml
+        IconButton.qml ImageBlock.qml Main.qml MarkdownView.qml NewNoteDialog.qml NoteEditor.qml
+        NoteInfoDialog.qml NotePane.qml NoteRow.qml NotesListPane.qml RecycleBinPage.qml
+        RenameDialog.qml RepositoriesPage.qml RepositoryForm.qml ResetDialog.qml RightPanel.qml
+        SearchResultRow.qml ShellState.qml Sidebar.qml SnippetsPage.qml SortMenu.qml
+        SyncLogPage.qml SyncPage.qml SyncStoppedDialog.qml TableBlock.qml TextBlock.qml
     SOURCES
         appconfiguration.cpp appconfiguration.h
         attributemodel.cpp attributemodel.h
@@ -44,6 +45,7 @@ qt_add_qml_module(qtzettel_ui
         searchresultmodel.cpp searchresultmodel.h
         richtextwriter.cpp richtextwriter.h
         snippetmodel.cpp snippetmodel.h
+        synccontroller.cpp synccontroller.h
         workspace.cpp workspace.h
         workspacemodel.cpp workspacemodel.h
     RESOURCES ${phosphor_icons} ${phosphor_license}

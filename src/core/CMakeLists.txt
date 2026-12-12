@@ -4,7 +4,9 @@ qt_add_library(qtzettel_core STATIC
     fileoperations.cpp fileoperations.h
     filenames.cpp filenames.h
     frontmatter.cpp frontmatter.h
+    gitcredentials.cpp gitcredentials.h
     gitlibrary.cpp gitlibrary.h
+    gitrepository.cpp gitrepository.h
     htmlentities.cpp htmlentities.h
     linkformatter.cpp linkformatter.h
     linkresolver.cpp linkresolver.h
@@ -15,16 +17,20 @@ qt_add_library(qtzettel_core STATIC
     notemetadata.cpp notemetadata.h
     notestore.cpp notestore.h
     recyclebin.cpp recyclebin.h
+    remoteurl.cpp remoteurl.h
     repository.h
     repositoryconfig.cpp repositoryconfig.h
     repositoryregistry.cpp repositoryregistry.h
     searchquery.cpp searchquery.h
+    secretstore.cpp secretstore.h
     snippetstore.cpp snippetstore.h
+    syncservice.cpp syncservice.h
     sqlconnection.cpp sqlconnection.h
     tasks.cpp tasks.h
     textkey.h
     textops.cpp textops.h
     textvariables.cpp textvariables.h
+    timer.cpp timer.h
     triggerdetector.cpp triggerdetector.h
 )
 target_include_directories(qtzettel_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

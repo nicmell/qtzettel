@@ -931,6 +931,33 @@ QString pathAfter(const QString &path, const PathChange &change) {
 
 } // namespace
 
+namespace {
+
+// SYNC-11: reads the notes that a sync changed again.
+std::expected<NotesChange, QString> indexAfterSync(WorkerState &state,
+                                                   QUuid repository,
+                                                   const QStringList &changed) {
+  if (!state.open || state.open->repository.id != repository) {
+    return NotesChange{};
+  }
+  NoteIndex &index = state.open->index;
+  // A new configuration changes what the index holds of each note.
+  if (changed.contains(RepositoryConfig::filePath())) {
+    if (const auto scanned = index.scan(); !scanned) {
+      return std::unexpected(scanned.error());
+    }
+    return NotesChange{};
+  }
+  for (const QString &path : changed) {
+    if (const auto updated = index.updateNote(path); !updated) {
+      return std::unexpected(updated.error());
+    }
+  }
+  return NotesChange{};
+}
+
+} // namespace
+
 Workspace::Workspace(const QString &dataFolder, Clock clock, QObject *parent)
     : QObject(parent), m_paths(dataFolder), m_clock(clock),
       m_state(std::make_unique<WorkerState>(
@@ -1057,6 +1084,78 @@ void Workspace::runOnWorker(std::function<void()> task) {
            [job = std::move(task)](const WorkerState &) { job(); });
 }
 
+QFuture<std::expected<void, QString>>
+Workspace::addRepository(const QString &title, QUuid id) {
+  return onWorker(m_pool, *m_state,
+                  [title, id](WorkerState &state) {
+                    const WorkerView view = changeRegistryOn(
+                        state, [&title, id](RepositoryRegistry &registry) {
+                          return registry.create(title, id).transform(
+                              [](const Repository &) {});
+                        });
+                    if (!view.error.isEmpty()) {
+                      StorageKit::Dir data(state.paths.baseUrl());
+                      // Best effort: no list names the folder.
+                      std::ignore =
+                          ::removeTree(data, AppPaths::repository(id));
+                    }
+                    return view;
+                  })
+      .then(this,
+            [this](const WorkerView &view) { return showAndReport(view); });
+}
+
+QFuture<std::expected<void, QString>>
+Workspace::saveSync(QUuid id, const SyncSettings &sync) {
+  return onWorker(m_pool, *m_state,
+                  [id, sync](WorkerState &state) {
+                    WorkerView view = changeRegistryOn(
+                        state, [id, &sync](RepositoryRegistry &registry) {
+                          return registry.setSync(id, sync);
+                        });
+                    if (view.error.isEmpty() && state.open &&
+                        state.open->repository.id == id) {
+                      state.open->repository.sync = sync;
+                      view.open = state.open->repository;
+                    }
+                    return view;
+                  })
+      .then(this,
+            [this](const WorkerView &view) { return showAndReport(view); });
+}
+
+std::expected<void, QString> Workspace::showAndReport(const WorkerView &shown) {
+  WorkerView view = shown;
+  const QString error = std::exchange(view.error, {});
+  show(view);
+  if (!error.isEmpty()) {
+    return std::unexpected(error);
+  }
+  return {};
+}
+
+QFuture<void> Workspace::beforeSync(QUuid) {
+  Q_EMIT aboutToChangeNote();
+  return onWorker(m_pool, *m_state, [](const WorkerState &) {});
+}
+
+void Workspace::afterSync(QUuid repository, const QStringList &changed) {
+  if (repository != m_repository.id) {
+    return;
+  }
+  onWorker(m_pool, *m_state,
+           [repository, changed](WorkerState &state) {
+             return indexAfterSync(state, repository, changed);
+           })
+      .then(this,
+            [this, changed](const std::expected<NotesChange, QString> &change) {
+              finish(change);
+              if (changed.contains(m_note.path)) {
+                reloadNote(m_note.path);
+              }
+            });
+}
+
 void Workspace::requestSearch(const AttributeValue &value) {
   Q_EMIT searchRequested(value.attribute, value.value);
 }
@@ -1141,8 +1240,12 @@ QFuture<std::expected<std::variant<NoteStamp, ConflictCopy>, QString>>
 Workspace::saveNote(const NoteEdit &edit) {
   return onWorker(m_pool, *m_state,
                   [edit](WorkerState &state) { return saveOn(state, edit); })
-      .then(this, [this, request = m_noteRequest](EditorSaveDone done) {
+      .then(this, [this, request = m_noteRequest,
+                   repository = edit.repository](EditorSaveDone done) {
         Q_EMIT notesChanged();
+        if (done.saved) {
+          Q_EMIT noteSaved(repository);
+        }
         if (!done.error.isEmpty()) {
           Q_EMIT failed(done.error);
         }
@@ -1182,6 +1285,7 @@ QString Workspace::newNoteName(const QString &title) const {
 }
 
 void Workspace::refresh() {
+  Q_EMIT refreshRequested();
   onWorker(m_pool, *m_state,
            [](WorkerState &state) -> std::expected<NotesChange, QString> {
              if (!state.open) {

@@ -3,6 +3,8 @@
 #include <QString>
 #include <QUuid>
 
+#include <array>
+
 inline constexpr int defaultBinExpiryDays = 7;
 inline constexpr int maxBinExpiryDays = 30;
 
@@ -30,11 +32,55 @@ struct RepositoryProperties {
                          const RepositoryProperties &) = default;
 };
 
+// SYNC-05: the intervals of the schedule, in minutes.
+inline constexpr std::array syncIntervals{5,   10,  15,  30,  60,
+                                          180, 360, 720, 1440};
+inline constexpr int defaultSyncInterval = 30;
+
+// The secret that the remote of a repository asks for. The secret itself is
+// in the SecretStore.
+enum class CredentialKind {
+  None,
+  // A password or a token, with the user name.
+  Password,
+};
+
+// SYNC-03
+struct SyncTriggers {
+  bool schedule = false;
+  bool appStart = false;
+  bool save = false;
+  bool refresh = false;
+
+  friend bool operator==(const SyncTriggers &, const SyncTriggers &) = default;
+};
+
+// The Git sync of a repository.
+struct SyncSettings {
+  // NFR-01: empty while the user sets no remote. Then the repository does not
+  // sync.
+  QString remoteUrl;
+  // GIT-04: empty for the default branch of the remote.
+  QString branch;
+  QString userName;
+  CredentialKind credential = CredentialKind::None;
+  QString committerName;
+  QString committerEmail;
+  // GIT-05
+  QString commitMessage = QStringLiteral("Sync $$yyyy-MM-dd HH:mm$$");
+  SyncTriggers triggers;
+  // One of syncIntervals.
+  int intervalMinutes = defaultSyncInterval;
+
+  friend bool operator==(const SyncSettings &, const SyncSettings &) = default;
+};
+
 struct Repository {
   QUuid id;
   QString title;
   bool hidden = false;
   RepositoryProperties properties;
+  SyncSettings sync;
 
   friend bool operator==(const Repository &, const Repository &) = default;
 };

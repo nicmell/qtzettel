@@ -24,6 +24,8 @@ public:
   // file of white space, the configuration is empty. A value of another type
   // reads as empty. Refuses a file that does not hold a JSON object.
   static std::expected<RepositoryConfig, QString> load(const QUrl &root);
+  // The path of the file in the repository.
+  static QString filePath();
 
   // Reads the file again, and changes only the keys whose setters ran. Each
   // other key, and each change from outside, stays. Refuses a file that does

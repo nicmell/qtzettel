@@ -11,6 +11,7 @@
 #include "recyclebin.h"
 #include "repository.h"
 #include "snippetstore.h"
+#include "syncservice.h"
 
 #include <QDateTime>
 #include <QFuture>
@@ -159,7 +160,7 @@ struct NoteSearch {
 // destroys the registry, the store, the index, the local state and the bin.
 // Each change of the notes updates the store, the index and the local state
 // together.
-class Workspace : public QObject {
+class Workspace : public QObject, public SyncHost {
   Q_OBJECT
   QML_ELEMENT
   QML_UNCREATABLE("main.cpp makes the workspace")
@@ -276,8 +277,19 @@ public:
   saveRepository(const RepositorySettings &settings);
   // NAV-24: SearchController answers it.
   void requestSearch(const AttributeValue &value);
+  // Adds the repository `title` with the folder of `id`, which a clone made.
+  // A failure removes the folder.
+  QFuture<std::expected<void, QString>> addRepository(const QString &title,
+                                                      QUuid id);
+  QFuture<std::expected<void, QString>> saveSync(QUuid id,
+                                                 const SyncSettings &sync);
   // For tests: runs `task` on the worker thread, after the work before it.
   void runOnWorker(std::function<void()> task);
+
+  // The editor saves, and the future ends after its save.
+  QFuture<void> beforeSync(QUuid repository) override;
+  // SYNC-11: reads the changed notes of the open repository again.
+  void afterSync(QUuid repository, const QStringList &changed) override;
 
   [[nodiscard]] QFuture<std::expected<FolderContent, QString>>
   listFolder(const QString &folder, NoteOrder order);
@@ -322,6 +334,10 @@ Q_SIGNALS:
   void failed(const QString &message);
   // The value of an attribute that the user asked to search for.
   void searchRequested(const QString &attribute, const QString &value);
+  // NAV-12: the user asked to read the files again.
+  void refreshRequested();
+  // The editor saved a note of `repository`.
+  void noteSaved(QUuid repository);
 
 private:
   void start();
@@ -331,6 +347,8 @@ private:
   void reloadNote(const QString &path);
   void finish(const std::expected<NotesChange, QString> &change);
   void show(const WorkerView &view);
+  // Shows `view`, and gives its error to the caller only.
+  std::expected<void, QString> showAndReport(const WorkerView &shown);
 
   AppPaths m_paths;
   Clock m_clock;

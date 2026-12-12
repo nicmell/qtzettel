@@ -21,6 +21,8 @@ public:
   static QString snippets();
   static QString knownHosts();
   static QString log(QUuid repository);
+  // The log before the last one.
+  static QString oldLog(QUuid repository);
 
 private:
   QUrl m_baseUrl;

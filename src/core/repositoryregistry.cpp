@@ -2,6 +2,7 @@
 
 #include "filenames.h"
 #include "fileoperations.h"
+#include "remoteurl.h"
 #include "textkey.h"
 
 #include <QJsonArray>
@@ -44,6 +45,65 @@ TitleSource titleSourceFromName(QStringView name) {
 
 QString idText(QUuid id) { return id.toString(QUuid::WithoutBraces); }
 
+QString credentialName(CredentialKind kind) {
+  return kind == CredentialKind::Password ? u"password"_s : u"none"_s;
+}
+
+CredentialKind credentialFromName(QStringView name) {
+  return name == u"password" ? CredentialKind::Password : CredentialKind::None;
+}
+
+bool isSyncInterval(int minutes) {
+  return std::ranges::find(syncIntervals, minutes) != syncIntervals.end();
+}
+
+QJsonObject toJson(const SyncSettings &sync) {
+  return {
+      {u"remoteUrl"_s, sync.remoteUrl},
+      {u"branch"_s, sync.branch},
+      {u"userName"_s, sync.userName},
+      {u"credential"_s, credentialName(sync.credential)},
+      {u"committerName"_s, sync.committerName},
+      {u"committerEmail"_s, sync.committerEmail},
+      {u"commitMessage"_s, sync.commitMessage},
+      {u"triggers"_s,
+       QJsonObject{
+           {u"schedule"_s, sync.triggers.schedule},
+           {u"appStart"_s, sync.triggers.appStart},
+           {u"save"_s, sync.triggers.save},
+           {u"refresh"_s, sync.triggers.refresh},
+       }},
+      {u"intervalMinutes"_s, sync.intervalMinutes},
+  };
+}
+
+SyncSettings syncFromJson(const QJsonObject &object) {
+  const SyncSettings defaults;
+  const QJsonObject triggers = object.value(u"triggers"_s).toObject();
+  const int interval =
+      object.value(u"intervalMinutes"_s).toInt(defaults.intervalMinutes);
+  return {
+      .remoteUrl = object.value(u"remoteUrl"_s).toString(),
+      .branch = object.value(u"branch"_s).toString(),
+      .userName = object.value(u"userName"_s).toString(),
+      .credential =
+          credentialFromName(object.value(u"credential"_s).toString()),
+      .committerName = object.value(u"committerName"_s).toString(),
+      .committerEmail = object.value(u"committerEmail"_s).toString(),
+      .commitMessage =
+          object.value(u"commitMessage"_s).toString(defaults.commitMessage),
+      .triggers =
+          {
+              .schedule = triggers.value(u"schedule"_s).toBool(),
+              .appStart = triggers.value(u"appStart"_s).toBool(),
+              .save = triggers.value(u"save"_s).toBool(),
+              .refresh = triggers.value(u"refresh"_s).toBool(),
+          },
+      .intervalMinutes =
+          isSyncInterval(interval) ? interval : defaults.intervalMinutes,
+  };
+}
+
 QJsonObject toJson(const Repository &repository) {
   const RepositoryProperties &properties = repository.properties;
   return {
@@ -56,6 +116,7 @@ QJsonObject toJson(const Repository &repository) {
       {u"extension"_s, properties.extension},
       {u"titleSource"_s, titleSourceName(properties.titleSource)},
       {u"binExpiryDays"_s, properties.binExpiryDays},
+      {u"sync"_s, toJson(repository.sync)},
   };
 }
 
@@ -88,6 +149,7 @@ std::optional<Repository> fromJson(const QJsonObject &object) {
               .binExpiryDays =
                   isBinExpiry(expiry) ? expiry : defaults.binExpiryDays,
           },
+      .sync = syncFromJson(object.value(u"sync"_s).toObject()),
   };
 }
 
@@ -185,15 +247,16 @@ std::optional<QUuid> RepositoryRegistry::startRepository() const {
 }
 
 std::expected<Repository, QString>
-RepositoryRegistry::create(const QString &title) {
+RepositoryRegistry::create(const QString &title, QUuid id) {
   const auto checked = checkedTitle(title, QUuid());
   if (!checked) {
     return std::unexpected(checked.error());
   }
-  Repository repository{.id = QUuid::createUuid(),
+  Repository repository{.id = id.isNull() ? QUuid::createUuid() : id,
                         .title = *checked,
                         .hidden = false,
-                        .properties = {}};
+                        .properties = {},
+                        .sync = {}};
   const QString folder = AppPaths::repository(repository.id);
   if (const auto made = makeFolders(m_data, folder); !made) {
     return std::unexpected(made.error());
@@ -311,6 +374,26 @@ RepositoryRegistry::setProperties(QUuid id,
 }
 
 std::expected<void, QString>
+RepositoryRegistry::setSync(QUuid id, const SyncSettings &sync) {
+  const auto index = find(id);
+  if (!index) {
+    return std::unexpected(index.error());
+  }
+  if (!sync.remoteUrl.isEmpty()) {
+    if (const auto url = RemoteUrl::parse(sync.remoteUrl); !url) {
+      return std::unexpected(url.error());
+    }
+  }
+  if (!isSyncInterval(sync.intervalMinutes)) {
+    return std::unexpected(tr("%1 minutes is no interval of the schedule")
+                               .arg(QString::number(sync.intervalMinutes)));
+  }
+  QList<Repository> repositories = m_repositories;
+  repositories[*index].sync = sync;
+  return commit(std::move(repositories), m_startRepository);
+}
+
+std::expected<void, QString>
 RepositoryRegistry::setStartRepository(const std::optional<QUuid> &id) {
   if (id) {
     if (const auto index = find(*id); !index) {
@@ -327,7 +410,7 @@ std::expected<void, QString> RepositoryRegistry::remove(QUuid id) {
   }
   for (const QString &path :
        {AppPaths::repository(id), AppPaths::trash(id), AppPaths::index(id),
-        AppPaths::state(id), AppPaths::log(id)}) {
+        AppPaths::state(id), AppPaths::log(id), AppPaths::oldLog(id)}) {
     if (const auto removed = removeTree(m_data, path); !removed) {
       return std::unexpected(removed.error());
     }

@@ -38,6 +38,7 @@ private Q_SLOTS:
   void configurationChangeRereadsEachNote();
   void corruptIndexIsBuiltAgain();
   void unreadableNoteDoesNotStopTheScan();
+  void scanSkipsASymbolicLinkToAFolder();
   void renameMovesTheStateOfTheNote_data();
   void renameMovesTheStateOfTheNote();
 };
@@ -369,6 +370,20 @@ void tst_NoteIndex::unreadableNoteDoesNotStopTheScan() {
   QVERIFY2(notes, errorOf(notes).constData());
   QCOMPARE(pathsOf(*notes), (QStringList{u"a.md"_s, u"b.md"_s, u"c.md"_s}));
   QCOMPARE(notes->value(1).title, u"Old"_s);
+}
+
+void tst_NoteIndex::scanSkipsASymbolicLinkToAFolder() {
+  const IndexFixture data;
+  QVERIFY(data.isValid());
+  QVERIFY(data.put(u"a.md"_s, "# A\n"));
+  QVERIFY(QFile::link(u"."_s, data.filePath(u"loop"_s)));
+
+  const auto index = data.scannedIndex();
+  QVERIFY2(index, errorOf(index).constData());
+
+  const auto notes = index->allNotes();
+  QVERIFY2(notes, errorOf(notes).constData());
+  QCOMPARE(pathsOf(*notes), QStringList{u"a.md"_s});
 }
 
 void tst_NoteIndex::renameMovesTheStateOfTheNote_data() {

@@ -10,6 +10,7 @@ ApplicationWindow {
 
     required property Workspace workspace
     required property AppConfiguration configuration
+    required property SyncController sync
     readonly property bool compact: width < 600
     readonly property bool expanded: width >= 900
     readonly property bool rightPanelFixed: width >= 1200
@@ -185,7 +186,66 @@ ApplicationWindow {
         RepositoryForm {
             workspace: window.workspace
             onCloseRequested: pages.pop()
+            onCloneRequested: title => {
+                cloneDialog.repositoryTitle = title;
+                cloneDialog.open();
+            }
         }
+    }
+
+    Component {
+        id: syncPage
+
+        SyncPage {
+            sync: window.sync
+            onCloseRequested: pages.pop()
+            onLogRequested: pages.push(syncLogPage)
+        }
+    }
+
+    Component {
+        id: syncLogPage
+
+        SyncLogPage {
+            sync: window.sync
+            onCloseRequested: pages.pop()
+        }
+    }
+
+    Connections {
+        target: window.sync
+
+        function onFailed(message: string) {
+            window.report(message);
+        }
+
+        function onStopped() {
+            syncStoppedDialog.open();
+        }
+
+        function onCloned() {
+            window.showNotes();
+        }
+    }
+
+    CloneDialog {
+        id: cloneDialog
+
+        sync: window.sync
+    }
+
+    SyncStoppedDialog {
+        id: syncStoppedDialog
+
+        sync: window.sync
+        onLogRequested: window.showPage(syncLogPage)
+        onResetRequested: stoppedResetDialog.ask()
+    }
+
+    ResetDialog {
+        id: stoppedResetDialog
+
+        sync: window.sync
     }
 
     Component {
@@ -235,9 +295,11 @@ ApplicationWindow {
         anchors.fill: parent
         workspace: window.workspace
         configuration: window.configuration
+        sync: window.sync
         onRepositoriesRequested: window.showPage(repositoriesPage)
         onSettingsRequested: window.showPage(configurationPage)
         onBinRequested: window.showPage(binPage)
+        onSyncRequested: window.showPage(syncPage)
         onNavigated: window.showNotes()
         onFailed: message => window.report(message)
     }

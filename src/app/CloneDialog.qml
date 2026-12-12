@@ -1,0 +1,81 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import QtQuick.Layouts
+import QtUiLib
+
+// REPO-01: the setup of the remote, then the clone with its progress and a
+// cancel button.
+AdaptiveDialog {
+    id: dialog
+
+    required property SyncController sync
+    property string repositoryTitle
+
+    objectName: "cloneDialog"
+    title: qsTr("Clone a Git repository")
+    acceptText: qsTr("Clone")
+    acceptEnabled: setupForm.complete && dialog.repositoryTitle.trim() !== "" && !dialog.sync.cloning
+    onAccepted: {
+        errorLabel.text = "";
+        actions.clone(dialog.repositoryTitle, setupForm.setup());
+    }
+
+    SyncActions {
+        id: actions
+
+        controller: dialog.sync
+    }
+
+    GitSetupForm {
+        id: setupForm
+
+        Layout.fillWidth: true
+    }
+
+    Label {
+        id: errorLabel
+
+        visible: text !== ""
+        wrapMode: Text.Wrap
+        textFormat: Text.PlainText
+        Layout.fillWidth: true
+    }
+
+    Connections {
+        target: dialog.sync
+
+        // A URL that the controller refuses fails before the clone starts.
+        function onCloningChanged() {
+            if (dialog.sync.cloning)
+                progressDialog.open();
+            else
+                progressDialog.close();
+        }
+
+        function onCloned() {
+            setupForm.clearSecret();
+        }
+
+        function onCloneFailed(message: string) {
+            errorLabel.text = message;
+            dialog.open();
+        }
+    }
+
+    AdaptiveDialog {
+        id: progressDialog
+
+        objectName: "cloneProgress"
+        title: qsTr("Cloning")
+        acceptText: qsTr("Cancel clone")
+        acceptRole: Button.Danger
+        showsCancel: false
+        onAccepted: actions.cancelClone()
+
+        ProgressBar {
+            indeterminate: true
+            Layout.fillWidth: true
+        }
+    }
+}
