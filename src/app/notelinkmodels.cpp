@@ -22,6 +22,8 @@ void NoteLinkModel::setWorkspace(Workspace *workspace) {
   load();
 }
 
+int NoteLinkModel::count() const { return static_cast<int>(m_notes.size()); }
+
 void NoteLinkModel::open(int row) {
   if (m_workspace && row >= 0 && row < m_notes.size()) {
     m_workspace->setNotePath(m_notes.at(row).path);
@@ -67,6 +69,7 @@ void NoteLinkModel::load() {
         beginResetModel();
         m_notes = notes.value_or(QList<IndexedNote>());
         endResetModel();
+        Q_EMIT countChanged();
         if (!notes) {
           Q_EMIT failed(notes.error());
         }
@@ -85,4 +88,11 @@ BookmarkModel::BookmarkModel(QObject *parent) : NoteLinkModel(parent) {}
 QFuture<std::expected<QList<IndexedNote>, QString>>
 BookmarkModel::fetch(Workspace &workspace) {
   return workspace.bookmarkedNotes();
+}
+
+BacklinkModel::BacklinkModel(QObject *parent) : NoteLinkModel(parent) {}
+
+QFuture<std::expected<QList<IndexedNote>, QString>>
+BacklinkModel::fetch(Workspace &workspace) {
+  return workspace.backlinks(workspace.notePath());
 }

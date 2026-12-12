@@ -51,6 +51,8 @@ Item {
             Label {
                 id: label
 
+                topPadding: 0
+                bottomPadding: 0
                 font.family: block.codeFamily
                 font.pixelSize: Math.round(block.maps.typography.text.fontSize * block.zoom)
                 textFormat: Text.RichText

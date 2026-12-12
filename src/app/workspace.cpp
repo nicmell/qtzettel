@@ -1226,6 +1226,21 @@ Workspace::bookmarkedNotes() {
                   });
 }
 
+QFuture<std::expected<QList<IndexedNote>, QString>>
+Workspace::backlinks(const QString &path) {
+  return onWorker(m_pool, *m_state,
+                  [path](const WorkerState &state)
+                      -> std::expected<QList<IndexedNote>, QString> {
+                    if (!state.open) {
+                      return std::unexpected(noRepository());
+                    }
+                    if (path.isEmpty()) {
+                      return QList<IndexedNote>();
+                    }
+                    return state.open->index.backlinks(path);
+                  });
+}
+
 QFuture<std::expected<QList<BinItem>, QString>> Workspace::binItems() {
   return onWorker(
       m_pool, *m_state,

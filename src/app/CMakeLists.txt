@@ -2,9 +2,9 @@ qt_add_library(qtzettel_ui STATIC)
 qtuilib_phosphor_icons(phosphor_icons
     archive arrow-bend-up-right arrow-clockwise arrow-counter-clockwise arrow-down arrow-left
     arrow-up arrows-clockwise bookmark-simple books caret-down caret-right caret-up caret-up-down
-    copy eye eye-slash
-    file file-text folder folder-open folder-plus gear lightning list magnifying-glass plus
-    push-pin rows sort-ascending sort-descending trash x
+    copy dots-three-vertical eye eye-slash file file-text folder folder-open folder-plus gear info
+    lightning list magnifying-glass plus push-pin rows sidebar-simple sort-ascending
+    sort-descending trash x
 )
 set(phosphor_license ${PROJECT_SOURCE_DIR}/external/qtuilib/node_modules/@phosphor-icons/core/LICENSE)
 set_source_files_properties(${phosphor_license} PROPERTIES QT_RESOURCE_ALIAS icons/LICENSE)
@@ -13,9 +13,9 @@ qt_add_qml_module(qtzettel_ui
     QML_FILES
         AdaptiveDialog.qml Breadcrumb.qml CodeBlock.qml ConfigurationPage.qml ConfirmDialog.qml
         DestinationPicker.qml FolderRow.qml ImageBlock.qml Main.qml MarkdownView.qml
-        NewNoteDialog.qml NotePane.qml NoteRow.qml NotesListPane.qml RecycleBinPage.qml
-        RenameDialog.qml RepositoriesPage.qml RepositoryForm.qml RightPanel.qml ShellState.qml
-        Sidebar.qml TableBlock.qml TextBlock.qml
+        NewNoteDialog.qml NoteInfoDialog.qml NotePane.qml NoteRow.qml NotesListPane.qml
+        RecycleBinPage.qml RenameDialog.qml RepositoriesPage.qml RepositoryForm.qml RightPanel.qml
+        ShellState.qml Sidebar.qml TableBlock.qml TextBlock.qml
     SOURCES
         appconfiguration.cpp appconfiguration.h
         attributemodel.cpp attributemodel.h
@@ -26,6 +26,8 @@ qt_add_qml_module(qtzettel_ui
         notedocumentmodel.cpp notedocumentmodel.h
         notelinkmodels.cpp notelinkmodels.h
         notelistmodel.cpp notelistmodel.h
+        opennote.cpp opennote.h
+        outlinemodel.cpp outlinemodel.h
         repositoryeditor.cpp repositoryeditor.h
         repositorylistmodel.cpp repositorylistmodel.h
         richtextwriter.cpp richtextwriter.h

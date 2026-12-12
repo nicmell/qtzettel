@@ -246,6 +246,9 @@ public:
   recentNotes(int count);
   [[nodiscard]] QFuture<std::expected<QList<IndexedNote>, QString>>
   bookmarkedNotes();
+  // LINK-14: the other notes with a link to the note at `path`.
+  [[nodiscard]] QFuture<std::expected<QList<IndexedNote>, QString>>
+  backlinks(const QString &path);
   [[nodiscard]] QFuture<std::expected<QList<BinItem>, QString>> binItems();
   // Each folder of `repository`, with the root as an empty path.
   [[nodiscard]] QFuture<std::expected<QStringList, QString>>

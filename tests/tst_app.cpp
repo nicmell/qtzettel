@@ -296,6 +296,9 @@ private Q_SLOTS:
   void linkWithAHeadingScrollsToIt();
   void missingNoteLinkOffersToCreate();
   void imageTapAsksTheSystemToOpenIt();
+  void outlineTapScrollsToTheHeading();
+  void panelKeepsItsTabAcrossWidthClasses();
+  void informationShowsTheCountsOfTheNote();
   void saveShots_data();
   void saveShots();
 };
@@ -924,6 +927,98 @@ void tst_App::imageTapAsksTheSystemToOpenIt() {
 
   QTRY_COMPARE(catcher.urls().size(), 1);
   QCOMPARE(catcher.urls().constFirst(), app.workspace().fileUrl(u"dot.png"_s));
+}
+
+void tst_App::outlineTapScrollsToTheHeading() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"long.md"_s,
+                   "# Top\n\n" + paragraphs("Filler", 200) + "## Middle\n\n" +
+                       paragraphs("After", 100)));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QQuickItem *view = viewOfNote(app, window, u"long.md"_s);
+  QVERIFY(view);
+  QTRY_COMPARE(view->property("count").toInt(), 302);
+  auto *outline = window->findChild<QQuickItem *>(u"outlineList"_s);
+  QVERIFY(outline);
+  QTRY_COMPARE(outline->property("count").toInt(), 2);
+  QQuickItem *middle = rowAt(outline, 1);
+  QVERIFY(middle);
+
+  click(window, middle);
+
+  QTRY_COMPARE(topRow(view), 201);
+}
+
+void tst_App::panelKeepsItsTabAcrossWidthClasses() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *tabs = window->findChild<QQuickItem *>(u"rightPanelTabs"_s);
+  auto *tagsTab = window->findChild<QQuickItem *>(u"tagsTab"_s);
+  auto *shell = window->findChild<QObject *>(u"shell"_s);
+  auto *drawer = window->findChild<QObject *>(u"rightDrawer"_s);
+  QVERIFY(tabs);
+  QVERIFY(tagsTab);
+  QVERIFY(shell);
+  QVERIFY(drawer);
+  click(window, tagsTab);
+  QTRY_COMPARE(tabs->property("currentIndex").toInt(), 2);
+
+  window->resize(800, 800);
+  QVERIFY(shell->setProperty("rightPanelOpen", true));
+
+  QTRY_VERIFY(drawer->property("opened").toBool());
+  QCOMPARE(tabs->property("currentIndex").toInt(), 2);
+}
+
+void tst_App::informationShowsTheCountsOfTheNote() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s,
+                   "---\nid: 20260305\n---\n# A\n\none two three\n"));
+  QVERIFY(data.put(*repository, u"b.md"_s, "# B\n\nfour five\n"));
+  QVERIFY(data.put(*repository, u"c.md"_s, "[[a]]\n"));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QVERIFY(viewOfNote(app, window, u"a.md"_s));
+  auto *button = window->findChild<QQuickItem *>(u"infoButton"_s);
+  auto *dialog = window->findChild<QQuickItem *>(u"noteInfoDialog"_s);
+  QVERIFY(button);
+  QVERIFY(dialog);
+  const auto shown = [window](const QString &name) {
+    const auto *label = window->findChild<QQuickItem *>(name);
+    return label ? label->property("text").toString() : QString();
+  };
+  click(window, button);
+  QTRY_VERIFY(dialog->property("opened").toBool());
+  QCOMPARE(shown(u"infoWords"_s), u"4"_s);
+  QCOMPARE(shown(u"infoCharacters"_s), u"15"_s);
+  QCOMPARE(shown(u"infoNoteId"_s), u"20260305"_s);
+  QTRY_COMPARE(shown(u"infoBacklinks"_s), u"1"_s);
+  QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
+  QTRY_VERIFY(!dialog->property("opened").toBool());
+
+  app.workspace().setNotePath(u"b.md"_s);
+  QTRY_COMPARE(app.workspace().notePath(), u"b.md"_s);
+  click(window, button);
+
+  QTRY_VERIFY(dialog->property("opened").toBool());
+  QCOMPARE(shown(u"infoWords"_s), u"3"_s);
+  QCOMPARE(shown(u"infoCharacters"_s), u"11"_s);
+  QTRY_COMPARE(shown(u"infoBacklinks"_s), u"0"_s);
 }
 
 void tst_App::saveShots_data() {

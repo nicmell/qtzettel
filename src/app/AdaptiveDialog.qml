@@ -15,6 +15,7 @@ Item {
     property string acceptText: qsTr("OK")
     property int acceptRole: Button.Accent
     property bool acceptEnabled: true
+    property bool showsCancel: true
     default property alias content: body.data
     readonly property bool narrow: frame.Window.width < 600
     readonly property bool opened: dialog.opened || sheet.opened
@@ -74,7 +75,7 @@ Item {
         modal: true
         focus: true
         title: frame.title
-        standardButtons: Dialog.Cancel | Dialog.Ok
+        standardButtons: frame.showsCancel ? Dialog.Cancel | Dialog.Ok : Dialog.Ok
         onAboutToShow: frame.showAcceptState()
         onAccepted: frame.accepted()
         onRejected: frame.rejected()
@@ -111,6 +112,7 @@ Item {
                 spacing: frame.maps.spacing.margin.marginXS
 
                 Button {
+                    visible: frame.showsCancel
                     text: qsTr("Cancel")
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1

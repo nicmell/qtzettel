@@ -12,9 +12,11 @@ Page {
     required property Workspace workspace
     required property AppConfiguration configuration
     required property bool showsBackButton
+    required property bool showsRightPanelButton
     readonly property MapTokens maps: Theme.maps as MapTokens
 
     signal backRequested
+    signal rightPanelRequested
     // NOTE-03: phase 5 opens edit mode.
     signal editRequested
     signal failed(message: string)
@@ -29,6 +31,11 @@ Page {
 
     function closeFind() {
         findBar.visible = false;
+    }
+
+    // NAV-27
+    function showLine(line: int) {
+        markdown.showLine(line);
     }
 
     objectName: "notePane"
@@ -65,7 +72,78 @@ Page {
                 icon.source: "icons/magnifying-glass.svg"
                 onClicked: pane.openFind()
             }
+
+            BarButton {
+                objectName: "infoButton"
+                enabled: pane.workspace.notePath !== ""
+                text: qsTr("Note information")
+                icon.source: "icons/info.svg"
+                onClicked: infoDialog.open()
+            }
+
+            BarButton {
+                objectName: "rightPanelButton"
+                visible: pane.showsRightPanelButton
+                text: qsTr("Right panel")
+                icon.source: "icons/sidebar-simple.svg"
+                onClicked: pane.rightPanelRequested()
+            }
+
+            BarButton {
+                objectName: "noteMenuButton"
+                enabled: pane.workspace.notePath !== ""
+                text: qsTr("More")
+                icon.source: "icons/dots-three-vertical.svg"
+                onClicked: noteMenu.open()
+
+                Menu {
+                    id: noteMenu
+
+                    y: parent.height
+
+                    // D2
+                    MenuItem {
+                        text: qsTr("Show in Finder")
+                        onTriggered: openNote.showInFolder()
+                    }
+                }
+            }
         }
+    }
+
+    OpenNote {
+        id: openNote
+
+        workspace: pane.workspace
+        onFailed: message => pane.failed(message)
+    }
+
+    NoteInfoDialog {
+        id: infoDialog
+
+        workspace: pane.workspace
+        onRenameRequested: {
+            renameDialog.name = openNote.editableName;
+            renameDialog.open();
+        }
+        onDeleteRequested: deleteDialog.open()
+    }
+
+    RenameDialog {
+        id: renameDialog
+
+        objectName: "noteRenameDialog"
+        onAccepted: openNote.rename(renameDialog.name)
+    }
+
+    ConfirmDialog {
+        id: deleteDialog
+
+        objectName: "noteDeleteDialog"
+        title: qsTr("Delete the note")
+        text: qsTr("Move %1 to the recycle bin?").arg(pane.workspace.noteTitle)
+        acceptText: qsTr("Delete")
+        onAccepted: openNote.moveToBin()
     }
 
     Shortcut {

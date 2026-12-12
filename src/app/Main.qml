@@ -114,15 +114,19 @@ ApplicationWindow {
         }
 
         NotePane {
+            id: notePane
+
             visible: !window.compact || window.workspace.notePath !== ""
             workspace: window.workspace
             configuration: window.configuration
             showsBackButton: window.compact
+            showsRightPanelButton: !window.rightPanelFixed
             Layout.fillWidth: true
             Layout.fillHeight: true
             onBackRequested: window.workspace.notePath = ""
             onFailed: message => window.report(message)
             onNotified: message => window.notify(message)
+            onRightPanelRequested: shell.rightPanelOpen = true
         }
 
         Rectangle {
@@ -211,6 +215,12 @@ ApplicationWindow {
     RightPanel {
         parent: window.rightPanelFixed ? rightColumn : rightDrawer.contentItem
         anchors.fill: parent
+        workspace: window.workspace
+        onLineRequested: line => {
+            notePane.showLine(line);
+            shell.rightPanelOpen = false;
+        }
+        onFailed: message => window.report(message)
     }
 
     Toast {
