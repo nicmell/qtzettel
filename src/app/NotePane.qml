@@ -14,9 +14,13 @@ Page {
     required property bool showsBackButton
     required property bool showsRightPanelButton
     readonly property MapTokens maps: Theme.maps as MapTokens
+    // The first line of the editor when edit mode opened.
+    property int editorLine: -1
 
     signal backRequested
     signal rightPanelRequested
+    // LINK-05
+    signal folderShown
     signal failed(message: string)
     signal notified(message: string)
 
@@ -40,19 +44,24 @@ Page {
     }
 
     // NOTE-02 and NOTE-03: a switch of mode keeps the first visible source
-    // line.
+    // line. With no scroll in edit mode, view mode comes back to its place.
     function setEditing(editing: bool) {
         if (editing === editor.active)
             return;
         if (editing) {
-            const line = markdown.topLine();
+            markdown.keepPlace();
             pane.closeFind();
             editor.active = true;
-            editor.showLine(line);
+            editor.showLine(markdown.keptLine);
+            pane.editorLine = editor.topLine();
         } else {
             const line = editor.topLine();
             editor.active = false;
-            markdown.showLine(line);
+            if (line !== pane.editorLine) {
+                markdown.keptLine = line;
+                markdown.keptOffset = 0;
+            }
+            markdown.showKeptPlace();
         }
     }
 
@@ -188,7 +197,7 @@ Page {
 
     Shortcut {
         sequences: [StandardKey.Find]
-        enabled: pane.workspace.notePath !== "" && !editor.active
+        enabled: pane.visible && pane.workspace.notePath !== "" && !editor.active
         onActivated: pane.openFind()
     }
 
@@ -260,6 +269,7 @@ Page {
                 configuration: pane.configuration
                 findText: findBar.visible ? findField.text : ""
                 onEditRequested: pane.setEditing(true)
+                onFolderShown: pane.folderShown()
                 onFailed: message => pane.failed(message)
                 onNotified: message => pane.notified(message)
             }

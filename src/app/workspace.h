@@ -195,6 +195,9 @@ public:
   [[nodiscard]] QString noteText() const;
   // The open note, or an empty note.
   [[nodiscard]] const NoteContent &note() const;
+  // The number of the open that shows the open note. Each open and each close
+  // gives a new number. A read again, a save, a rename or a move keeps it.
+  [[nodiscard]] int noteLoad() const;
 
   // The time of the clock of the workspace.
   [[nodiscard]] QDateTime now() const;
@@ -220,9 +223,11 @@ public:
   void rename(const Renaming &renaming);
   // NAV-15
   void moveToBin(const QStringList &paths);
-  // VIEW-02: turns the task mark on `line` of the open note, and saves the
-  // note with the stamp of its read. A note that changed after its read keeps
-  // the change, and the turn goes to a conflict copy.
+  // VIEW-02: turns the task mark on `line` of the open note as it shows, and
+  // saves the note with the stamp of that read. A note that changed outside
+  // the app after its read keeps the change, and the turn goes to a conflict
+  // copy. A note that the app read again after it keeps the change too, and
+  // the tap fails and shows that read.
   void toggleTask(int line);
   // NOTE-19 and NOTE-20: saves the text of the editor, or writes it to a
   // conflict copy next to the note when the note changed after the read of
@@ -312,4 +317,6 @@ private:
   // The number of the last open or close. An open with an older number is
   // dropped.
   int m_noteRequest = 0;
+  // The number of the open or the close that m_note comes from.
+  int m_noteLoad = 0;
 };

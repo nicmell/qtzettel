@@ -16,6 +16,8 @@ Item {
 
     // NAV-27: a line of the open note to show.
     signal lineRequested(line: int)
+    // A tap on a backlink opened its note.
+    signal navigated
     signal failed(message: string)
 
     objectName: "rightPanel"
@@ -104,7 +106,10 @@ Item {
                     width: ListView.view.width
                     horizontalPadding: panel.maps.spacing.padding.paddingBase
                     text: backlinkRow.title
-                    onClicked: backlinks.open(backlinkRow.index)
+                    onClicked: {
+                        backlinks.open(backlinkRow.index);
+                        panel.navigated();
+                    }
 
                     contentItem: Label {
                         text: backlinkRow.title

@@ -77,6 +77,9 @@ QUrl imageUrlOf(const QString &source, const RichTextContext &context);
 // The text of `nodes` with no marks.
 QString plainTextOf(const QList<InlineNode> &nodes);
 
+// The count of the spoilers of `nodes` and inside them.
+int spoilersIn(const QList<InlineNode> &nodes);
+
 // Writes inline nodes as the rich text of a Text item, with each character of
 // the note escaped. The tags are those of the rich text subset of Qt.
 class RichTextWriter {

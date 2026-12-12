@@ -32,7 +32,8 @@ A Qt Quick app for Qt 6.12, styled with QtUiLib, with StorageKit for the storage
 - Every bug fix comes with a test that fails without it.
 - A change to QtUiLib or StorageKit lands in its own repository first. Then the submodule here moves to the new commit.
 - If version 1 needs a generic component for a base element of the design system, build it in QtUiLib. Follow the rules in the `CLAUDE.md` of that repository. QtZettel then uses the component through the submodule.
-- qmllint reports a call to a method of a C++ type through a property as "can be shadowed" (`compiler`). A QML file calls methods only on the objects that it declares, by their id, and writes the `FINAL` properties of the objects that it gets.
+- qmllint reports a call to a method of a C++ type through a property as "can be shadowed" (`compiler`). A QML file calls methods only on the objects that it declares, by their id. It writes the `FINAL` properties of the objects that it gets.
+- A touch tap reaches a `TapHandler` of any button. A `TapHandler` for the right button sets `acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad`. `tst_app::touchTapOpensNoMenu` covers the handlers of phase 4.
 - StorageKit writes its QML module outside `QT_QML_OUTPUT_DIRECTORY`. If a QML file of QtZettel imports StorageKit, `qt_add_qml_module` gets `IMPORT_PATH ${CMAKE_BINARY_DIR}/external/storagekit`: without it, qmllint fails the import. With it, qmllint still reports each call to a method of StorageKit as "can be shadowed" (`compiler`).
 - The C++, Qt and QML references of the `project-setup` skill of nick-rules state the reason of each setting. The `clean-code` skill holds the design rules.
 - Comments state facts that the code cannot. Rationale goes in README.md or this file.

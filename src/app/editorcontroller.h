@@ -104,6 +104,8 @@ private:
   // The note in the editor, and what its file holds as far as the editor
   // knows.
   struct HeldNote {
+    // Workspace::noteLoad() of the note, or -1 for none.
+    int load = -1;
     QString path;
     // The read that the text of the editor starts from. Each save checks its
     // stamp.
@@ -118,7 +120,7 @@ private:
   void reload(const NoteContent &note);
   // Puts `text` into the document, with no undo history.
   void putText(const QString &text);
-  void takeResult(const NoteEdit &edit,
+  void takeResult(const NoteEdit &edit, int load,
                   const std::expected<std::variant<NoteStamp, ConflictCopy>,
                                       QString> &result);
   void documentChanged();

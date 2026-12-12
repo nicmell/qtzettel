@@ -20,13 +20,18 @@ ListView {
     readonly property alias currentMatch: document.currentMatch
     readonly property MapTokens maps: Theme.maps as MapTokens
     readonly property real margin: view.width >= 600 ? view.maps.spacing.padding.paddingLG : view.maps.spacing.padding.paddingBase
-    readonly property real columnWidth: Math.min(720, view.width - 2 * view.margin)
+    readonly property real widestColumn: 720
+    readonly property real columnWidth: Math.min(view.widestColumn, view.width - 2 * view.margin)
     readonly property real columnX: Math.round((view.width - view.columnWidth) / 2)
-    // The source line at the top of the view before a reset of the rows.
+    // The source line at the top of the view before a reset of the rows, and
+    // how far the view is scrolled into the row of that line.
     property int keptLine: -1
+    property real keptOffset: 0
 
     // NOTE-03
     signal editRequested
+    // LINK-05
+    signal folderShown
     signal failed(message: string)
     signal notified(message: string)
 
@@ -49,9 +54,22 @@ ListView {
         return view.indexAt(1, view.contentY + view.topMargin + 1);
     }
 
-    // The first source line of the row at the top.
-    function topLine(): int {
-        return document.lineAt(view.topRow());
+    // Keeps the source line at the top in keptLine, and how far the view is
+    // scrolled into the row of that line in keptOffset.
+    function keepPlace() {
+        const row = view.topRow();
+        const item = view.itemAtIndex(row);
+        view.keptLine = document.lineAt(row);
+        view.keptOffset = item ? view.contentY - item.y : 0;
+    }
+
+    // Shows the kept line at the top, at the kept offset in its row.
+    function showKeptPlace() {
+        const row = document.rowForLine(view.keptLine);
+        view.showRow(row);
+        const item = view.itemAtIndex(row);
+        if (item && document.lineAt(row) === view.keptLine)
+            view.contentY = item.y + view.keptOffset;
     }
 
     function zoomBy(factor: real) {
@@ -100,10 +118,10 @@ ListView {
         spoilerColor: view.maps.colors.text.colorTextTertiary
         matchColor: view.maps.colors.highlight.bg
         currentMatchColor: view.maps.colors.highlight.activeBg
-        onModelAboutToBeReset: view.keptLine = document.lineAt(view.topRow())
+        onModelAboutToBeReset: view.keepPlace()
         onRowsRebuilt: sameNote => {
             if (sameNote)
-                view.showRow(document.rowForLine(view.keptLine));
+                view.showKeptPlace();
             else
                 view.positionViewAtBeginning();
         }
@@ -171,6 +189,7 @@ ListView {
                 width: view.width
                 columnX: view.columnX
                 columnWidth: view.columnWidth
+                widestColumn: view.widestColumn
                 zoom: view.zoom
             }
         }
@@ -227,6 +246,7 @@ ListView {
             createDialog.noteTitle = title;
             createDialog.open();
         }
+        onFolderShown: view.folderShown()
         onFailed: message => view.failed(message)
     }
 

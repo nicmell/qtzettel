@@ -69,6 +69,10 @@ Item {
                         Label {
                             id: cellText
 
+                            // True after a long-press, so that its release does
+                            // not follow the link.
+                            property bool held
+
                             function holdAt(position: point) {
                                 const link = cellText.linkAt(position.x, position.y);
                                 if (link !== "")
@@ -85,7 +89,10 @@ Item {
                             textFormat: Text.RichText
                             wrapMode: Text.Wrap
                             text: cell.modelData
-                            onLinkActivated: link => block.linkActivated(link)
+                            onLinkActivated: link => {
+                                if (!cellText.held)
+                                    block.linkActivated(link);
+                            }
 
                             HoverHandler {
                                 cursorShape: cellText.hoveredLink !== "" ? Qt.PointingHandCursor : Qt.ArrowCursor
@@ -93,11 +100,21 @@ Item {
 
                             TapHandler {
                                 acceptedButtons: Qt.RightButton
+                                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                                 onTapped: eventPoint => cellText.holdAt(eventPoint.position)
                             }
 
                             TapHandler {
-                                onLongPressed: cellText.holdAt(point.position)
+                                id: press
+
+                                onPressedChanged: {
+                                    if (press.pressed)
+                                        cellText.held = false;
+                                }
+                                onLongPressed: {
+                                    cellText.held = true;
+                                    cellText.holdAt(press.point.position);
+                                }
                             }
                         }
                     }

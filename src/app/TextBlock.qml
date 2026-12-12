@@ -33,6 +33,9 @@ Item {
     readonly property real bottomGap: (block.listDepth > 0 && !block.heading ? block.maps.spacing.margin.marginXXS : block.maps.spacing.margin.marginSM) * block.zoom
     readonly property real padding: block.contents ? block.maps.spacing.padding.paddingSM : 0
 
+    // True after a long-press, so that its release does not follow the link.
+    property bool held
+
     signal linkActivated(link: string)
     signal linkHeld(link: string)
     signal taskToggled
@@ -109,7 +112,10 @@ Item {
         textFormat: Text.RichText
         wrapMode: Text.Wrap
         text: block.text
-        onLinkActivated: link => block.linkActivated(link)
+        onLinkActivated: link => {
+            if (!block.held)
+                block.linkActivated(link);
+        }
 
         HoverHandler {
             cursorShape: content.hoveredLink !== "" ? Qt.PointingHandCursor : Qt.ArrowCursor
@@ -117,11 +123,21 @@ Item {
 
         TapHandler {
             acceptedButtons: Qt.RightButton
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
             onTapped: eventPoint => block.holdAt(eventPoint.position)
         }
 
         TapHandler {
-            onLongPressed: block.holdAt(point.position)
+            id: press
+
+            onPressedChanged: {
+                if (press.pressed)
+                    block.held = false;
+            }
+            onLongPressed: {
+                block.held = true;
+                block.holdAt(press.point.position);
+            }
         }
     }
 }

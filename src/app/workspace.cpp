@@ -41,11 +41,14 @@ struct OpenRepository {
   RecycleBin bin;
 };
 
-// The text and the stamp of the last read or save of the open note.
+// The text and the stamp of a read or a save of a note.
 struct NoteRead {
   QString path;
   QString text;
   NoteFile file;
+  // The reads that task taps of the worker turned into this one. A tap from
+  // a pane that still shows one of them goes on this read.
+  QList<NoteStamp> earlier;
 };
 
 // The last save of the editor: the stamp of the read that its text starts
@@ -541,23 +544,35 @@ std::expected<NoteContent, QString> readOn(WorkerState &state,
                     .text = content.text},
                    *config, open.repository.properties.titleSource);
   content.images = imageFilesOf(open.store, path, content.metadata.images);
-  state.note =
-      NoteRead{.path = path, .text = content.text, .file = content.file};
+  state.note = NoteRead{
+      .path = path, .text = content.text, .file = content.file, .earlier = {}};
   return content;
 }
 
+// The tap goes on the read that the pane shows. When the worker read the note
+// again since then, the line can be another one, and the tap does nothing.
 std::expected<NoteContent, QString> toggleOn(WorkerState &state,
-                                             const QString &path, int line) {
-  if (!state.open || !state.note || state.note->path != path) {
-    return std::unexpected(Workspace::tr("The note %1 is not open").arg(path));
+                                             const NoteRead &shown, int line) {
+  if (!state.open) {
+    return std::unexpected(noRepository());
+  }
+  const QString &path = shown.path;
+  NoteRead base = shown;
+  if (state.note && state.note->path == path) {
+    if (state.note->file.stamp != shown.file.stamp &&
+        !state.note->earlier.contains(shown.file.stamp)) {
+      return std::unexpected(
+          Workspace::tr("%1 changed, so the tap did nothing").arg(path));
+    }
+    base = *state.note;
   }
   OpenRepository &open = *state.open;
-  const std::optional<QString> text = withTaskToggled(state.note->text, line);
+  const std::optional<QString> text = withTaskToggled(base.text, line);
   if (!text) {
     return std::unexpected(Workspace::tr("Line %1 of %2 holds no task")
                                .arg(QString::number(line + 1), path));
   }
-  const auto saved = open.store.save(path, *text, state.note->file);
+  const auto saved = open.store.save(path, *text, base.file);
   if (!saved) {
     return std::unexpected(saved.error());
   }
@@ -571,7 +586,13 @@ std::expected<NoteContent, QString> toggleOn(WorkerState &state,
   if (const auto updated = open.index.updateNote(path); !updated) {
     return std::unexpected(updated.error());
   }
-  return readOn(state, path);
+  QList<NoteStamp> earlier = std::move(base.earlier);
+  earlier.append(base.file.stamp);
+  auto read = readOn(state, path);
+  if (read && state.note) {
+    state.note->earlier = std::move(earlier);
+  }
+  return read;
 }
 
 // What the worker did for a save of the editor.
@@ -737,8 +758,10 @@ changeAllOn(WorkerState &state, const QStringList &paths,
   if (state.note && paths.contains(state.note->path)) {
     done.changed = state.note->path;
     if (auto read = state.open->store.read(state.note->path)) {
-      state.note->text = std::move(read->text);
-      state.note->file = read->file;
+      state.note = NoteRead{.path = state.note->path,
+                            .text = std::move(read->text),
+                            .file = read->file,
+                            .earlier = {}};
     }
   }
   return done;
@@ -1018,9 +1041,7 @@ void Workspace::setFolder(const QString &folder) {
 QString Workspace::notePath() const { return m_note.path; }
 
 void Workspace::setNotePath(const QString &path) {
-  if (path != m_note.path) {
-    Q_EMIT aboutToChangeNote();
-  }
+  Q_EMIT aboutToChangeNote();
   if (path.isEmpty()) {
     closeNote();
     return;
@@ -1044,6 +1065,7 @@ void Workspace::setNotePath(const QString &path) {
                 Q_EMIT failed(note.error());
                 return;
               }
+              m_noteLoad = request;
               showNote(*note);
             });
 }
@@ -1054,14 +1076,18 @@ QString Workspace::noteText() const { return m_note.text; }
 
 const NoteContent &Workspace::note() const { return m_note; }
 
+int Workspace::noteLoad() const { return m_noteLoad; }
+
 QDateTime Workspace::now() const { return m_clock(); }
 
 void Workspace::toggleTask(int line) {
   Q_EMIT aboutToChangeNote();
   onWorker(m_pool, *m_state,
-           [path = m_note.path, line](WorkerState &state) {
-             return toggleOn(state, path, line);
-           })
+           [shown = NoteRead{.path = m_note.path,
+                             .text = m_note.text,
+                             .file = m_note.file,
+                             .earlier = {}},
+            line](WorkerState &state) { return toggleOn(state, shown, line); })
       .then(this, [this, path = m_note.path](
                       const std::expected<NoteContent, QString> &note) {
         Q_EMIT notesChanged();
@@ -1333,6 +1359,7 @@ void Workspace::showNote(const NoteContent &note) {
 void Workspace::closeNote() {
   ++m_noteRequest;
   if (!m_note.path.isEmpty()) {
+    m_noteLoad = m_noteRequest;
     showNote({});
   }
 }

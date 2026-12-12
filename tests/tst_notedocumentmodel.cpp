@@ -1,12 +1,15 @@
 #include "appconfiguration.h"
 #include "appdata.h"
 #include "notedocumentmodel.h"
+#include "richtextwriter.h"
 #include "testhelpers.h"
 #include "workspace.h"
 
 #include <QAbstractItemModelTester>
+#include <QClipboard>
 #include <QColor>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QString>
 #include <QStringList>
 #include <QStringView>
@@ -17,6 +20,8 @@
 #include <QTextFragment>
 #include <QUrl>
 #include <QVariant>
+
+#include <optional>
 
 using namespace Qt::StringLiterals;
 
@@ -88,6 +93,8 @@ private Q_SLOTS:
   void nestedItemKeepsItsDepth();
   void singleLineBreakShowsAsASpace();
   void hiddenSpoilerHasOneColor();
+  void spoilerAfterAnAltTextCopiesItsOwnText();
+  void spoilerInALinkIsHidden();
   void invalidLinkHasItsOwnColor();
   void rowKnowsItsSourceLine();
 };
@@ -173,6 +180,45 @@ void tst_NoteDocumentModel::hiddenSpoilerHasOneColor() {
   const QTextCharFormat format = formatOf(shown, u"secret");
   QVERIFY(format.hasProperty(QTextFormat::ForegroundBrush));
   QCOMPARE(format.foreground().color(), format.background().color());
+}
+
+void tst_NoteDocumentModel::spoilerAfterAnAltTextCopiesItsOwnText() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "![||x||](a.png) and ||y||\n"));
+  Viewer viewer(data);
+  QVERIFY(viewer.open(u"note.md"_s));
+  QTextDocument shown;
+  shown.setHtml(viewer.at(0, NoteDocumentModel::TextRole).toString());
+  const std::optional<ViewerLink> link =
+      viewerLinkOf(formatOf(shown, u"y").anchorHref());
+  QVERIFY(link);
+
+  viewer.rows().copySpoiler(link->value.toInt());
+
+  QCOMPARE(QGuiApplication::clipboard()->text(), u"y"_s);
+}
+
+void tst_NoteDocumentModel::spoilerInALinkIsHidden() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s,
+                   "[||secret||](https://example.com)\n"));
+  Viewer viewer(data);
+  viewer.rows().setLinkColor(QColor(Qt::blue));
+  viewer.rows().setSpoilerColor(QColor(Qt::gray));
+
+  QVERIFY(viewer.open(u"note.md"_s));
+
+  QTextDocument shown;
+  shown.setHtml(viewer.at(0, NoteDocumentModel::TextRole).toString());
+  const QTextCharFormat format = formatOf(shown, u"secret");
+  QCOMPARE(format.foreground().color(), QColor(Qt::gray));
+  QCOMPARE(format.background().color(), QColor(Qt::gray));
 }
 
 void tst_NoteDocumentModel::invalidLinkHasItsOwnColor() {

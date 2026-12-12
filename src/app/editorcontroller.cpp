@@ -175,9 +175,9 @@ void EditorController::save() {
       .path = m_note.path, .text = current, .file = m_note.file};
   m_workspace->saveNote(edit).then(
       this,
-      [this,
-       edit](const std::expected<std::variant<NoteStamp, ConflictCopy>, QString>
-                 &result) { takeResult(edit, result); });
+      [this, edit, load = m_note.load](
+          const std::expected<std::variant<NoteStamp, ConflictCopy>, QString>
+              &result) { takeResult(edit, load, result); });
 }
 
 void EditorController::leave() {
@@ -207,23 +207,19 @@ int EditorController::positionOfLine(int line) const {
   if (!m_document) {
     return 0;
   }
-  const QTextBlock block = m_document->findBlockByNumber(line);
+  const QTextBlock block = m_document->findBlockByNumber(std::max(line, 0));
   return block.isValid() ? block.position()
                          : m_document->lastBlock().position();
 }
 
 void EditorController::takeNote() {
   const NoteContent &note = m_workspace->note();
-  if (note.path == m_note.path) {
+  // A read again, a save, a rename or a move.
+  if (m_workspace->noteLoad() == m_note.load) {
+    m_note.path = note.path;
     if (m_active) {
       follow();
     }
-    return;
-  }
-  // A rename or a move keeps the text and the stamp of the read.
-  if (!m_note.path.isEmpty() && !note.path.isEmpty() &&
-      note.text == m_note.savedText && note.file.stamp == m_note.file.stamp) {
-    m_note.path = note.path;
     return;
   }
   // The text that the user typed after the last leave.
@@ -244,7 +240,7 @@ void EditorController::follow() {
     return;
   }
   const NoteContent &note = m_workspace->note();
-  if (note.path != m_note.path) {
+  if (m_workspace->noteLoad() != m_note.load) {
     load(note);
     return;
   }
@@ -264,7 +260,10 @@ void EditorController::follow() {
 
 void EditorController::load(const NoteContent &note) {
   m_autoSave.stop();
-  m_note = {.path = note.path, .file = note.file, .savedText = note.text};
+  m_note = {.load = m_workspace->noteLoad(),
+            .path = note.path,
+            .file = note.file,
+            .savedText = note.text};
   m_saving = 0;
   m_sentText.clear();
   m_conflictCopy.clear();
@@ -303,10 +302,10 @@ void EditorController::putText(const QString &text) {
 }
 
 void EditorController::takeResult(
-    const NoteEdit &edit,
+    const NoteEdit &edit, int load,
     const std::expected<std::variant<NoteStamp, ConflictCopy>, QString>
         &result) {
-  if (edit.path != m_note.path) {
+  if (load != m_note.load) {
     if (!result) {
       Q_EMIT failed(result.error());
     }

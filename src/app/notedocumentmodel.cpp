@@ -40,24 +40,6 @@ bool holdsOnlyImages(const QList<InlineNode> &nodes) {
   return image;
 }
 
-int spoilersIn(const QList<InlineNode> &nodes) {
-  int count = 0;
-  std::vector<const InlineNode *> pending;
-  pending.reserve(static_cast<std::size_t>(nodes.size()));
-  for (const InlineNode &node : nodes) {
-    pending.push_back(&node);
-  }
-  while (!pending.empty()) {
-    const InlineNode *node = pending.back();
-    pending.pop_back();
-    count += node->type == InlineType::Spoiler ? 1 : 0;
-    for (const InlineNode &child : node->children) {
-      pending.push_back(&child);
-    }
-  }
-  return count;
-}
-
 InlineNode codeNodeOf(const QString &text) {
   InlineNode code;
   code.type = InlineType::Code;
@@ -292,9 +274,11 @@ private:
     countSpoilers(row);
   }
 
-  // A paragraph of images gives a row for each image.
+  // A paragraph of images gives a row for each image. The first paragraph of
+  // a task stays one text row, which has the checkbox.
   void addParagraph(const MarkdownBlock &block, Depths depths) {
-    if (!holdsOnlyImages(block.inlines)) {
+    const bool task = m_itemStart && m_itemStart->task != Task::None;
+    if (task || !holdsOnlyImages(block.inlines)) {
       addText(Kind::Text, block, depths);
       return;
     }
@@ -522,6 +506,7 @@ void NoteDocumentModel::showSpoiler(int spoiler) {
   // The text of the spoiler can hold matches of the search.
   if (!m_findText.isEmpty()) {
     renderRows();
+    settleCurrentMatch();
     Q_EMIT dataChanged(index(0), index(rowCount() - 1), {TextRole, CellsRole});
     Q_EMIT findChanged();
     return;
@@ -645,10 +630,12 @@ void NoteDocumentModel::rebuild() {
   std::vector<Row> rows;
   QList<NoteHeading> headings;
   const QString path = m_workspace ? m_workspace->notePath() : QString();
-  const bool sameNote = path == m_context.notePath;
+  const int load = m_workspace ? m_workspace->noteLoad() : -1;
+  const bool sameNote = load == m_noteLoad;
   if (!sameNote) {
     m_context.shownSpoilers.clear();
   }
+  m_noteLoad = load;
   m_context.notePath = path;
   if (!path.isEmpty()) {
     const NoteContent &note = m_workspace->note();
@@ -666,10 +653,7 @@ void NoteDocumentModel::rebuild() {
   m_headings = std::move(headings);
   m_rows = std::move(rows);
   renderRows();
-  if (m_currentMatch >= m_matchCount) {
-    m_currentMatch = m_matchCount > 0 ? 0 : -1;
-    renderRow(currentMatchRow());
-  }
+  settleCurrentMatch();
   endResetModel();
   Q_EMIT rowsRebuilt(sameNote);
   Q_EMIT findChanged();
@@ -801,6 +785,22 @@ NoteDocumentModel::renderText(const QList<InlineNode> &nodes,
   return {.html = marked.html(),
           .nextSpoiler = marked.nextSpoiler(),
           .matches = static_cast<int>(matches.size())};
+}
+
+void NoteDocumentModel::settleCurrentMatch() {
+  int current = m_currentMatch;
+  if (m_findText.isEmpty() || m_matchCount == 0) {
+    current = -1;
+  } else if (current < 0 || current >= m_matchCount) {
+    current = 0;
+  }
+  if (current == m_currentMatch) {
+    return;
+  }
+  m_currentMatch = current;
+  if (const int row = currentMatchRow(); row >= 0) {
+    render(m_rows.at(static_cast<std::size_t>(row)));
+  }
 }
 
 void NoteDocumentModel::moveCurrentMatch(int offset) {

@@ -46,6 +46,9 @@ Q_SIGNALS:
   void spoilerRequested(int spoiler);
   // Q-06: a link names no note, and the note `title` can be made.
   void noteOffered(const QString &title);
+  // LINK-05: a link showed a folder in the notes list, also the folder that
+  // the list showed before.
+  void folderShown();
   void failed(const QString &message);
 
 private:
@@ -54,10 +57,12 @@ private:
   void openOutside(const QString &target);
   void showPendingHeading();
 
-  // LINK-06: a heading to show when its note opens.
+  // LINK-06: a heading to show when its note opens. The next open after
+  // `load` takes it, and a failure drops it.
   struct PendingHeading {
     QString path;
     QString heading;
+    int load = 0;
   };
 
   QPointer<Workspace> m_workspace;

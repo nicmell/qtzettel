@@ -16,6 +16,10 @@ Item {
     required property int quoteDepth
     required property real columnX
     required property real columnWidth
+    // The width of the column in the widest window. The size of the image
+    // that loads follows it and not the window, so that a resize loads
+    // nothing again.
+    required property real widestColumn
     required property real zoom
     readonly property MapTokens maps: Theme.maps as MapTokens
     readonly property real indent: (block.listDepth + block.quoteDepth) * Math.round(block.maps.size.scale.sizeLG * block.zoom)
@@ -33,7 +37,7 @@ Item {
         width: Math.min(block.imageWidth > 0 ? block.imageWidth : image.implicitWidth, block.maximumWidth)
         height: image.implicitWidth > 0 ? Math.round(image.width * image.implicitHeight / image.implicitWidth) : 0
         source: block.source
-        sourceSize.width: Math.round(block.maximumWidth)
+        sourceSize.width: Math.round(block.widestColumn * Screen.devicePixelRatio)
         asynchronous: true
 
         // VIEW-12 and VIEW-13

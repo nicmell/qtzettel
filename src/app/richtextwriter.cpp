@@ -114,6 +114,24 @@ QString plainTextOf(const QList<InlineNode> &nodes) {
   return text;
 }
 
+int spoilersIn(const QList<InlineNode> &nodes) {
+  int count = 0;
+  std::vector<const InlineNode *> pending;
+  pending.reserve(static_cast<std::size_t>(nodes.size()));
+  for (const InlineNode &node : nodes) {
+    pending.push_back(&node);
+  }
+  while (!pending.empty()) {
+    const InlineNode *node = pending.back();
+    pending.pop_back();
+    count += node->type == InlineType::Spoiler ? 1 : 0;
+    for (const InlineNode &child : node->children) {
+      pending.push_back(&child);
+    }
+  }
+  return count;
+}
+
 RichTextWriter::RichTextWriter(const RichTextContext &context, int firstSpoiler)
     : m_context(&context), m_nextSpoiler(firstSpoiler) {}
 
@@ -198,6 +216,7 @@ void RichTextWriter::writeNode(const InlineNode &node) {
     break;
   case InlineType::HardBreak:
     m_html += u"<br/>"_s;
+    m_plain += u'\n';
     break;
   case InlineType::Tag:
     writeAnchor(viewerHref(u"tag", node.text), m_context->colors.link,
@@ -302,6 +321,7 @@ void RichTextWriter::writeAnchor(const QString &href, const QColor &color,
 // An image among other content is a link with its alt text, which opens the
 // image.
 void RichTextWriter::writeImage(const InlineNode &node) {
+  m_nextSpoiler += spoilersIn(node.children);
   const QString alt = plainTextOf(node.children);
   const QString text = alt.isEmpty() ? node.target : alt;
   const QUrl url = imageUrlOf(node.target, *m_context);
@@ -320,18 +340,23 @@ void RichTextWriter::writeFootnoteReference(const InlineNode &node) {
 }
 
 // A hidden spoiler holds only its text, so that no mark gives it another
-// color.
+// color. Inside a link, it is no link of its own, so a tap follows the link.
 void RichTextWriter::writeSpoiler(const InlineNode &node) {
   const int number = m_nextSpoiler++;
-  if (m_context->shownSpoilers.contains(number) || m_anchors > 0) {
+  if (m_context->shownSpoilers.contains(number)) {
     pushChildren(node);
     return;
   }
-  const QString color = cssColorOf(m_context->colors.spoiler);
-  m_html += anchorStart(
-      viewerHref(u"spoiler", QString::number(number)),
-      u"color:%1;background-color:%1;text-decoration:none"_s.arg(color));
-  m_html += escaped(plainTextOf(node.children));
+  const QString style =
+      u"color:%1;background-color:%1;text-decoration:none"_s.arg(
+          cssColorOf(m_context->colors.spoiler));
+  const QString text = escaped(plainTextOf(node.children));
+  if (m_anchors > 0) {
+    m_html += u"<span style=\"%1\">%2</span>"_s.arg(style, text);
+    return;
+  }
+  m_html += anchorStart(viewerHref(u"spoiler", QString::number(number)), style);
+  m_html += text;
   m_html += u"</a>"_s;
 }
 

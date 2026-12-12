@@ -6,8 +6,10 @@
 #include "workspace.h"
 
 #include <QAbstractItemModelTester>
+#include <QCoreApplication>
 #include <QDesktopServices>
 #include <QDir>
+#include <QFile>
 #include <QList>
 #include <QObject>
 #include <QScopeGuard>
@@ -111,11 +113,17 @@ private Q_SLOTS:
   void init();
   void tapOnTheSecondEqualTaskChangesItsLine();
   void taskTapAfterAnOutsideChangeMakesAConflictCopy();
+  void twoQuickTapsMakeNoConflictCopy();
+  void taskTapAfterALateReadOfTheNoteBeforeSaves();
+  void taskTapDuringAReadWithMoreLinesTogglesNoOtherTask();
   void folderLinkShowsTheFolder();
+  void headingOfAFailedOpenIsForgotten();
   void outsideLinkLeavesTheApp();
   void listValueShowsInAVariable();
   void contentsLeavesOutHeadingsInCode();
   void findStepsThroughAllMatches();
+  void newMatchesStartAtTheFirst();
+  void findMatchesNoTextAcrossAHardBreak();
   void openCountGoesUpOnceForEachOpen();
 };
 
@@ -162,6 +170,70 @@ void tst_Viewer::taskTapAfterAnOutsideChangeMakesAConflictCopy() {
            "- [x] task\n"_ba);
 }
 
+void tst_Viewer::twoQuickTapsMakeNoConflictCopy() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "- [ ] a\n- [ ] b\n"));
+  Viewer viewer(data);
+  QVERIFY(viewer.open(u"note.md"_s));
+  QSignalSpy failures(&viewer.workspace(), &Workspace::failed);
+
+  viewer.rows().toggleTask(0);
+  viewer.rows().toggleTask(1);
+
+  QTRY_COMPARE(contentOf(data.filePath(*repository, u"note.md"_s)),
+               "- [x] a\n- [x] b\n"_ba);
+  QCOMPARE(failures.count(), 0);
+}
+
+void tst_Viewer::taskTapAfterALateReadOfTheNoteBeforeSaves() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "- [ ] a\n"));
+  QVERIFY(data.put(*repository, u"b.md"_s, "- [ ] b\n"));
+  Viewer viewer(data);
+  QVERIFY(viewer.open(u"a.md"_s));
+  // The worker reads a.md again after the open of b.md.
+  viewer.workspace().changeFrontmatter({u"a.md"_s},
+                                       {.key = u"pin"_s, .value = u"true"_s});
+  QVERIFY(viewer.open(u"b.md"_s));
+  QSignalSpy failures(&viewer.workspace(), &Workspace::failed);
+
+  viewer.rows().toggleTask(0);
+
+  QTRY_COMPARE(contentOf(data.filePath(*repository, u"b.md"_s)),
+               "- [x] b\n"_ba);
+  QCOMPARE(failures.count(), 0);
+}
+
+void tst_Viewer::taskTapDuringAReadWithMoreLinesTogglesNoOtherTask() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s,
+                   "- [ ] a\n- [ ] b\n- [ ] c\n- [ ] d\n- [ ] e\n- [ ] f\n"
+                   "- [ ] g\n- [ ] h\n"));
+  Viewer viewer(data);
+  QVERIFY(viewer.open(u"note.md"_s));
+  QSignalSpy failures(&viewer.workspace(), &Workspace::failed);
+  // The pin adds frontmatter lines before the tasks, and the pane shows the
+  // note before the pin.
+  viewer.workspace().changeFrontmatter({u"note.md"_s},
+                                       {.key = u"pin"_s, .value = u"true"_s});
+
+  viewer.rows().toggleTask(7);
+
+  QTRY_COMPARE(failures.count(), 1);
+  const QByteArray text = contentOf(data.filePath(*repository, u"note.md"_s));
+  QVERIFY(text.contains("pin: true"));
+  QVERIFY(!text.contains("[x]"));
+}
+
 void tst_Viewer::folderLinkShowsTheFolder() {
   const AppData data;
   QVERIFY(data.isValid());
@@ -175,6 +247,28 @@ void tst_Viewer::folderLinkShowsTheFolder() {
   viewer.router().activate(firstHref(viewer.textAt(0)));
 
   QTRY_COMPARE(viewer.workspace().folder(), u"Projects"_s);
+}
+
+void tst_Viewer::headingOfAFailedOpenIsForgotten() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "[[b#Later]]\n"));
+  QVERIFY(data.put(*repository, u"b.md"_s, "# B\n\n## Later\n"));
+  Viewer viewer(data);
+  QVERIFY(viewer.open(u"a.md"_s));
+  QVERIFY(QFile::remove(data.filePath(*repository, u"b.md"_s)));
+  QSignalSpy failures(&viewer.workspace(), &Workspace::failed);
+  QSignalSpy headings(&viewer.router(), &LinkRouter::headingRequested);
+  viewer.router().activate(firstHref(viewer.textAt(0)));
+  QTRY_COMPARE(failures.count(), 1);
+  QVERIFY(data.put(*repository, u"b.md"_s, "# B\n\n## Later\n"));
+
+  QVERIFY(viewer.open(u"b.md"_s));
+
+  QCoreApplication::processEvents();
+  QCOMPARE(headings.count(), 0);
 }
 
 void tst_Viewer::outsideLinkLeavesTheApp() {
@@ -251,6 +345,45 @@ void tst_Viewer::findStepsThroughAllMatches() {
 
   QCOMPARE(matches, (QList<int>{1, 2, 0}));
   QCOMPARE(rows, (QList<int>{0, 1, 0}));
+}
+
+void tst_Viewer::newMatchesStartAtTheFirst() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"hidden.md"_s, "||alpha||\n"));
+  QVERIFY(data.put(*repository, u"shown.md"_s, "alpha alpha\n"));
+  Viewer viewer(data);
+  QVERIFY(viewer.open(u"hidden.md"_s));
+  viewer.rows().setFindText(u"alpha"_s);
+  QCOMPARE(viewer.rows().matchCount(), 0);
+
+  QVERIFY(viewer.open(u"shown.md"_s));
+
+  QCOMPARE(viewer.rows().matchCount(), 2);
+  QCOMPARE(viewer.rows().currentMatch(), 0);
+  QVERIFY(viewer.open(u"hidden.md"_s));
+  QCOMPARE(viewer.rows().matchCount(), 0);
+
+  viewer.rows().showSpoiler(0);
+
+  QCOMPARE(viewer.rows().matchCount(), 1);
+  QCOMPARE(viewer.rows().currentMatch(), 0);
+}
+
+void tst_Viewer::findMatchesNoTextAcrossAHardBreak() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "foo\\\nbar\n"));
+  Viewer viewer(data);
+  QVERIFY(viewer.open(u"note.md"_s));
+
+  viewer.rows().setFindText(u"foobar"_s);
+
+  QCOMPARE(viewer.rows().matchCount(), 0);
 }
 
 void tst_Viewer::openCountGoesUpOnceForEachOpen() {
