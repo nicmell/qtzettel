@@ -180,6 +180,8 @@ private:
   [[nodiscard]] State stateFor(bool changed) const;
   void setState(State state);
   void updateState();
+  // The file that the next save writes: the note, or its conflict copy.
+  [[nodiscard]] const HeldNote &saveTarget() const;
 
   QPointer<Workspace> m_workspace;
   QPointer<AppConfiguration> m_configuration;
@@ -196,7 +198,10 @@ private:
   // The saves on their way, and the text of the last one.
   int m_saving = 0;
   QString m_sentText;
-  QString m_conflictCopy;
+  // NOTE-20: the conflict copy that got the text of a save. It takes each
+  // later save, so that the text that the user typed while that save was on
+  // its way goes to the copy too.
+  std::optional<HeldNote> m_copy;
   // A conflict copy that opens in edit mode.
   QString m_copyToOpen;
   // True while the controller puts a text into the document.

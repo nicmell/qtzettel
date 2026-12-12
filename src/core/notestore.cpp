@@ -352,10 +352,14 @@ NoteStore::save(const QString &path, QStringView text, const NoteFile &file) {
     const QString copy =
         pathIn(folder, names->takeFileName(FileNames::conflictCopyName(
                            nameOf(path), m_clock())));
-    if (const auto written = safeWrite(m_root, copy, bytes); !written) {
+    const auto written = safeWrite(m_root, copy, bytes);
+    if (!written) {
       return std::unexpected(written.error());
     }
-    return ConflictCopy{.path = copy};
+    return ConflictCopy{.path = copy,
+                        .stamp = {.size = bytes.size(),
+                                  .modified = *written,
+                                  .hash = hashOf(bytes)}};
   }
   const auto modified = safeWrite(m_root, path, bytes);
   if (!modified) {

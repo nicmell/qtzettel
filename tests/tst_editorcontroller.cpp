@@ -20,6 +20,7 @@
 #include <QUrl>
 #include <QUuid>
 
+#include <algorithm>
 #include <memory>
 
 using namespace Qt::StringLiterals;
@@ -115,6 +116,7 @@ private Q_SLOTS:
   void triggersOffFireNothing();
   void extractPutsALinkInPlaceOfTheSelection();
   void regexReplaceWithEmptyTextRemovesTheMatches();
+  void textTypedDuringAConflictingSaveIsSaved();
 };
 
 void tst_EditorController::init() { QTest::failOnWarning(); }
@@ -346,6 +348,36 @@ void tst_EditorController::regexReplaceWithEmptyTextRemovesTheMatches() {
   editing.controller().replaceAll(u"\\d+"_s, true, QString());
 
   QCOMPARE(editing.shown(), u"a b c\n"_s);
+}
+
+void tst_EditorController::textTypedDuringAConflictingSaveIsSaved() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "first\n"));
+  Editing editing(data);
+  editing.configuration().setAutoSave(false);
+  QVERIFY(editing.open(u"note.md"_s));
+  QTRY_COMPARE(editing.shown(), u"first\n"_s);
+  QVERIFY(editing.type(0, u"mine "_s));
+  QVERIFY(data.put(*repository, u"note.md"_s, "theirs\n",
+                   thursdayMorning().addDays(1)));
+  editing.workspace().refresh();
+  QTRY_COMPARE(editing.workspace().noteText(), u"theirs\n"_s);
+  editing.controller().save();
+  // While the save is on its way.
+  QVERIFY(editing.type(0, u"more "_s));
+  QTRY_COMPARE(editing.controller().state(), EditorController::State::Conflict);
+
+  editing.workspace().setNotePath({});
+
+  QVERIFY(workerIsIdle(editing.workspace()));
+  const QStringList copies = conflictCopiesIn(data, *repository);
+  QVERIFY(std::ranges::any_of(copies, [&data,
+                                       &repository](const QString &copy) {
+    return contentOf(data.filePath(*repository, copy)) == "more mine first\n";
+  }));
 }
 
 QTEST_MAIN(tst_EditorController)

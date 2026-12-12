@@ -57,6 +57,8 @@ struct Note {
 // after the read.
 struct ConflictCopy {
   QString path;
+  // The stamp of the copy.
+  NoteStamp stamp;
 };
 
 // A note that the user asks for, with the title that the user typed.
