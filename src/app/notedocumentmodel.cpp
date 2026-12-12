@@ -40,24 +40,6 @@ bool holdsOnlyImages(const QList<InlineNode> &nodes) {
   return image;
 }
 
-int spoilersIn(const QList<InlineNode> &nodes) {
-  int count = 0;
-  std::vector<const InlineNode *> pending;
-  pending.reserve(static_cast<std::size_t>(nodes.size()));
-  for (const InlineNode &node : nodes) {
-    pending.push_back(&node);
-  }
-  while (!pending.empty()) {
-    const InlineNode *node = pending.back();
-    pending.pop_back();
-    count += node->type == InlineType::Spoiler ? 1 : 0;
-    for (const InlineNode &child : node->children) {
-      pending.push_back(&child);
-    }
-  }
-  return count;
-}
-
 InlineNode codeNodeOf(const QString &text) {
   InlineNode code;
   code.type = InlineType::Code;
