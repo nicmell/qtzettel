@@ -105,6 +105,7 @@ private Q_SLOTS:
   static void signOutRemovesTheToken();
   static void tokenDoesNotFollowARedirect();
   static void tokenIsInNoUrlAndNoLog();
+  static void pageThatIsNotJsonStoresNoToken();
 };
 
 void TestGitHubClient::allPagesOfRepositoriesAreListed() {
@@ -300,6 +301,25 @@ void TestGitHubClient::tokenIsInNoUrlAndNoLog() {
   for (const QString &line : std::as_const(LogCapture::lines())) {
     QVERIFY2(!line.contains(token()), qPrintable(line));
   }
+}
+
+void TestGitHubClient::pageThatIsNotJsonStoresNoToken() {
+  GitHubServer server;
+  QVERIFY(server.isListening());
+  server.on("GET", "/user",
+            {.status = 200,
+             .headers = {{"Content-Type", "text/html"}},
+             .body = "<html><body>Sign in to the network</body></html>"});
+  QNetworkAccessManager network;
+  const GitHubClient client(&network, server.url());
+  MemoryStore store;
+
+  const auto signedIn = resultOf(signInToGitHub(client, store, token()));
+
+  QVERIFY(signedIn);
+  QVERIFY(!signedIn->has_value());
+  const std::expected<QString, QString> none = QString();
+  QCOMPARE(resultOf(store.read(gitHubTokenKey())), none);
 }
 
 QTEST_GUILESS_MAIN(TestGitHubClient)

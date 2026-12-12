@@ -15,7 +15,6 @@
 
 #include <algorithm>
 #include <functional>
-#include <iterator>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -140,11 +139,77 @@ std::optional<GitHubError> failureOf(const Answer &answer, int success,
                                   .arg(QString::number(answer.status)));
 }
 
-GitHubRepository repositoryOf(const QJsonObject &object) {
-  return {.fullName = object.value(u"full_name"_s).toString(),
-          .isPrivate = object.value(u"private"_s).toBool(),
-          .cloneUrl = object.value(u"clone_url"_s).toString(),
-          .defaultBranch = object.value(u"default_branch"_s).toString()};
+GitHubError unreadable() {
+  return errorOf(Kind::Other,
+                 GitHubClient::tr("GitHub gave an answer that is not JSON of "
+                                  "the API"));
+}
+
+std::expected<QJsonDocument, GitHubError> documentOf(const QByteArray &body) {
+  QJsonParseError error{};
+  QJsonDocument document = QJsonDocument::fromJson(body, &error);
+  if (error.error != QJsonParseError::NoError) {
+    return std::unexpected(unreadable());
+  }
+  return document;
+}
+
+std::expected<GitHubRepository, GitHubError>
+repositoryOf(const QJsonValue &value) {
+  const QJsonObject object = value.toObject();
+  GitHubRepository repository{
+      .fullName = object.value(u"full_name"_s).toString(),
+      .isPrivate = object.value(u"private"_s).toBool(),
+      .cloneUrl = object.value(u"clone_url"_s).toString(),
+      .defaultBranch = object.value(u"default_branch"_s).toString()};
+  if (repository.fullName.isEmpty() || repository.cloneUrl.isEmpty()) {
+    return std::unexpected(unreadable());
+  }
+  return repository;
+}
+
+std::expected<GitHubAccount, GitHubError> accountOf(const QByteArray &body) {
+  return documentOf(body).and_then(
+      [](const QJsonDocument &document)
+          -> std::expected<GitHubAccount, GitHubError> {
+        const QJsonObject object = document.object();
+        GitHubAccount account{.login = object.value(u"login"_s).toString(),
+                              .name = object.value(u"name"_s).toString(),
+                              .email = object.value(u"email"_s).toString()};
+        if (account.login.isEmpty()) {
+          return std::unexpected(unreadable());
+        }
+        return account;
+      });
+}
+
+std::expected<GitHubRepository, GitHubError> createdOf(const QByteArray &body) {
+  return documentOf(body).and_then([](const QJsonDocument &document) {
+    return repositoryOf(document.object());
+  });
+}
+
+std::expected<QList<GitHubRepository>, GitHubError>
+pageOf(const QByteArray &body) {
+  const auto document = documentOf(body);
+  if (!document || !document->isArray()) {
+    return std::unexpected(unreadable());
+  }
+  QList<GitHubRepository> page;
+  const QJsonArray values = document->array();
+  const bool readable =
+      std::ranges::all_of(values, [&page](const QJsonValue &value) {
+        auto repository = repositoryOf(value);
+        if (!repository) {
+          return false;
+        }
+        page.append(*std::move(repository));
+        return true;
+      });
+  if (!readable) {
+    return std::unexpected(unreadable());
+  }
+  return page;
 }
 
 // The URL of the part of a Link header with rel="next", or an empty URL.
@@ -194,12 +259,14 @@ void fetchPage(const std::shared_ptr<Listing> &listing, const QUrl &url) {
                           std::unexpected(*error)));
                return;
              }
-             const QJsonArray page =
-                 QJsonDocument::fromJson(answer.body).array();
-             std::ranges::transform(page, std::back_inserter(listing->found),
-                                    [](const QJsonValue &value) {
-                                      return repositoryOf(value.toObject());
-                                    });
+             auto page = pageOf(answer.body);
+             if (!page) {
+               settle(*listing->promise,
+                      std::expected<QList<GitHubRepository>, GitHubError>(
+                          std::unexpected(page.error())));
+               return;
+             }
+             listing->found.append(*std::move(page));
              const QUrl next = nextPage(answer.link);
              if (next.isEmpty()) {
                settle(*listing->promise,
@@ -238,14 +305,7 @@ GitHubResult<GitHubAccount> GitHubClient::account(const QString &token) const {
                                     std::unexpected(*error)));
                return;
              }
-             const QJsonObject object =
-                 QJsonDocument::fromJson(answer.body).object();
-             settle(*promise,
-                    std::expected<GitHubAccount, GitHubError>(GitHubAccount{
-                        .login = object.value(u"login"_s).toString(),
-                        .name = object.value(u"name"_s).toString(),
-                        .email = object.value(u"email"_s).toString(),
-                    }));
+             settle(*promise, accountOf(answer.body));
            });
   return promise->future();
 }
@@ -280,8 +340,7 @@ GitHubClient::create(const QString &token, const QString &name) const {
                            std::unexpected(*error)));
       return;
     }
-    settle(*promise, std::expected<GitHubRepository, GitHubError>(repositoryOf(
-                         QJsonDocument::fromJson(answer.body).object())));
+    settle(*promise, createdOf(answer.body));
   });
   return promise->future();
 }
