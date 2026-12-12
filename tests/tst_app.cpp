@@ -503,6 +503,7 @@ private Q_SLOTS:
   void failedCloneLeavesNoRepository();
   void refusedCloneUrlOpensNoProgress();
   void syncButtonIsDisabledWithNoRemote();
+  void connectClearsTheToken();
   void resetShowsItsFilesFirst();
   void resetButtonOpensOneDialog();
   void pullOnTheListStartsASyncWithItsTriggerOn();
@@ -2579,6 +2580,43 @@ void tst_App::syncButtonIsDisabledWithNoRemote() {
 
   QVERIFY(connected.wait());
   QTRY_VERIFY(button->isEnabled());
+}
+
+void tst_App::connectClearsTheToken() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto notes = data.addRepository(u"Notes"_s);
+  QVERIFY2(notes, errorOf(notes).constData());
+  const QString remote = QDir(data.path()).filePath(u"remote"_s);
+  QVERIFY(makeBareRemote(remote));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+  auto *pages = window->findChild<QQuickItem *>(u"pages"_s);
+  auto *entry = window->findChild<QQuickItem *>(u"syncEntry"_s);
+  QVERIFY(pages);
+  QVERIFY(entry);
+  click(window, entry);
+  QTRY_COMPARE(pages->property("depth").toInt(), 2);
+  QTRY_VERIFY(!pages->property("busy").toBool());
+  auto *page = window->findChild<QQuickItem *>(u"syncPage"_s);
+  QVERIFY(page);
+  const QList<QQuickItem *> urls = itemsNamed(page, u"remoteUrlField"_s);
+  const QList<QQuickItem *> passwords = itemsNamed(page, u"passwordField"_s);
+  auto *connect = window->findChild<QQuickItem *>(u"connectButton"_s);
+  QCOMPARE(urls.size(), 1);
+  QCOMPARE(passwords.size(), 1);
+  QVERIFY(connect);
+  QVERIFY(urls.constFirst()->setProperty("text", remote));
+  QVERIFY(passwords.constFirst()->setProperty("text", u"token"_s));
+  QSignalSpy connected(&app.sync(), &SyncController::connected);
+
+  click(window, connect);
+
+  QVERIFY(connected.wait());
+  QCOMPARE(passwords.constFirst()->property("text").toString(), QString());
 }
 
 void tst_App::resetShowsItsFilesFirst() {

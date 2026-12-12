@@ -25,6 +25,12 @@ ColumnLayout {
         };
     }
 
+    // After a success. A failure keeps the token, so the user does not type
+    // it again.
+    function clearSecret() {
+        passwordField.clear();
+    }
+
     spacing: form.maps.spacing.margin.marginXS
 
     FieldLabel {
@@ -67,6 +73,8 @@ ColumnLayout {
 
     TextField {
         id: passwordField
+
+        objectName: "passwordField"
 
         echoMode: TextInput.Password
         Layout.fillWidth: true

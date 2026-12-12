@@ -53,6 +53,10 @@ AdaptiveDialog {
                 progressDialog.close();
         }
 
+        function onCloned() {
+            setupForm.clearSecret();
+        }
+
         function onCloneFailed(message: string) {
             errorLabel.text = message;
             dialog.open();

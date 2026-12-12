@@ -169,6 +169,14 @@ Page {
         ScrollBar.vertical: ScrollBar {}
     }
 
+    Connections {
+        target: page.sync
+
+        function onConnected() {
+            setupForm.clearSecret();
+        }
+    }
+
     ResetDialog {
         id: resetDialog
 
