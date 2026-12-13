@@ -1,0 +1,23 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="QtZettel Android" type="ShConfigurationType">
+    <option name="SCRIPT_TEXT" value="" />
+    <option name="INDEPENDENT_SCRIPT_PATH" value="true" />
+    <option name="SCRIPT_PATH" value="$PROJECT_DIR$/.run/android.sh" />
+    <option name="SCRIPT_OPTIONS" value="" />
+    <option name="INDEPENDENT_SCRIPT_WORKING_DIRECTORY" value="true" />
+    <option name="SCRIPT_WORKING_DIRECTORY" value="$PROJECT_DIR$" />
+    <option name="INDEPENDENT_INTERPRETER_PATH" value="true" />
+    <option name="INTERPRETER_PATH" value="/bin/sh" />
+    <option name="INTERPRETER_OPTIONS" value="" />
+    <option name="EXECUTE_IN_TERMINAL" value="false" />
+    <option name="EXECUTE_SCRIPT_FILE" value="true" />
+    <envs>
+      <env name="QT_ROOT_DIR" value="/opt/qt/6.12.0/macos" />
+      <env name="ANDROID_HOME" value="$USER_HOME$/Library/Android/sdk" />
+      <env name="JAVA_HOME" value="/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home" />
+      <env name="PATH" value="/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin" />
+      <env name="QTZETTEL_AVD" value="Pixel_8a" />
+    </envs>
+    <method v="2" />
+  </configuration>
+</component>
