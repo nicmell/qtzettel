@@ -1,9 +1,9 @@
 # QtZettel
 
 A note app for Markdown files, in Qt Quick, for macOS and later Android. The notes of a repository
-are files in a folder of the app. The app lists, shows, edits and searches them, follows the links
-between them, and syncs a repository with a Git remote over HTTPS or SSH, with GitHub through a
-personal access token.
+are files in a folder of the app. The app lists, shows, edits and searches them, and follows the
+links between them. It syncs a repository with a Git remote over HTTPS or SSH, and with GitHub
+through a personal access token.
 
 ## Data
 
@@ -12,7 +12,7 @@ The app keeps its data in `~/Library/Application Support/QtZettel`:
 | Path | Content |
 |---|---|
 | `repositories/<id>/` | The notes of a repository, its `.qtzettel/config.json` and its `.git/` |
-| `repositories.json` | The list of the repositories, with their sync settings |
+| `repositories.json` | The list of the repositories, with their sync configuration |
 | `index/<id>.sqlite` | The search index of a repository. The app builds it again from the notes |
 | `state/<id>.sqlite` | Open counts, recent notes and the places of the editor |
 | `trash/<id>/` | The recycle bin of a repository |
@@ -20,13 +20,13 @@ The app keeps its data in `~/Library/Application Support/QtZettel`:
 | `keys.json`, `.ssh/known_hosts` | The public parts of the SSH keys, and the host keys that the user trusted |
 | `logs/<id>.log`, `logs/<id>.1.log` | The sync log of a repository, and the log before it |
 
-Tokens, private keys and passphrases are in the keychain, not in these files. The settings of the
-app are in `QtZettel.ini`, in the folder of `QStandardPaths::AppConfigLocation`.
+Tokens, private keys and passphrases are in the keychain, not in these files. The configuration of
+the app is in `QtZettel.ini`, in the folder of `QStandardPaths::AppConfigLocation`.
 
 ## Build
 
-QtZettel needs Qt 6.12.0 for macOS with Qt Svg and its Qt Creator, CMake, Ninja, OpenSSL 3 from
-Homebrew (`brew install openssl@3`), and npm 11.10 or later. Use CMake 3.28 to 3.30, or CMake 4.0 or
+QtZettel needs Qt 6.12.0 for macOS with Qt Svg and its Qt Creator, CMake and Ninja. It also needs
+OpenSSL 3 from Homebrew (`brew install openssl@3`) and npm 11.10 or later. Use CMake 3.28 to 3.30, or CMake 4.0 or
 later.
 
 ```sh
@@ -55,6 +55,20 @@ libssh2 and libgit2 ask for, and the presets make that warning an error. CMake 4
 
 The `dev` preset defines `QT_QML_DEBUG`, which the QML live preview in `.mcp.json` needs. Do not
 ship that app: when it starts with `-qmljsdebugger`, its QML debug service opens a port.
+
+### CLion
+
+`.run/` holds two run configurations that CLion reads:
+
+- "QtZettel macOS" builds and runs the target `QtZettel` in the CMake profile `dev`, which CLion
+  makes from the preset. The profile takes `QT_ROOT_DIR` from the environment that CLion loads
+  from the shell. Set the CMake of the CLion toolchain to `/opt/homebrew/bin/cmake`, the CMake of
+  the presets, so that CLion and the command line share `build/`.
+- "QtZettel Android" runs `.run/android.sh`. The script builds the APK of the app with the preset
+  `android`, and installs it on the device or emulator that `adb` reaches. With no device, it
+  starts the emulator `QTZETTEL_AVD`, by default `Pixel_8a`. Then it starts the app and prints its
+  log until you stop it. The run configuration sets `QT_ROOT_DIR`, `ANDROID_HOME`, `JAVA_HOME` and
+  `PATH`. The script also runs from a terminal.
 
 ## Android
 
@@ -129,8 +143,9 @@ A search gives a snippet to its first 200 rows only. With a snippet for each row
 9,967 hits took 216 ms at the 95th percentile, and 25 ms with no snippet. A later row shows the
 preview of its note.
 
-On the emulator (Pixel 8a with 2 GB, `bench_core large`), the low-memory killer stopped the scan of
-the note of 200 MB at about 1.4 GB of RSS and 1.5 GB of swap, before it gave a number.
+The emulator was a Pixel 8a with 2 GB, with `bench_core large`. There the low-memory killer
+stopped the scan of the note of 200 MB before it gave a number. The scan then used about 1.4 GB of
+RSS and 1.5 GB of swap.
 
 ## Dependencies
 
