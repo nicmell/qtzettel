@@ -58,18 +58,16 @@ A new session with the same prompt reads these and goes on from there. After a c
 5. Read `notes-for-later-phases.md` in the project memory. The plans already hold the items of phases 11, 12
    and 14.
 
-Two things wait for the owner, and no phase waits for them:
+### Tests with a real GitHub account
 
-- Qt Image Formats. `/opt/qt` belongs to root, so the install needs the password of the owner:
+The app never ran against the real GitHub: the owner did not do the list of pull request #19, and cannot give a token
+now. So each test that needs a real account or token comes after phase 17, and the owner does it.
 
-  ```sh
-  sudo /opt/qt/MaintenanceTool.app/Contents/MacOS/MaintenanceTool install \
-    qt.qt6.6120.addons.qtimageformats.clang_64 \
-    qt.qt6.6120.addons.qtimageformats.android_arm64_v8a
-  ```
-
-  Without it, WebP, TIFF and HEIC files stay "other files".
-- The list by hand of pull request #19, with a real GitHub token.
+- No phase waits for it. The lead and the coders do not ask for a token. They also test nothing with an account that is
+  on this Mac, such as the one of `gh`. The test programs use the local servers of version 1.
+- If a phase has a behavior that only the real GitHub can show, its report has it under "By hand". The lead keeps these
+  items in `session-handoff.md`.
+- Step 56 of phase 17 makes one list of them, in `plans/tests-by-hand.md`.
 
 ## A phase, step by step
 
@@ -92,7 +90,7 @@ Two things wait for the owner, and no phase waits for them:
 7. After the fixes are done, run `cmake --workflow --preset android` and `ctest --preset android-device` with
    the emulator on. Not before: the coder writes in the same folder.
 8. Push. The hook runs the gate and the Android workflow. Open the pull request with the report, and merge
-   it with `gh pr merge --merge`.
+   it with `gh pr merge --merge`. `gh` is for the pull requests of this repository only.
 9. Detach the lane at `origin/main`, or go back to `main` in the main checkout. Delete the branch. If both
    coders are done, stop the emulator.
 
@@ -152,6 +150,7 @@ The lead asks the owner nothing. It decides by this table, and writes each decis
 | That fails too | Take the commits of the step out of the branch, if no later step needs it. Write it into `TODO.md` as open, and go on. If later steps need it, finish the other lane, then end the run with a report |
 | A test fails in the push and passes alone | Run it three times alone. If it passes, push again, and write it into `notes-for-later-phases.md`. Do not turn a test off |
 | A change in QtUiLib or StorageKit is necessary | Do it in QtZettel, in the smallest form, and write it into the notes. Push to no other repository |
+| A check needs a real GitHub account or a token | Do not do it. Write it under "By hand" in the report, for step 56 |
 | A package, a submodule or a tool is missing | Use what is installed. Leave out the part that needs it, and write it into the report |
 | An agent stops, or a limit stops it | Continue it with SendMessage. If it does not answer, start a new one from the last commit of the branch |
 | The emulator does not start | Try two more times. Then merge with the gate and the workflow `android` green, and run the device tests before the next merge |
@@ -203,6 +202,9 @@ write the project memory. Install nothing, except `npm ci --omit=dev` in `extern
 Keep session-handoff.md up to date at each start of a coder and at each merge. After each merge, write me three lines:
 what is done, what runs, and what you decided alone.
 
+I cannot give you a GitHub token. Each test that needs a real account waits for me, after phase 17: step 56 writes the
+list of them in plans/tests-by-hand.md.
+
 At the end, give me: the pull requests, the measures that miss their target, the requirements that are not met, the
-decisions that you took, and what I must do by hand.
+decisions that you took, and the list of the tests that I must do by hand.
 ```

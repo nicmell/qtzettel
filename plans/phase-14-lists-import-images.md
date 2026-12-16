@@ -11,10 +11,11 @@ the app. These are steps 43 to 45 of version 2.
 - Phases 11 to 13 are merged. The branch `phase-14-lists-import-images` starts from `main`, in the
   main checkout.
 - Decisions that apply: D24, D25, D33, D34 and D39.
-- The component "Qt Image Formats" of Qt 6.12.0 gives WebP, TIFF and HEIC. If it is installed, the folders
-  `plugins/imageformats` of both Qt kits hold `webp` and `tiff`. If it is not, build the phase without it. The
-  list of extensions comes from the plugins, so these files stay "other files" until the owner installs it.
-  Write that into the report. `/opt/qt` belongs to root: do not install it yourself.
+- The component "Qt Image Formats" of Qt 6.12.0 is installed for macOS and for Android arm64-v8a, since 2026-12-16. On
+  macOS, a small program read a WebP, a TIFF and a HEIC file of 640 × 480. On Android, the plugins for WebP and TIFF are
+  there, with the names `libplugins_imageformats_qwebp_arm64-v8a.so` and `…_qtiff_…`. Nobody ran them yet.
+- `QImageReader::format()` is empty for a HEIC file. Take the name of the kind from the extension.
+- The component also brings plugins for ICNS, JPEG 2000, TGA and WBMP. They are not in the list of this phase.
 - Mockups: the drawings "Immagini" and "CSV" of the version 2 plan. In words:
   - Each row of the list starts with the icon of its format. Under the title is one line of
     description: the preview of a note, "5 columns, 214 rows", or "3024 × 4032, JPEG".
@@ -248,7 +249,7 @@ import, an image, and an image over the limit.
 - On macOS, a drag of a photo from Photos gives a promise of a file and no URL. Report what happens.
   Do not build support for it in this phase.
 - On Android, a program gets the image plugins only if it links Qt Gui, and the new plugins only if the
-  APK holds them. Add the two plugins to `ApkContentsCheck`, if the kit has them.
+  APK holds them. Add the two plugins to `ApkContentsCheck`.
 - `QImageReader::supportedImageFormats()` loads the plugins. Call it one time, at the registration.
 - The limit of `QImageReader` is for the process. It also covers the images in notes.
 - A picked file on Android can be a stream with no size. A size of 0 or less is "unknown": count the
@@ -262,6 +263,7 @@ import, an image, and an image over the limit.
 
 ## Report back
 
+- Under "By hand": a push of a file over 100 MiB to the real GitHub, and the text that the user sees.
 - The new roles of the list models, and the signature of `documentsChanged`.
 - `openDocument(path, fragment)`, `documentFragment` and `fragmentRequested`, for phase 16.
 - The time of an import of 1 GB, and the peak of memory.

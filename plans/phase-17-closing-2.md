@@ -4,7 +4,8 @@
 
 After this phase, each new screen is correct at the width of a phone, in both color schemes and with the
 touch size. The app runs on Android with each format. README.md gives the measures and the licenses.
-These are steps 53 to 55 of version 2.
+The owner gets one list of the tests that only they can do.
+These are steps 53 to 56 of version 2.
 
 ## Before you start
 
@@ -54,8 +55,8 @@ it.
 ## Step 54: Android
 
 1. `cmake --workflow --preset android`, then `ctest --preset android-device` on the emulator.
-2. Make sure that `ApkContentsCheck` has `libQt6Pdf` and the plugins `qjpeg`, `qgif` and `qsvg`, and `qwebp` and
-   `qtiff` if the kit has them. Phases 14 and 16 added them. Bug: the image stays empty on the phone only.
+2. Make sure that `ApkContentsCheck` has `libQt6Pdf` and the plugins `qjpeg`, `qgif`, `qsvg`, `qwebp` and
+   `qtiff`. Phases 14 and 16 added them. Bug: the image stays empty on the phone only.
 3. By hand on the emulator, with the steps and the result in the report:
    - Import two files from "Downloads" and one from a cloud provider, if one is there.
    - Edit a cell with the keyboard of the screen, with a word that the keyboard completes. Then leave the
@@ -63,6 +64,7 @@ it.
    - Scroll a table and a PDF with one finger. Pinch a PDF and an image.
    - Open a PDF of 100 MB and an image of 100 megapixels, with 2 GB of memory. The app must not stop.
      `adb logcat` shows a stop by the low-memory killer.
+   - Open a WebP and a TIFF file.
    - Sync a repository with a file of each format, against a local remote.
 
 A defect that needs StorageKit or QtUiLib goes to their repository first, as `CLAUDE.md` says.
@@ -103,6 +105,58 @@ Documentation:
 
 No new test. Those are measures and texts.
 
+## Step 56: the tests by hand of the owner
+
+Write `plans/tests-by-hand.md`, and point to it from `TODO.md`. Nobody tested QtZettel against the real GitHub, in version
+1 or in version 2: the owner had no token to give. This file is the one list for that, of both versions. Do not do its
+tests, and do not look for a token or an account.
+
+The form:
+
+- A list with a checkbox for each test, so that the owner can stop and go on later.
+- Each test has its steps with the labels that the app shows now, the result to expect, and what to write down if the
+  result is another one. Read the labels in the QML files: phases 12 and 14 moved and renamed some of them.
+- Each test names the phase that built the function. A test that needs the one before it says so.
+- First the tests of version 1, then the ones of version 2. The second group makes no sense if the sync of the first one
+  fails.
+
+The preparation, at the top:
+
+- How to build and start the app.
+- A new private repository on GitHub for the tests, with no real notes in it. Some tests break it on purpose.
+- The token: the kind, its permissions and its end date. Read them in `plans/phase-8-github.md` and in the code of the
+  token page. One more token with no right to make repositories, for test 7.
+- The second device: a second clone of the same repository in the app, or the emulator. Make sure that the one that you
+  name works, against a local remote.
+- At the end: revoke the tokens, delete the test repositories.
+- If a test fails, how to tell the versions apart: the same test with version 1, at commit 70b0e6a.
+
+The tests, at least:
+
+| # | From | Test |
+|---|---|---|
+| 1 | Phase 7 | Connect a repository to a real HTTPS remote with a token. A change goes to the remote, and a change on github.com comes back |
+| 2 | Phase 7 | During test 1, the sync never fails with a question for the credentials. libgit2 can ask for them again on each request, and the rule "a second request of one kind fails" then stops each fetch |
+| 3 | Phase 8 | Sign in, see the list and its filter, clone a repository, change a note, sync |
+| 4 | Phase 8 | Publish a local repository, and make a new private one from the picker |
+| 5 | Phase 8 | Sign out. The sync then asks for a sign-in |
+| 6 | Phase 8 | Publish with a name that exists on GitHub. Then publish again after a failure: the repository on GitHub stays from the first try |
+| 7 | Phase 8 | Publish with a token that cannot make repositories, and sync with a token that ended. The message names the cause |
+| 8 | Phase 8 | Rename the repository on github.com, then sync. GitHub answers with a redirect |
+| 9 | Phase 9 | Add a key of the key manager to GitHub, and sync over SSH, with the question for the host key |
+| 10 | Phase 10 | Tests 3 and 1 on a real Android phone, if there is one |
+| 11 | Phase 13 | Two devices change two rows of a CSV file next to each other, offline. Both sync. Both rows stay on both devices |
+| 12 | Phase 13 | Two devices change one cell in two ways. The conflict copy is on both devices |
+| 13 | Phase 14 | Two devices import a different image with one name. Both images are on both devices |
+| 14 | Phase 14 | Import a file of 60 MB: GitHub warns, and the sync goes on. Import a file over 100 MiB with "Import all": the sync shows the text of GitHub. Do this one last, with a repository of its own: its sync stops for good |
+| 15 | Phase 16 | A PDF is open on one device, and the other one replaces it. After the sync, the page stays |
+
+Add the items under "By hand" in the reports of phases 11 to 16 (`gh pr view <n>`), and the ones of
+`notes-for-later-phases.md` that name the real GitHub.
+
+Then compare each step with the app, up to the point that needs the account: the labels, the buttons and the order. A
+step that names a button that does not exist costs the owner more than a missing test.
+
 ## Known issues to close or to keep
 
 Read the list in the project memory `notes-for-later-phases.md` and in the reports of phases 11 to 16. For
@@ -114,4 +168,5 @@ fix an item that needs more than one hour.
 - The table of measures, with the targets that are missed.
 - The requirements of version 2 that are not met.
 - The steps by hand on Android, with their results.
+- The number of tests in `plans/tests-by-hand.md`, and the ones that you added to the table of step 56.
 - The list for the next version.

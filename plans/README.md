@@ -376,10 +376,10 @@ Version 2. `version-2-sessions.md` says which phases run side by side.
 | `phase-11-formats-and-index.md` | 34 to 36 | version 1 |
 | `phase-12-markdown-module.md` | 37 to 39 | phase 11 |
 | `phase-13-csv-data.md` | 40 to 42a | phase 11. `csv/csv-in-qtzettel.md` is its contract |
-| `phase-14-lists-import-images.md` | 43 to 45 | phases 12 and 13, and Qt Image Formats |
+| `phase-14-lists-import-images.md` | 43 to 45 | phases 12 and 13 |
 | `phase-15-csv-grid.md` | 46 to 48 | phase 14 |
 | `phase-16-pdf.md` | 49 to 52 | phase 14 |
-| `phase-17-closing-2.md` | 53 to 55 | all phases |
+| `phase-17-closing-2.md` | 53 to 56 | all phases. Step 56 writes the list of the tests by hand of the owner |
 
 The types and functions in a plan are a starting design. The phase that builds a type decides its
 final form and reports it.
