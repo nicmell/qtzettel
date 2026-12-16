@@ -1,7 +1,11 @@
-# Plans for version 1
+# Plans
 
-This folder holds one plan for each phase of version 1 of QtZettel, and one plan for the changes to
-StorageKit. The `nick-rules:coder` agent receives one plan and builds that phase.
+This folder holds one plan for each phase of QtZettel: phases 0 to 10 for version 1, which is complete,
+and phases 11 to 17 for version 2. One more plan holds the changes to StorageKit. The
+`nick-rules:coder` agent receives one plan and builds that phase.
+
+For version 2, start with `version-2-sessions.md`. It has the order of the phases, the lanes, the
+commands, the decisions that the lead takes alone, and its prompt.
 
 ## How a phase is built
 
@@ -15,7 +19,8 @@ The lead session:
 2. Gives the plan to the owner for review. Then it gives the whole plan to the coder agent:
    `nick-rules:coder`. If a step changes threads, deletes or moves files of the user, or changes a
    stored format, the plan marks it as hard. Phase 5 ran on `nick-rules:coder-deep` for its hard
-   step. The owner chose `nick-rules:coder` for phases 7 to 10, hard steps included.
+   step. The owner chose `nick-rules:coder` for phases 7 to 10, hard steps included. In version 2,
+   each hard step runs on `nick-rules:coder-deep`, and the other steps on `nick-rules:coder`.
 3. After the last step, reads the commits and the output of their checks, and starts the review
    agents on the branch. It gives the findings that hold to the coder agent. The coder fixes
    these findings in the phase:
@@ -68,7 +73,7 @@ Two lanes hold the work. A lane is a checkout of the repository:
   Edit and Write absolute lane paths. Its first command prints the folder, the branch and the tip.
 - The lane is inside the repository. A recursive glob or search from the root that does not read
   `.gitignore` also finds the files of the lane. The only recursive glob of the build reads
-  `src/app`.
+  `src/app`, and `src/` from phase 12.
 
 Branches:
 
@@ -91,7 +96,8 @@ Sync points:
 Rules:
 
 - At most two phases are in flight. The coder of n+1 starts only after the pull request of n-1
-  merges.
+  merges. In version 2, phases 12 and 13 and phases 15 and 16 run side by side:
+  `version-2-sessions.md` has the order.
 - Each lane has one writer. The lead writes in a lane only while no agent works there.
 - The lead reads a lane with `git -C <lane>` and absolute paths, or in a subshell,
   `(cd <lane> && …)`. A plain `cd <lane> && …` in a command of the lead moves the session of the
@@ -117,7 +123,9 @@ Rules:
   ends, a review, a round of fixes, a push, a merge.
 - The owner takes the scope decisions of the remaining phases in one sitting. Then the lead writes
   the copies of their plans ahead, and the pipeline does not wait for the owner.
-- Each lead session covers two phases. A memory file hands the state to the next session.
+- In version 1, each lead session covered two phases. In version 2, one lead runs all the phases without the
+  owner. Where this file says "the owner", "When the lead decides alone" in `version-2-sessions.md` applies.
+  A memory file holds the state for a new session.
 - The state of the pipeline is in git: `git worktree list`, the tips of the branches, `TODO.md`
   and `gh pr list`. After a compaction of its context, the lead reads the state from there.
 
@@ -134,8 +142,12 @@ has a feature, the plans take the Qt form of it. Each implementation stays as si
 |---|---|
 | Functional specification (English) | https://claude.ai/artifact/JdLmBoaFJUPoTyhLa6YcDe |
 | Plan of version 1 with mockups and decisions (Italian) | https://claude.ai/artifact/V7xM33gD9ZNTLuTqzAqLUK |
+| Plan of version 2 with mockups and decisions (Italian) | https://claude.ai/artifact/9SNy31i9LBvKkh4eYqJMoP |
+| CSV files: the contract for the code | `csv/csv-in-qtzettel.md` |
+| CSV files: the specification of Table Tool (Italian), which the contract adapts | `csv/TableTool - Specifica funzionale clean-room.md` |
 
-Both are private documents. The mockups are in the second document, in seven drawings.
+The first three are private documents. The mockups of version 1 are in the second document, in seven
+drawings. The mockups of version 2 are in the third document, in five drawings.
 
 ## Scope of version 1
 
@@ -151,6 +163,19 @@ Version 1 has three areas:
 These parts of the specification are not in version 1: note types, attachments, memo, revisions,
 templates, saved searches, calendar, gallery, citations, encryption, app lock, backups, sharing,
 themes, fonts, shortcut remapping, languages and plugins.
+
+## Scope of version 2
+
+Version 2 adds three formats next to the Markdown notes, and makes each format a module:
+
+- CSV: a table that the user can edit, with the format of the file kept.
+- PDF: read, find, select and copy. The search of a repository finds the text of PDF files.
+- Images: view only.
+- An import of files into a repository.
+- Modules: one library and one QML module for each format. The shell names no format.
+
+These are not in version 2: Git LFS, changes to PDF files, print, changes to images, formulas, sort and
+filter in tables, other formats such as DOCX and XLSX, and files outside a repository.
 
 ## Decisions
 
@@ -178,6 +203,30 @@ themes, fonts, shortcut remapping, languages and plugins.
 | D20 | SSH host keys | A `known_hosts` file of the app. The app asks the user at the first connection. A changed key stops the sync |
 | D21 | Key types | ED25519, ECDSA and RSA. No DSA. The key manager generates ED25519 keys only |
 
+Decisions of version 2. The owner accepted D22 to D40 on 2026-12-16, and approved the plans.
+
+| ID | Decision | Outcome |
+|---|---|---|
+| D22 | Form of the modules | Static libraries. The app registers each format in one place. CMake stops if a format links another format or the shell |
+| D23 | Between shell and formats | The shell loads the view of a format by its URL, from a registry. The module `QtZettel.Base` holds `Workspace` and the common controls |
+| D24 | Which files are documents | Each file of a registered format: in the list, the recent list, the search and the links. The switch "Other files" is for the rest |
+| D25 | Pin and bookmark | For notes only, where they are in the frontmatter |
+| D26 | Names in the code | `note` becomes `document` in common code, in commits of their own. The user still reads "note" for Markdown |
+| D27 | Order | The split first (phases 11 and 12), then the formats |
+| D28 | Point 3 of the request | It does not exist. The numbers skip it |
+| D29 | CSV reader | Our own. The detection needs the errors of the reader, and csv-parser reports none |
+| D30 | Numbers in a CSV file | The text of a cell stays as in the file. The number sets the alignment and the decimal change of "Convert…" |
+| D31 | Save of a CSV file | Automatic. An untouched row keeps its bytes |
+| D32 | Encodings of a CSV file | UTF-8, UTF-16 and UTF-32 with their byte order mark, ISO-8859-1, and Windows-1252 with a table of our own |
+| D33 | Files into a repository | "Import files…" and a drop on the list. Never over a file that exists. A question over 100 MiB |
+| D34 | Image formats | The Qt component "Qt Image Formats" for macOS and Android. HEIC on macOS only |
+| D35 | Scope of CSV | In: titles that the user can rename, a format bar that is always active, commands for rows and columns, "Convert…". Out: sort, filter, formulas, drag to other apps, a toolbar that the user configures |
+| D36 | PDF engine | Qt PDF, with the view logic of `qpdf-reader`. No Poppler: its license would cover the app |
+| D37 | Highlights and notes in a PDF | Not written. The ones in the file show |
+| D38 | Text of PDF files in the search | In, in a second pass after the scan |
+| D39 | Scope of images | View only |
+| D40 | Merge in a sync | CSV files merge by rows. If two changes do not fit together, both files stay: the remote one is a conflict copy. The same for an image or a PDF that both devices changed or added. Notes merge by lines, as before |
+
 ## Architecture
 
 The code has four layers. Each layer calls only the layer below it.
@@ -188,6 +237,16 @@ The code has four layers. Each layer calls only the layer below it.
 | Models for QML | `qtzettel_ui` | C++ types that QML creates: list models and controllers |
 | Core | `qtzettel_core` | C++ with no QML: files, parser, index, Git, GitHub, secrets |
 | Data | none | The repository folder, the local data of the app, the Git remote |
+
+From phase 12, the interface and the models split into a shell, a base and one module for each format:
+
+| Target | Folder | QML module | Can link |
+|---|---|---|---|
+| `qtzettel_core` | `src/core/` | none | No other target of the project |
+| `qtzettel_base` | `src/base/` | `QtZettel.Base` | The core |
+| `qtzettel_<format>` | `src/formats/<format>/` | `QtZettel.Markdown`, `.Csv`, `.Pdf`, `.Images` | The core and the base. Never another format or the shell |
+| `qtzettel_ui` | `src/shell/` | `QtZettel` | The core and the base. Never a format |
+| `qtzettel_formats`, `QtZettel` | `src/app/` | none | All of them |
 
 Rules:
 
@@ -203,7 +262,8 @@ Rules:
 | Path | Content |
 |---|---|
 | `src/core/` | The target `qtzettel_core` (phase 0 creates it) |
-| `src/app/` | `main.cpp`, the QML files and the C++ models for QML |
+| `src/app/` | `main.cpp`, the QML files and the C++ models for QML. From phase 12, `main.cpp` and the list of formats only |
+| `src/base/`, `src/shell/`, `src/formats/` | The targets of the table above (phase 12 creates them, phase 13 adds the first new format) |
 | `tests/` | One test program for each unit: `tst_<unit>.cpp` |
 | `external/` | The submodules |
 
@@ -237,6 +297,8 @@ temporary folder.
 | md4c | v0.6.0 | `external/md4c` | Markdown parser | MIT |
 | QtKeychain | 0.18.0 | `external/qtkeychain` | Tokens, private keys, passphrases | BSD-3-Clause |
 | OpenSSL | 3.x from Homebrew. On Android, 3.1.8 of android_openssl | installed | Crypto of libssh2, HTTPS of libgit2 on Android, key generation | Apache-2.0 |
+| Qt PDF | 6.12.0, with the Qt install | installed | PDF files, from phase 16 | LGPL-3.0-only, with PDFium. Phase 17 reads the details from the SBOM |
+| Qt Image Formats | 6.12.0, with the Qt install | installed | WebP, TIFF and HEIC, from phase 14 | LGPL-3.0-only, with the licenses of its libraries |
 | Phosphor icons | the version in the lock file of QtUiLib | `external/qtuilib/node_modules`, through `qtuilib_phosphor_icons()` | Icons | MIT |
 
 Never add a library version that is less than 7 days old.
@@ -306,6 +368,18 @@ The touch gestures stay active on desktop, for the Android version.
 | `phase-9-ssh.md` | 26, 27 | phase 8 |
 | `phase-10-closing.md` | 31a, 32, 33 | all phases |
 | `storagekit.md` part B | none | Before the Android version, not before version 1 |
+
+Version 2. `version-2-sessions.md` says which phases run side by side.
+
+| Plan | Steps of the version 2 plan | Needs |
+|---|---|---|
+| `phase-11-formats-and-index.md` | 34 to 36 | version 1 |
+| `phase-12-markdown-module.md` | 37 to 39 | phase 11 |
+| `phase-13-csv-data.md` | 40 to 42a | phase 11. `csv/csv-in-qtzettel.md` is its contract |
+| `phase-14-lists-import-images.md` | 43 to 45 | phases 12 and 13, and Qt Image Formats |
+| `phase-15-csv-grid.md` | 46 to 48 | phase 14 |
+| `phase-16-pdf.md` | 49 to 52 | phase 14 |
+| `phase-17-closing-2.md` | 53 to 55 | all phases |
 
 The types and functions in a plan are a starting design. The phase that builds a type decides its
 final form and reports it.
