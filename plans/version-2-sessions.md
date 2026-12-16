@@ -104,8 +104,8 @@ Two things wait for the owner, and no phase waits for them:
   `plans/README.md` holds for the steps of one coder.
 - Both work in the same lane, one after the other, never at once. The second one reads the plan, the
   commits of the branch and the report of the first one.
-- The owner chose this on 2026-12-16. Measured in version 1: phase 5 on `coder-deep` took 101 minutes for four steps. Phases 6 to 9 on
-  `coder` took 26 to 55 minutes.
+- The owner chose this on 2026-12-16. Measured in version 1: phase 5 on `coder-deep` took 101 minutes for
+  four steps. Phases 6 to 9 on `coder` took 26 to 55 minutes.
 - The fixes of a review go to the agent that built the step, through SendMessage.
 
 ### The brief of a coder
@@ -123,7 +123,7 @@ One commit for each step, with the gate green before it. Tick the step in TODO.m
 Before each step and at the end: git fetch origin, and merge origin/main if it has new commits.
 Before each compile, follow the memory rule of CLAUDE.md: the other lane can compile too.
 If the plan disagrees with the code, or a test of version 1 needs more than the plan allows, stop and report to me.
-Do not ask the user: nobody answers. Install nothing, and push nothing.
+Do not ask the user: nobody answers. Push nothing. Install nothing, except `npm ci --omit=dev` in external/qtuilib.
 End with the report of "Report back", and with the surface that the next phase uses.
 ```
 
@@ -198,7 +198,7 @@ Then do the list "Before phase 11", and start phase 11 in lane-b. Follow the tab
 
 I allow you to: make branches and commits, push the branches of the phases, open their pull requests and merge them into
 main with a merge commit when the gate, the Android workflow and the reviews are done, start and stop the emulator, and
-write the project memory. You can install nothing.
+write the project memory. Install nothing, except `npm ci --omit=dev` in `external/qtuilib`, from its lock file.
 
 Keep session-handoff.md up to date at each start of a coder and at each merge. After each merge, write me three lines:
 what is done, what runs, and what you decided alone.
