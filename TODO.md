@@ -94,3 +94,4 @@ starts.
   - [ ] Step 53: small screens
   - [ ] Step 54: Android
   - [ ] Step 55: measures, licenses and documentation
+  - [ ] Step 56: the list of the tests by hand of the owner, with a real GitHub account
