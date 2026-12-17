@@ -48,9 +48,21 @@ std::optional<QString> ownTextOf(const InlineNode &node) {
     return QString::number(node.number);
   case InlineType::Variable:
     return u"${"_s + node.text + u"}$"_s;
-  default:
+  case InlineType::Strong:
+  case InlineType::Emphasis:
+  case InlineType::Underline:
+  case InlineType::Strike:
+  case InlineType::Superscript:
+  case InlineType::Subscript:
+  case InlineType::Mark:
+  case InlineType::Spoiler:
+  case InlineType::Code:
+  case InlineType::Link:
+  case InlineType::WikiLink:
+  case InlineType::Image:
     return std::nullopt;
   }
+  return std::nullopt;
 }
 
 } // namespace
