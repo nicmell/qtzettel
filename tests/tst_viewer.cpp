@@ -1,6 +1,8 @@
 #include "appconfiguration.h"
 #include "appdata.h"
+#include "formatregistry.h"
 #include "linkrouter.h"
+#include "markdownformat.h"
 #include "notedocumentmodel.h"
 #include "noteformats.h"
 #include "notesession.h"
@@ -26,6 +28,8 @@
 #include <QUrl>
 #include <QVariant>
 
+#include <memory>
+
 using namespace Qt::StringLiterals;
 
 namespace {
@@ -34,8 +38,9 @@ namespace {
 // their links.
 class Viewer {
 public:
-  explicit Viewer(const AppData &data)
-      : m_workspace(data.path(), noteFormats(), thursdayMorning),
+  explicit Viewer(const AppData &data,
+                  const FormatRegistry &formats = noteFormats())
+      : m_workspace(data.path(), formats, thursdayMorning),
         m_configuration(data.configurationPath()) {
     m_rows.setConfiguration(&m_configuration);
     m_session.setWorkspace(&m_workspace);
@@ -131,6 +136,8 @@ private Q_SLOTS:
   void newMatchesStartAtTheFirst();
   void findMatchesNoTextAcrossAHardBreak();
   void openCountGoesUpOnceForEachOpen();
+  void linkWithADotInItsNameOffersANote();
+  void linkToAMissingPdfOffersNoNote();
 };
 
 void tst_Viewer::init() { QTest::failOnWarning(); }
@@ -460,6 +467,43 @@ void tst_Viewer::openCountGoesUpOnceForEachOpen() {
   QVERIFY(viewer.open(u"b.md"_s));
   QVERIFY(viewer.open(u"a.md"_s));
   QCOMPARE(shownText(viewer.textAt(0)), u"2"_s);
+}
+
+void tst_Viewer::linkWithADotInItsNameOffersANote() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "[[Meeting 3.5]]\n"));
+  Viewer viewer(data);
+  QVERIFY(viewer.open(u"note.md"_s));
+  QSignalSpy offers(&viewer.router(), &LinkRouter::noteOffered);
+
+  viewer.router().activate(firstHref(viewer.textAt(0)));
+
+  QCOMPARE(offers.count(), 1);
+  QCOMPARE(offers.at(0).at(0).toString(), u"Meeting 3.5"_s);
+}
+
+void tst_Viewer::linkToAMissingPdfOffersNoNote() {
+  FormatRegistry formats;
+  QVERIFY(formats.add(std::make_unique<MarkdownFormat>()));
+  QVERIFY(formats.add(
+      std::make_unique<TestFormat>(u"pdf"_s, QStringList{u"pdf"_s})));
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "[the paper](file.pdf)\n"));
+  Viewer viewer(data, formats);
+  QVERIFY(viewer.open(u"note.md"_s));
+  QSignalSpy offers(&viewer.router(), &LinkRouter::noteOffered);
+  QSignalSpy failures(&viewer.router(), &LinkRouter::failed);
+
+  viewer.router().activate(firstHref(viewer.textAt(0)));
+
+  QCOMPARE(offers.count(), 0);
+  QCOMPARE(failures.count(), 1);
 }
 
 QTEST_MAIN(tst_Viewer)

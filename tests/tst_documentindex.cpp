@@ -4,6 +4,8 @@
 #include "formatregistry.h"
 #include "indexfixture.h"
 #include "localstate.h"
+#include "markdownformat.h"
+#include "noteformats.h"
 #include "sqlconnection.h"
 #include "testhelpers.h"
 
@@ -161,6 +163,7 @@ private Q_SLOTS:
   void fileOverTheLimitIsNotRead();
   void fileOverTheLimitStaysInTheList();
   void fileThatChangesItsFormatIsReadAgain();
+  void backlinksOfAnImageHaveTheNotesThatShowIt();
 };
 
 void tst_DocumentIndex::init() { QTest::failOnWarning(); }
@@ -662,6 +665,27 @@ void tst_DocumentIndex::fileThatChangesItsFormatIsReadAgain() {
   QVERIFY(document->has_value());
   QCOMPARE(document->value().title, u"second"_s);
   QCOMPARE(document->value().format, u"second"_s);
+}
+
+void tst_DocumentIndex::backlinksOfAnImageHaveTheNotesThatShowIt() {
+  const IndexFixture data;
+  QVERIFY(data.isValid());
+  QVERIFY(data.put(u"Trip.md"_s, "# Trip\n\n![The beach](photo.png)\n"));
+  QVERIFY(data.put(u"Other.md"_s, "# Other\n"));
+  QVERIFY(data.put(u"photo.png"_s, "PNG"));
+  FormatRegistry formats;
+  QVERIFY(formats.add(std::make_unique<MarkdownFormat>()));
+  QVERIFY(formats.add(
+      std::make_unique<TestFormat>(u"image"_s, QStringList{u"png"_s})));
+  auto index = data.openIndex(formats);
+  QVERIFY2(index, errorOf(index).constData());
+  const auto scanned = index->scan();
+  QVERIFY2(scanned, errorOf(scanned).constData());
+
+  const auto backlinks = index->backlinks(u"photo.png"_s);
+
+  QVERIFY2(backlinks, errorOf(backlinks).constData());
+  QCOMPARE(pathsOf(*backlinks), QStringList{u"Trip.md"_s});
 }
 
 QTEST_GUILESS_MAIN(tst_DocumentIndex)

@@ -8,6 +8,9 @@
 #ifdef QTZETTEL_FORMAT_CSV
 #include "csvdocumentformat.h"
 #endif
+#ifdef QTZETTEL_FORMAT_IMAGE
+#include "imageformat.h"
+#endif
 
 #include <QByteArray>
 #include <QDir>
@@ -55,6 +58,9 @@ const FormatRegistry &syncFormats() {
     std::ignore = made.add(std::make_unique<MarkdownFormat>());
 #ifdef QTZETTEL_FORMAT_CSV
     std::ignore = made.add(std::make_unique<CsvDocumentFormat>());
+#endif
+#ifdef QTZETTEL_FORMAT_IMAGE
+    std::ignore = made.add(std::make_unique<ImageFormat>());
 #endif
     return made;
   }();
@@ -323,6 +329,7 @@ private Q_SLOTS:
   void renamedFileMergesItsRows();
   void conflictCopyArrivesOnBothDevices_data();
   void conflictCopyArrivesOnBothDevices();
+  void sameNameOnTwoDevicesKeepsBoth();
   void notesMergeByLines();
 
 private:
@@ -821,6 +828,31 @@ void tst_GitRepository::conflictCopyArrivesOnBothDevices() {
     QCOMPARE(filesIn(remote.device(folder)),
              (QStringList{u"a.md"_s, copy, u"data.csv"_s}));
     QCOMPARE(contentOf(remote.device(folder + u"/data.csv"_s)), second);
+    QCOMPARE(contentOf(remote.device(folder + u'/' + copy)), first);
+  }
+}
+
+void tst_GitRepository::sameNameOnTwoDevicesKeepsBoth() {
+  if (syncFormats().format(u"image") == nullptr) {
+    QSKIP("This build has no image format");
+  }
+  const Remote remote;
+  QVERIFY(remote.isValid() && remote.make());
+  auto devices = remote.twoDevices(u"IMG_0001.png"_s, QByteArray());
+  QVERIFY2(devices, errorOf(devices).constData());
+  const QByteArray first("\x89PNG\r\n\x1a\nfirst photo\x00\x01", 21);
+  const QByteArray second("\x89PNG\r\n\x1a\nsecond photo\x00\x02", 22);
+
+  const auto merged = remote.exchange(
+      *devices, {.path = u"IMG_0001.png"_s, .first = first, .second = second});
+
+  QVERIFY2(merged, errorOf(merged).constData());
+  const QString copy = u"IMG_0001 (conflict 2026-03-05 091500).png"_s;
+  const QStringList folders{u"a"_s, u"b"_s};
+  for (const QString &folder : folders) {
+    QCOMPARE(filesIn(remote.device(folder)),
+             (QStringList{copy, u"IMG_0001.png"_s, u"a.md"_s}));
+    QCOMPARE(contentOf(remote.device(folder + u"/IMG_0001.png"_s)), second);
     QCOMPARE(contentOf(remote.device(folder + u'/' + copy)), first);
   }
 }

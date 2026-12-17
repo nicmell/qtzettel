@@ -3,22 +3,12 @@
 #include "filenames.h"
 #include "filestore.h"
 
-#include <QDesktopServices>
 #include <QLocale>
+#include <QUrl>
 
 #include <algorithm>
 
 using namespace Qt::StringLiterals;
-
-namespace {
-
-// The ID of the format of a new note.
-QString noteFormatId(const Workspace &workspace) {
-  const DocumentFormat *format = workspace.formats().noteFormat();
-  return format != nullptr ? format->id() : QString();
-}
-
-} // namespace
 
 NoteListModel::NoteListModel(QObject *parent)
     : WorkspaceModel(parent,
@@ -44,6 +34,19 @@ void NoteListModel::setConfiguration(AppConfiguration *configuration) {
   }
   Q_EMIT configurationChanged();
   load();
+}
+
+FormatViews *NoteListModel::formats() const { return m_formats; }
+
+void NoteListModel::setFormats(FormatViews *formats) {
+  if (formats == m_formats) {
+    return;
+  }
+  m_formats = formats;
+  Q_EMIT formatsChanged();
+  if (!m_rows.isEmpty()) {
+    Q_EMIT dataChanged(index(0), index(rowCount() - 1), {FormatIconRole});
+  }
 }
 
 int NoteListModel::selectionCount() const {
@@ -108,19 +111,21 @@ void NoteListModel::open(int row) {
   case Kind::Folder:
     workspace()->setFolder(item.path);
     return;
-  case Kind::Note:
+  case Kind::Document:
     workspace()->setDocumentPath(item.path);
     return;
   case Kind::File:
-    if (!QDesktopServices::openUrl(workspace()->fileUrl(item.path))) {
-      Q_EMIT failed(tr("No app opens %1").arg(item.name));
-    }
+    workspace()->openOutside(item.path);
     return;
   }
 }
 
 QString NoteListModel::pathAt(int row) const {
   return row >= 0 && row < m_rows.size() ? m_rows.at(row).path : QString();
+}
+
+bool NoteListModel::isFolderAt(int row) const {
+  return row >= 0 && row < m_rows.size() && m_rows.at(row).kind == Kind::Folder;
 }
 
 int NoteListModel::rowOf(const QString &path) const {
@@ -134,8 +139,8 @@ QString NoteListModel::editableNameAt(int row) const {
     return {};
   }
   const Row &item = m_rows.at(row);
-  return item.kind == Kind::Note ? FileNames::stemOf(item.name).toString()
-                                 : item.name;
+  return item.kind == Kind::Document ? FileNames::stemOf(item.name).toString()
+                                     : item.name;
 }
 
 void NoteListModel::refresh() {
@@ -144,30 +149,37 @@ void NoteListModel::refresh() {
   }
 }
 
-QString NoteListModel::newNoteFileName(const QString &title) const {
+QString NoteListModel::noteFormatId() const {
+  const DocumentFormat *format =
+      workspace() != nullptr ? workspace()->formats().noteFormat() : nullptr;
+  return format != nullptr ? format->id() : QString();
+}
+
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+QString NoteListModel::newDocumentFileName(const QString &formatId,
+                                           const QString &title) const {
   if (workspace() == nullptr) {
     return {};
   }
   FileNames names(m_names);
-  return names.takeFileName(
-      workspace()->newFileName(noteFormatId(*workspace()), title));
+  return names.takeFileName(workspace()->newFileName(formatId, title));
 }
 
-void NoteListModel::createNote(const QString &title) {
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+void NoteListModel::createDocument(const QString &formatId,
+                                   const QString &title) {
   if (workspace() != nullptr) {
-    workspace()->createDocument({.formatId = noteFormatId(*workspace()),
+    workspace()->createDocument({.formatId = formatId,
                                  .folder = workspace()->folder(),
                                  .title = title});
   }
 }
 
-void NoteListModel::createFleetingNote() {
-  if (workspace() != nullptr) {
-    workspace()->createDocument({.formatId = noteFormatId(*workspace()),
-                                 .folder = workspace()->folder(),
-                                 .title = {}});
-  }
+void NoteListModel::createNote(const QString &title) {
+  createDocument(noteFormatId(), title);
 }
+
+void NoteListModel::createFleetingNote() { createDocument(noteFormatId(), {}); }
 
 void NoteListModel::makeFolder(const QString &name) {
   if (workspace() != nullptr) {
@@ -234,24 +246,29 @@ QVariant NoteListModel::data(const QModelIndex &index, int role) const {
     return row.bookmarked;
   case SelectedRole:
     return m_selected.contains(row.path);
+  case FormatIconRole:
+    return m_formats ? m_formats->iconOf(row.format) : QUrl();
+  case IsNoteRole:
+    return row.isNote;
   default:
     return {};
   }
 }
 
 QHash<int, QByteArray> NoteListModel::roleNames() const {
-  return {{KindRole, "kind"},        {PathRole, "path"},
-          {NameRole, "name"},        {TitleRole, "title"},
-          {PreviewRole, "preview"},  {DateRole, "date"},
-          {PinnedRole, "pinned"},    {BookmarkedRole, "bookmarked"},
-          {SelectedRole, "selected"}};
+  return {{KindRole, "kind"},         {PathRole, "path"},
+          {NameRole, "name"},         {TitleRole, "title"},
+          {PreviewRole, "preview"},   {DateRole, "date"},
+          {PinnedRole, "pinned"},     {BookmarkedRole, "bookmarked"},
+          {SelectedRole, "selected"}, {FormatIconRole, "formatIcon"},
+          {IsNoteRole, "isNote"}};
 }
 
 void NoteListModel::load() {
   const int load = startLoad();
   if (workspace() == nullptr || !m_configuration ||
       workspace()->repositoryId().isEmpty()) {
-    show({});
+    show({}, false);
     return;
   }
   workspace()
@@ -262,62 +279,81 @@ void NoteListModel::load() {
                 return;
               }
               if (!content) {
-                show({});
+                show({}, false);
                 Q_EMIT failed(content.error());
                 return;
               }
-              show(*content);
+              show(*content, keepsRows(load));
             });
 }
 
-void NoteListModel::show(const FolderContent &content) {
-  beginResetModel();
-  m_rows.clear();
-  m_names.clear();
+void NoteListModel::show(const FolderContent &content, bool keepsRows) {
+  const qsizetype size =
+      content.folders.size() + content.notes.size() + content.files.size();
+  QList<Row> rows;
+  rows.reserve(size);
+  QStringList names;
+  names.reserve(size);
   for (const FolderEntry &folder : content.folders) {
-    m_rows.append({.kind = Kind::Folder,
-                   .path = folder.path,
-                   .name = folder.name,
-                   .title = folder.name,
-                   .preview = {},
-                   .modified = {},
-                   .pinned = false,
-                   .bookmarked = false});
+    rows.append({.kind = Kind::Folder,
+                 .path = folder.path,
+                 .name = folder.name,
+                 .title = folder.name,
+                 .preview = {},
+                 .modified = {},
+                 .pinned = false,
+                 .bookmarked = false,
+                 .format = {},
+                 .isNote = false});
   }
-  for (const IndexedDocument &note : content.notes) {
-    m_rows.append({.kind = Kind::Note,
-                   .path = note.path,
-                   .name = note.fileName,
-                   .title = note.title,
-                   .preview = note.preview,
-                   .modified = note.modified,
-                   .pinned = note.pinned,
-                   .bookmarked = note.bookmarked});
+  for (const IndexedDocument &document : content.notes) {
+    const DocumentFormat *format =
+        workspace() != nullptr ? workspace()->formats().format(document.format)
+                               : nullptr;
+    rows.append({.kind = Kind::Document,
+                 .path = document.path,
+                 .name = document.fileName,
+                 .title = document.title,
+                 .preview = document.preview,
+                 .modified = document.modified,
+                 .pinned = document.pinned,
+                 .bookmarked = document.bookmarked,
+                 .format = document.format,
+                 .isNote = format != nullptr && format->isNote()});
+  }
+  for (const Row &row : std::as_const(rows)) {
+    names.append(row.name);
   }
   const bool showsFiles = m_configuration && m_configuration->showsOtherFiles();
   for (const FolderEntry &file : content.files) {
-    m_names.append(file.name);
+    names.append(file.name);
     if (showsFiles) {
-      m_rows.append({.kind = Kind::File,
-                     .path = file.path,
-                     .name = file.name,
-                     .title = file.name,
-                     .preview = {},
-                     .modified = file.modified,
-                     .pinned = false,
-                     .bookmarked = false});
+      rows.append({.kind = Kind::File,
+                   .path = file.path,
+                   .name = file.name,
+                   .title = file.name,
+                   .preview = {},
+                   .modified = file.modified,
+                   .pinned = false,
+                   .bookmarked = false,
+                   .format = {},
+                   .isNote = false});
     }
+  }
+  m_names = std::move(names);
+  if (keepsRows) {
+    updateRows(m_rows, rows, [](const Row &row) { return row.path; });
+  } else {
+    beginResetModel();
+    m_rows = std::move(rows);
+    endResetModel();
   }
   const bool selecting = !m_selected.isEmpty();
   QSet<QString> paths;
   for (const Row &row : std::as_const(m_rows)) {
-    if (row.kind != Kind::File) {
-      m_names.append(row.name);
-    }
     paths.insert(row.path);
   }
   m_selected.intersect(paths);
-  endResetModel();
   if (selecting) {
     Q_EMIT selectionChanged();
   }
@@ -326,7 +362,7 @@ void NoteListModel::show(const FolderContent &content) {
 QList<const NoteListModel::Row *> NoteListModel::selectedNotes() const {
   QList<const Row *> notes;
   for (const Row &row : m_rows) {
-    if (row.kind == Kind::Note && m_selected.contains(row.path)) {
+    if (row.isNote && m_selected.contains(row.path)) {
       notes.append(&row);
     }
   }
@@ -336,7 +372,7 @@ QList<const NoteListModel::Row *> NoteListModel::selectedNotes() const {
 QStringList NoteListModel::notePathsIn(const QStringList &paths) const {
   QStringList notes;
   for (const Row &row : m_rows) {
-    if (row.kind == Kind::Note && paths.contains(row.path)) {
+    if (row.isNote && paths.contains(row.path)) {
       notes.append(row.path);
     }
   }

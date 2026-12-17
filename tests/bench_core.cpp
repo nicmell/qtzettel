@@ -1,6 +1,7 @@
 // Not a test of the gate: prints the measures of step 33 of phase 10. Run it
 // by hand on a release build. With the argument `large`, it measures only the
-// scan of a note of 200 MB, as on the emulator.
+// scan of a note of 200 MB, as on the emulator. With the argument `import`, it
+// measures only the import of a file of 1 GB.
 
 #include "appdata.h"
 #include "apppaths.h"
@@ -8,6 +9,7 @@
 #include "benchrepository.h"
 #include "documentindex.h"
 #include "gitlibrary.h"
+#include "importer.h"
 #include "notedocumentmodel.h"
 #include "noteformats.h"
 #include "notesession.h"
@@ -24,9 +26,11 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileDevice>
+#include <QFileInfo>
 #include <QIODevice>
 #include <QList>
 #include <QMetaObject>
+#include <QObject>
 #include <QPointer>
 #include <QQuickItem>
 #include <QQuickStyle>
@@ -39,9 +43,11 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <expected>
 #include <functional>
+#include <limits>
 #include <optional>
 #include <tuple>
 #include <utility>
@@ -331,6 +337,45 @@ bool timedRebuild(QQuickWindow *window, const QString &measure,
   return true;
 }
 
+// LST-07: measures from a change of `paths` until the models took it, and
+// until the window painted it. The rows of the sidebar stay for a change with
+// paths.
+bool timedChange(QQuickWindow *window, Workspace &workspace,
+                 const QString &measure, const QStringList &paths) {
+  const QList<QQuickItem *> rows = attributeRows(window);
+  if (rows.isEmpty()) {
+    return false;
+  }
+  const QPointer<QQuickItem> first = rows.constFirst();
+  QElapsedTimer timer;
+  timer.start();
+  Q_EMIT workspace.documentsChanged(paths);
+  // The worker runs its tasks in order: this one ends after the loads of the
+  // models.
+  bool loaded = false;
+  QObject context;
+  workspace.binItems().then(
+      &context, [&loaded](const std::expected<QList<BinItem>, QString> &) {
+        loaded = true;
+      });
+  if (!QTest::qWaitFor([&loaded] { return loaded; }, waitMs)) {
+    report(measure, u"no answer"_s);
+    return false;
+  }
+  const double models = elapsedMs(timer);
+  if (!waitFrame(window)) {
+    report(measure, u"no frame"_s);
+    return false;
+  }
+  if (first.isNull() != paths.isEmpty()) {
+    report(measure, u"the rows of the sidebar did not follow the change"_s);
+    return false;
+  }
+  report(measure, u"%1 ms, %2 ms to the next frame"_s.arg(models, 0, 'f', 1)
+                      .arg(elapsedMs(timer), 0, 'f', 1));
+  return true;
+}
+
 bool measureSidebar(const BenchData &data) {
   QElapsedTimer timer;
   timer.start();
@@ -346,13 +391,14 @@ bool measureSidebar(const BenchData &data) {
              attributeRows(window).size()),
          milliseconds(elapsedMs(timer)));
   Workspace &workspace = app.workspace();
-  return timedRebuild(window, u"sidebar rebuild after one documentsChanged"_s,
-                      [&workspace] { Q_EMIT workspace.documentsChanged(); }) &&
-         timedRebuild(
-             window, u"sidebar rebuild after one step of the bin expiry"_s,
-             [&workspace] {
-               workspace.setBinExpiryDays(workspace.binExpiryDays() + 1);
-             });
+  return timedRebuild(
+             window, u"sidebar rebuild after a change of every document"_s,
+             [&workspace] { Q_EMIT workspace.documentsChanged({}); }) &&
+         timedChange(window, workspace,
+                     u"each model after the save of one note"_s,
+                     {u"f0/Note 0.md"_s}) &&
+         timedChange(window, workspace,
+                     u"each model after a change of every document"_s, {});
 }
 
 bool measureLargeScan(BenchWords &words) {
@@ -367,11 +413,51 @@ bool measureLargeScan(BenchWords &words) {
          timedScan(*index, u"scan of a repository with one note of 200 MB"_s);
 }
 
+// IMP-01: the copy of a file of 1 GB into a repository, and its place.
+bool measureImport() {
+  constexpr qsizetype mebibyte = qsizetype{1024} * 1024;
+  const QTemporaryDir source;
+  const BenchData data;
+  if (!source.isValid() || !data.isValid()) {
+    return false;
+  }
+  QFile file(source.filePath(u"video.mov"_s));
+  const QByteArray part(mebibyte, 'v');
+  if (!file.open(QIODevice::WriteOnly)) {
+    return false;
+  }
+  for (int written = 0; written < 1024; ++written) {
+    if (file.write(part) != part.size()) {
+      return false;
+    }
+  }
+  file.close();
+  QElapsedTimer timer;
+  timer.start();
+  Importer importer(QUrl::fromLocalFile(data.root()));
+  const std::atomic_bool cancel = false;
+  const auto copied = importer.copy(QUrl::fromLocalFile(file.fileName()), {},
+                                    cancel, std::numeric_limits<qint64>::max());
+  const auto placed = copied
+                          ? importer.place(copied->temporary, copied->fileName)
+                          : std::expected<QString, QString>(
+                                std::unexpected(copied.error().message));
+  report(u"import of a file of 1 GB"_s, milliseconds(elapsedMs(timer)));
+  if (!placed) {
+    report(u"error"_s, placed.error());
+    return false;
+  }
+  return QFileInfo(QDir(data.root()).filePath(*placed)).size() == file.size();
+}
+
 int run(int argc, char **argv) {
   QApplication application(argc, argv);
   QQuickStyle::setStyle(u"QtUiLib"_s);
   const GitLibrary git;
   BenchWords words(seed);
+  if (QCoreApplication::arguments().contains(u"import"_s)) {
+    return measureImport() ? 0 : 1;
+  }
   if (!QCoreApplication::arguments().contains(u"large"_s)) {
     const BenchData notes;
     const BenchData large;

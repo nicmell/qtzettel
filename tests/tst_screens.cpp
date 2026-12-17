@@ -17,6 +17,8 @@
 #include <QDebug>
 #include <QDir>
 #include <QFuture>
+#include <QImage>
+#include <QImageReader>
 #include <QList>
 #include <QMetaObject>
 #include <QObject>
@@ -26,6 +28,7 @@
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QRegularExpression>
 #include <QSize>
 #include <QString>
 #include <QStringList>
@@ -111,8 +114,14 @@ private:
         return false;
       }
     }
+    // A table and an image next to the notes. The image is over a limit of
+    // 1 MB.
+    QImage photo(640, 480, QImage::Format_RGB32);
+    photo.fill(Qt::darkCyan);
     return m_data.put(repository, u"Projects/Plan.md"_s,
-                      "# Plan\n\nThe steps, see [[dialect]].\n");
+                      "# Plan\n\nThe steps, see [[dialect]].\n") &&
+           m_data.put(repository, u"data.csv"_s, "name,qty\napple,1\n") &&
+           photo.save(m_data.filePath(repository, u"photo.png"_s));
   }
 
   bool setRemote(const Repository &repository) {
@@ -347,6 +356,25 @@ bool askHostKey(Screen screen) {
   return waitOpened(named<QObject>(screen, u"hostKeyDialog"_s));
 }
 
+#ifdef QTZETTEL_FORMAT_IMAGE
+bool openImage(Screen screen) {
+  Workspace &workspace = screen.app->workspace();
+  if (!QTest::qWaitFor(
+          [&workspace] { return !workspace.repositoryId().isEmpty(); })) {
+    return false;
+  }
+  workspace.setDocumentPath(u"photo.png"_s);
+  return QTest::qWaitFor([&screen] {
+    const auto *image = named(screen, u"imageItem"_s);
+    const auto *problem = named(screen, u"imageProblem"_s);
+    // Image.Ready
+    return (image != nullptr && image->isVisible() &&
+            image->property("status").toInt() == 1) ||
+           (problem != nullptr && problem->isVisible());
+  });
+}
+#endif
+
 bool openNoteDialog(Screen screen, const QString &name) {
   return openDialect(screen) && openDialog(screen, name);
 }
@@ -530,6 +558,43 @@ constexpr std::array screens{
                    [](Screen screen, const Fixture &) {
                      return openDialog(screen, u"newNoteDialog"_s);
                    }},
+    ScreenSpec{.name = "new-menu",
+               .dialog = nullptr,
+               .synced = false,
+               .show =
+                   [](Screen screen, const Fixture &) {
+                     return openDialog(screen, u"addMenu"_s);
+                   }},
+    ScreenSpec{.name = "import-question",
+               .dialog = "importQuestion",
+               .synced = false,
+               .show =
+                   [](Screen screen, const Fixture &) {
+                     return openDialog(screen, u"importQuestion"_s);
+                   }},
+#ifdef QTZETTEL_FORMAT_IMAGE
+    ScreenSpec{.name = "image",
+               .dialog = nullptr,
+               .synced = false,
+               .show = [](Screen screen,
+                          const Fixture &) { return openImage(screen); }},
+    ScreenSpec{.name = "image-over-the-limit",
+               .dialog = nullptr,
+               .synced = false,
+               .show =
+                   [](Screen screen, const Fixture &) {
+                     QImageReader::setAllocationLimit(1);
+                     QTest::ignoreMessage(
+                         QtWarningMsg,
+                         QRegularExpression(
+                             u"exceeds the current allocation"_s));
+                     QTest::ignoreMessage(
+                         QtWarningMsg,
+                         QRegularExpression(u"Error decoding.*photo\\.png"_s));
+                     return openImage(screen) &&
+                            named(screen, u"imageProblem"_s)->isVisible();
+                   }},
+#endif
     ScreenSpec{.name = "rename",
                .dialog = "noteRenameDialog",
                .synced = false,
@@ -669,6 +734,7 @@ class tst_Screens : public QObject {
 private Q_SLOTS:
   void initTestCase();
   void init();
+  void cleanup() const;
   void eachScreenLoadsWithNoWarning_data();
   void eachScreenLoadsWithNoWarning();
   void noItemIsWiderThanTheWindowAt360_data();
@@ -681,6 +747,7 @@ private Q_SLOTS:
 
 private:
   GitLibrary m_gitLibrary;
+  int m_imageLimit = QImageReader::allocationLimit();
   QTemporaryDir m_emptyGitConfiguration;
 };
 
@@ -691,6 +758,10 @@ void tst_Screens::initTestCase() {
 }
 
 void tst_Screens::init() { failOnUnexpectedWarnings(); }
+
+void tst_Screens::cleanup() const {
+  QImageReader::setAllocationLimit(m_imageLimit);
+}
 
 void tst_Screens::eachScreenLoadsWithNoWarning_data() { addScreenRows(false); }
 

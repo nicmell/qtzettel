@@ -42,7 +42,7 @@ struct NoteContent {
   // NOTE-12: the opens of the note, with this one.
   int openCount = 0;
   // The notes that a link of the note can name, at the read.
-  LinkResolver links{QList<LinkableNote>()};
+  LinkResolver links{QList<LinkableDocument>()};
   // VIEW-14: each image source of the note with no URI scheme, and the path of
   // its file in the repository, or an empty path for a missing file.
   QHash<QString, QString> images;

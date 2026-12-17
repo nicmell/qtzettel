@@ -4,6 +4,7 @@
 #include "binmodel.h"
 #include "clock.h"
 #include "destinationmodel.h"
+#include "documentlinkmodels.h"
 #include "noteformats.h"
 #include "notelistmodel.h"
 #include "notesession.h"
@@ -12,10 +13,13 @@
 
 #include <QAbstractItemModelTester>
 #include <QAtomicInteger>
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDeadlineTimer>
 #include <QDir>
 #include <QFile>
+#include <QMetaObject>
+#include <QMetaProperty>
 #include <QObject>
 #include <QSemaphore>
 #include <QSignalSpy>
@@ -25,8 +29,10 @@
 #include <QThread>
 #include <QUuid>
 
+#include <array>
 #include <atomic>
 #include <memory>
+#include <tuple>
 #include <utility>
 
 using namespace Qt::StringLiterals;
@@ -116,6 +122,10 @@ private Q_SLOTS:
   void refreshClosesANoteThatWentAway();
   void expiryStepsKeepTheSidebar();
   void folderLinkIsNoDestination();
+  void recentListIsFullWithMissingFiles();
+  void saveListsNoFolders();
+  void saveKeepsTheLinkLists();
+  void fragmentOfTheOpenDocumentNotifies();
 };
 
 namespace {
@@ -747,6 +757,134 @@ void tst_Workspace::folderLinkIsNoDestination() {
 
   QTRY_COMPARE(columnOf(destinations, DestinationModel::PathRole),
                (QStringList{QString(), u"Plans"_s}));
+}
+
+void tst_Workspace::recentListIsFullWithMissingFiles() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  const QStringList gone{u"gone 1.md"_s, u"gone 2.md"_s, u"gone 3.md"_s,
+                         u"gone 4.md"_s, u"gone 5.md"_s};
+  QVERIFY(data.put(*repository, u"kept.md"_s, "# Kept\n"));
+  for (const QString &path : std::as_const(gone)) {
+    QVERIFY(data.put(*repository, path, "# Gone\n"));
+  }
+  const TestClock time;
+  Session session(data, time.clock());
+  QTRY_COMPARE(session.notes().rowCount(), 6);
+  const QStringList opened = QStringList{u"kept.md"_s} + gone;
+  for (const QString &path : opened) {
+    time.passDays(1);
+    session.workspace().setDocumentPath(path);
+    QTRY_COMPARE(session.workspace().documentPath(), path);
+  }
+  for (const QString &path : std::as_const(gone)) {
+    QVERIFY(QFile::remove(data.filePath(*repository, path)));
+  }
+  QVERIFY(workerIsIdle(session.workspace()));
+
+  const auto answer = session.workspace().recentNotes(5);
+
+  QTRY_VERIFY(answer.isFinished());
+  const auto recent = answer.result();
+  QVERIFY2(recent, errorOf(recent).constData());
+  QCOMPARE(recent->size(), 1);
+  QCOMPARE(recent->value(0).path, u"kept.md"_s);
+}
+
+void tst_Workspace::saveListsNoFolders() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"Plans/a.md"_s, "# A\n"));
+  Session session(data);
+  QTRY_COMPARE(session.notes().rowCount(), 1);
+  DestinationModel destinations;
+  const QAbstractItemModelTester tester(&destinations);
+  destinations.setWorkspace(&session.workspace());
+  destinations.setPaths({u"Plans/a.md"_s});
+  QTRY_COMPARE(columnOf(destinations, DestinationModel::PathRole),
+               (QStringList{QString(), u"Plans"_s}));
+  const QSignalSpy resets(&destinations, &DestinationModel::modelReset);
+  QSignalSpy saved(&session.workspace(), &Workspace::documentsChanged);
+
+  std::ignore = saveDocument(session.workspace(), u"Plans/a.md"_s, "# B\n");
+
+  QVERIFY(saved.wait());
+  // The worker runs its tasks in order: a list of the folders ends first.
+  const auto later = session.workspace().binItems();
+  QTRY_VERIFY(later.isFinished());
+  QCoreApplication::processEvents();
+  QCOMPARE(resets.count(), 0);
+}
+
+void tst_Workspace::saveKeepsTheLinkLists() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "---\nbookmark: true\n---\n# A\n"));
+  QVERIFY(data.put(*repository, u"b.md"_s, "# B\n\n[[a]]\n"));
+  Session session(data);
+  Workspace &workspace = session.workspace();
+  QTRY_COMPARE(session.notes().rowCount(), 2);
+  RecentNotesModel recent;
+  BookmarkModel bookmarks;
+  BacklinkModel backlinks;
+  const std::array<WorkspaceModel *, 3> models{&recent, &bookmarks, &backlinks};
+  for (WorkspaceModel *model : models) {
+    model->setWorkspace(&workspace);
+  }
+  workspace.setDocumentPath(u"b.md"_s);
+  QTRY_COMPARE(workspace.documentPath(), u"b.md"_s);
+  workspace.setDocumentPath(u"a.md"_s);
+  QTRY_COMPARE(workspace.documentPath(), u"a.md"_s);
+  QTRY_COMPARE(recent.rowCount(), 2);
+  QTRY_COMPARE(bookmarks.rowCount(), 1);
+  QTRY_COMPARE(backlinks.rowCount(), 1);
+  const auto settled = workspace.binItems();
+  QTRY_VERIFY(settled.isFinished());
+  QCoreApplication::processEvents();
+  const QSignalSpy recentResets(&recent, &WorkspaceModel::modelReset);
+  const QSignalSpy bookmarkResets(&bookmarks, &WorkspaceModel::modelReset);
+  const QSignalSpy backlinkResets(&backlinks, &WorkspaceModel::modelReset);
+  const QSignalSpy reloaded(&workspace, &Workspace::documentChanged);
+
+  std::ignore =
+      saveDocument(workspace, u"a.md"_s, "---\nbookmark: true\n---\n# A2\n");
+
+  QTRY_COMPARE(reloaded.count(), 1);
+  // The worker runs its tasks in order: the loads of the models end first.
+  const auto later = workspace.binItems();
+  QTRY_VERIFY(later.isFinished());
+  QCoreApplication::processEvents();
+  QCOMPARE(recentResets.count(), 0);
+  QCOMPARE(bookmarkResets.count(), 0);
+  QCOMPARE(backlinkResets.count(), 0);
+}
+
+void tst_Workspace::fragmentOfTheOpenDocumentNotifies() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "# A\n\n## Part\n"));
+  Session session(data);
+  Workspace &workspace = session.workspace();
+  QTRY_COMPARE(session.notes().rowCount(), 1);
+  workspace.setDocumentPath(u"a.md"_s);
+  QTRY_COMPARE(workspace.documentPath(), u"a.md"_s);
+  const QMetaObject &meta = Workspace::staticMetaObject;
+  const QMetaProperty fragment =
+      meta.property(meta.indexOfProperty("documentFragment"));
+  const QSignalSpy notified(&workspace, fragment.notifySignal());
+
+  workspace.openDocument(u"a.md"_s, u"Part"_s);
+
+  QCOMPARE(workspace.documentFragment(), u"Part"_s);
+  QCOMPARE(notified.count(), 1);
 }
 
 QTEST_GUILESS_MAIN(tst_Workspace)

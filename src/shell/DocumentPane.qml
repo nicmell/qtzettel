@@ -284,6 +284,7 @@ Page {
             // The view and its actions go before their buttons.
             objectName: documentAction?.name ?? ""
             visible: (documentAction?.shown ?? false) && (documentAction.staysOnBar || !pane.narrow)
+            display: (documentAction?.showsText ?? false) ? AbstractButton.TextOnly : AbstractButton.IconOnly
             action: documentAction
         }
     }

@@ -34,6 +34,11 @@ public:
   // The names of `folder` of `root`, with the names that start with a dot.
   static std::expected<FileNames, QString> inFolder(const StorageKit::Dir &root,
                                                     const QString &folder);
+  // NOTE-04 and IMP-03: makes an empty file in `folder` of `root` with `name`,
+  // or with the first free name after it. Never replaces a file. Returns its
+  // path.
+  static std::expected<QString, QString>
+  reserve(StorageKit::Dir &root, const QString &folder, const QString &name);
 
   [[nodiscard]] bool contains(QStringView name) const;
   // `name` when the folder does not hold it, or else the name with a space and

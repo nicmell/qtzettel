@@ -16,9 +16,11 @@ QString LinkFormatter::noteLink(const LinkedNote &note, const QString &from,
             : QDir(u'/' + parentOf(from)).relativeFilePath(u'/' + note.path);
     return markdownLink(note.title, target);
   }
-  const QString stem = FileNames::stemOf(nameOf(note.path)).toString();
+  const QString fileName = nameOf(note.path);
+  const QString linked =
+      note.isNote ? FileNames::stemOf(fileName).toString() : fileName;
   const QString name =
-      fromRoot ? u'/' + pathIn(parentOf(note.path), stem) : stem;
+      fromRoot ? u'/' + pathIn(parentOf(note.path), linked) : linked;
   return format == LinkFormat::WikiName
              ? u"[["_s + name + u"]]"_s
              : u"[["_s + name + u'|' + note.title + u"]]"_s;

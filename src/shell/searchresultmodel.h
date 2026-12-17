@@ -58,7 +58,8 @@ Q_SIGNALS:
 
 private:
   void load() override;
-  void show(State state, QList<SearchResult> results, const QString &error);
+  void show(State state, QList<SearchResult> results, const QString &error,
+            bool keepsRows);
 
   std::optional<NoteSearch> m_search;
   QList<SearchResult> m_results;

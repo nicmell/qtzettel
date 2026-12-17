@@ -4,6 +4,7 @@
 #include "filenames.h"
 #include "fileoperations.h"
 #include "filestore.h"
+#include "formatviews.h"
 #include "localstate.h"
 #include "recyclebin.h"
 #include "repositoryconfig.h"
@@ -14,11 +15,13 @@
 #include <StorageKit/FileInfo.h>
 
 #include <QCollator>
+#include <QDesktopServices>
 #include <QDir>
 #include <QUrl>
 #include <QtConcurrentRun>
 
 #include <algorithm>
+#include <limits>
 #include <optional>
 #include <tuple>
 #include <utility>
@@ -335,28 +338,43 @@ std::expected<AttributeContent, QString> attributesOn(const WorkerState &state,
   return content;
 }
 
+// The documents of the index at `paths`, at most `count` of them.
+std::expected<QList<IndexedDocument>, QString>
+documentsAt(const DocumentIndex &index, const QStringList &paths, int count) {
+  QList<IndexedDocument> documents;
+  for (const QString &path : paths) {
+    if (documents.size() == count) {
+      break;
+    }
+    const auto document = index.documentAt(path);
+    if (!document) {
+      return std::unexpected(document.error());
+    }
+    if (*document) {
+      documents.append(**document);
+    }
+  }
+  return documents;
+}
+
 std::expected<QList<IndexedDocument>, QString>
 recentOn(const WorkerState &state, int count) {
   if (!state.open) {
     return std::unexpected(noRepository());
   }
-  const auto paths = state.open->state.recentNotes(count);
-  if (!paths) {
-    return std::unexpected(paths.error());
-  }
-  QList<IndexedDocument> notes;
-  notes.reserve(paths->size());
-  for (const QString &path : *paths) {
-    const auto note = state.open->index.documentAt(path);
-    if (!note) {
-      return std::unexpected(note.error());
+  // A document that went away keeps its opens, so the list asks for more
+  // opens until `count` of them have a document.
+  for (int opens = std::max(count, 1);; opens *= 2) {
+    const auto paths = state.open->state.recentNotes(opens);
+    if (!paths) {
+      return std::unexpected(paths.error());
     }
-    // A note that went away keeps its opens.
-    if (*note) {
-      notes.append(**note);
+    auto documents = documentsAt(state.open->index, *paths, count);
+    if (!documents || documents->size() == count || paths->size() < opens ||
+        opens > std::numeric_limits<int>::max() / 2) {
+      return documents;
     }
   }
-  return notes;
 }
 
 void sortByName(QList<FolderEntry> &entries) {
@@ -962,7 +980,7 @@ Workspace::queueWork(QUuid repository,
               if (!done.written.isEmpty()) {
                 Q_EMIT documentSaved(repository);
                 if (done.open) {
-                  Q_EMIT documentsChanged();
+                  Q_EMIT documentsChanged(done.written);
                 }
               }
               // The view reads the document again.
@@ -1075,7 +1093,50 @@ void Workspace::setFolder(const QString &folder) {
 
 QString Workspace::documentPath() const { return m_documentPath; }
 
-void Workspace::setDocumentPath(const QString &path) {
+void Workspace::setDocumentPath(const QString &path) { open(path, {}); }
+
+void Workspace::openDocument(const QString &path, const QString &fragment) {
+  if (path.isEmpty() || path != m_documentPath) {
+    open(path, fragment);
+    return;
+  }
+  setDocumentFragment(fragment);
+  if (!fragment.isEmpty()) {
+    Q_EMIT fragmentRequested(fragment);
+  }
+}
+
+QString Workspace::documentFragment() const { return m_documentFragment; }
+
+void Workspace::setDocumentFragment(const QString &fragment) {
+  if (fragment == m_documentFragment) {
+    return;
+  }
+  m_documentFragment = fragment;
+  Q_EMIT documentFragmentChanged();
+}
+
+void Workspace::setViews(const FormatViews *views) { m_views = views; }
+
+bool Workspace::opensOutside(const QString &path) const {
+  if (m_views == nullptr) {
+    return false;
+  }
+  const DocumentFormat *format = m_formats->formatOf(nameOf(path));
+  return format != nullptr && m_views->viewOf(format->id()).view.isEmpty();
+}
+
+void Workspace::openOutside(const QString &path) {
+  if (!QDesktopServices::openUrl(fileUrl(path))) {
+    Q_EMIT failed(tr("No app opens %1").arg(nameOf(path)));
+  }
+}
+
+void Workspace::open(const QString &path, const QString &fragment) {
+  if (!path.isEmpty() && opensOutside(path)) {
+    openOutside(path);
+    return;
+  }
   Q_EMIT aboutToChangeDocument();
   if (path.isEmpty()) {
     closeDocument();
@@ -1098,7 +1159,7 @@ void Workspace::setDocumentPath(const QString &path) {
              std::ignore = state.open->state.recordOpen(path);
              return **row;
            })
-      .then(this, [this, path,
+      .then(this, [this, path, fragment,
                    request](const std::expected<DocumentRow, QString> &row) {
         if (request != m_documentRequest) {
           return;
@@ -1113,6 +1174,7 @@ void Workspace::setDocumentPath(const QString &path) {
         m_documentPath = path;
         m_documentTitle = row->title;
         m_documentFormat = row->formatId;
+        setDocumentFragment(fragment);
         Q_EMIT documentChanged();
       });
 }
@@ -1156,6 +1218,7 @@ void Workspace::cancelOpen(int load) {
               m_documentPath = path;
               m_documentTitle = (*row)->title;
               m_documentFormat = (*row)->formatId;
+              setDocumentFragment({});
               Q_EMIT documentChanged();
             });
 }
@@ -1232,7 +1295,7 @@ Workspace::addFile(const QString &folder, const QString &fileName,
                return *std::move(path);
              })
       .then(this, [this](std::expected<QString, QString> path) {
-        Q_EMIT documentsChanged();
+        Q_EMIT documentsChanged(path ? QStringList{*path} : QStringList());
         return path;
       });
 }
@@ -1474,6 +1537,7 @@ void Workspace::closeDocument() {
     m_documentPath.clear();
     m_documentTitle.clear();
     m_documentFormat.clear();
+    setDocumentFragment({});
     Q_EMIT documentChanged();
   }
 }
@@ -1505,7 +1569,7 @@ void Workspace::reloadDocument(const QString &path) {
 }
 
 void Workspace::finish(const std::expected<NotesChange, QString> &change) {
-  Q_EMIT documentsChanged();
+  Q_EMIT documentsChanged({});
   Q_EMIT binChanged();
   if (!change) {
     Q_EMIT failed(change.error());
@@ -1551,7 +1615,7 @@ void Workspace::show(const WorkerView &view) {
     closeDocument();
   }
   if (view.reopened) {
-    Q_EMIT documentsChanged();
+    Q_EMIT documentsChanged({});
   }
   if (!view.error.isEmpty()) {
     Q_EMIT failed(view.error);

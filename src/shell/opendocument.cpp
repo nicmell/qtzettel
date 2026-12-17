@@ -4,7 +4,6 @@
 #include "fileoperations.h"
 
 #include <QDesktopServices>
-#include <QTimer>
 
 OpenDocument::OpenDocument(QObject *parent) : QObject(parent) {}
 
@@ -81,25 +80,8 @@ void OpenDocument::documentChanged() {
   if (!m_workspace || !m_formats) {
     return;
   }
-  const QString format = m_workspace->documentFormat();
-  if (!format.isEmpty() && m_formats->viewOf(format).view.isEmpty()) {
-    openOutside(m_workspace->documentPath());
-  }
   updateView();
   Q_EMIT changed();
-}
-
-void OpenDocument::openOutside(const QString &path) {
-  const QUrl file = m_workspace->fileUrl(path);
-  if (!QDesktopServices::openUrl(file)) {
-    Q_EMIT failed(tr("No app opens %1").arg(file.toLocalFile()));
-  }
-  // After the other handlers of the change.
-  QTimer::singleShot(0, this, [workspace = m_workspace, path] {
-    if (workspace && workspace->documentPath() == path) {
-      workspace->setDocumentPath({});
-    }
-  });
 }
 
 void OpenDocument::updateView() {

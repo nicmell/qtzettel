@@ -26,6 +26,31 @@ itself. A format bar shows how the app reads the file, and the user can correct 
 - Phase 12 gives `DocumentView`, `DocumentAction` and `DocumentSaver`. Phase 13 gives `CsvTable`,
   `CsvTableModel`, `CsvDetector` and `CsvDocumentFormat`. Phase 14 gives the menu "New" and the lists.
 
+### Surface of phase 14
+
+Read from the code of phase 14 before its merge.
+
+- `src/app/CMakeLists.txt` has a loop over the formats that a build can leave out: `foreach(format IN ITEMS csv
+  image)`. For each target that exists, it links the library and its QML plugin, defines
+  `QTZETTEL_FORMAT_<NAME>` for `formats.cpp`, and adds the QML module to the resource map. `csv` is in the list
+  already. `src/app/formats.cpp` registers `CsvDocumentFormat` in its block `#ifdef QTZETTEL_FORMAT_CSV`, with no
+  view: add `views.add(csvView())` there.
+- `tests/CMakeLists.txt` has a block `if(TARGET qtzettel_csv)`. It defines `QTZETTEL_FORMAT_CSV` for
+  `tst_gitrepository`, `tst_searchcontroller` and `tst_app`. A test of a format in a shared test program has the
+  same guard, as `linkToATableOpensIt` and `searchFindsACellOfATable` have. `tst_screens` gets the define in the
+  same block, as `QTZETTEL_FORMAT_IMAGE` does for the screens of an image.
+- The menu "New" lists `FormatViews::newDocuments`: the formats with a `newLabel`, each with the icon of its
+  view. `NewDocumentDialog` asks for the title. `NoteListModel::newDocumentFileName(formatId, title)` shows the
+  name, and `createDocument(formatId, title)` calls `newFile()` of the format.
+- `Workspace::open()` sends a file of a format with no view to `Workspace::openOutside(path)`: the app of the
+  system, with no open in the app. With `csvView()` added, a CSV file opens in the pane.
+- `Workspace::documentsChanged(paths)` gives the changed paths, or an empty list for "all". The lists keep their
+  rows through `WorkspaceModel::updateRows()`.
+- The `[[` picker writes a link to a document that is not a note with its extension: `[[data.csv]]`.
+- `DocumentAction.showsText` shows the text of an action on the bar in place of its icon.
+- The rows of the list take their icon from `FormatViews::iconOf(formatId)`, and the role `formatIcon`.
+- The preview of a CSV file says "1 rows" for one row (`csvdocumentformat.cpp`). Step 46 fixes it.
+
 ## Requirements
 
 The sections "Format that the user sets", "Commands", "Save", "Convert" and "New table" of the
@@ -159,8 +184,9 @@ active.
 
 Tests in `tests/tst_csvsession.cpp` and `tests/tst_csvview.cpp`.
 
-Add `qtzettel_csv` to the modules of the resource map in `src/app/CMakeLists.txt`, in the form of phase 14. The test
-`qmlpreview-maps-app-qml` looks for each QML file under `src/`, and fails without it.
+The loop of `src/app/CMakeLists.txt` adds the QML module of `qtzettel_csv` to the resource map as soon as
+`qtzettel_add_format(csv …)` has its `QML_URI`. The test `qmlpreview-maps-app-qml` looks for each QML file under
+`src/`, and fails without it.
 
 `linkToATableOpensIt` of phase 14 expects that a tap opens the file in another app. With the view of this step, it
 expects the table in the pane.
@@ -181,6 +207,7 @@ expects the table in the pane.
 | `headerOnRenamesTheColumn` | The new title goes into the first row under the header |
 | `fileOver50MiBSaysSo` | The app reads a file of 400 MB into memory |
 | `valueWithMarkupShowsAsText` | `<b>x</b>` in a cell shows in bold |
+| `previewOfOneRowSaysRow` (`tst_csvdocumentformat`) | The list says "1 rows" |
 
 ### Step 47: format bar and errors
 

@@ -11,6 +11,7 @@
 #include "gitlibrary.h"
 #include "gitrepository.h"
 #include "gittesting.h"
+#include "importcontroller.h"
 #include "keylistmodel.h"
 #include "keymanager.h"
 #include "knownhosts.h"
@@ -43,6 +44,7 @@
 #include <QList>
 #include <QMetaMethod>
 #include <QMetaObject>
+#include <QMimeData>
 #include <QPointer>
 #include <QPointingDevice>
 #include <QQmlComponent>
@@ -67,9 +69,12 @@
 
 #include <algorithm>
 #include <expected>
+#include <fcntl.h>
 #include <memory>
 #include <optional>
+#include <sys/stat.h>
 #include <tuple>
+#include <unistd.h>
 #include <utility>
 
 using namespace Qt::StringLiterals;
@@ -299,6 +304,13 @@ SearchResultModel *searchResultsOf(const QQuickWindow *window) {
              : search->property("results").value<SearchResultModel *>();
 }
 
+// A sparse file of 120 MiB at `path`, over the limit of IMP-04.
+bool writeLargeFile(const QString &path) {
+  QFile file(path);
+  return file.open(QIODevice::WriteOnly) &&
+         file.resize(qint64{120} * 1024 * 1024);
+}
+
 // The indicator item `name` of the search field of `window`.
 QQuickItem *searchIndicator(const QQuickWindow *window, const char *name) {
   const auto *field = window->findChild<QQuickItem *>(u"searchField"_s);
@@ -372,6 +384,7 @@ private Q_SLOTS:
   void openedNoteStartsAtItsTop();
   void linkWithAHeadingScrollsToIt();
   void missingNoteLinkOffersToCreate();
+  void linkToATableOpensIt();
   void imageTapAsksTheSystemToOpenIt();
   void outlineTapScrollsToTheHeading();
   void secondTapOnAHeadingScrollsAgain();
@@ -428,6 +441,12 @@ private Q_SLOTS:
   void secondHostKeyQuestionWaitsForItsAnswer();
   void importDialogForgetsTheKey();
   void removeTakesTheKeyThatTheDialogNamed();
+  void largeFileAsksFirst();
+  void answerWithoutThemKeepsAnAllowedFile();
+  void importQuestionClosesWithItsImport();
+  void dropOnAFolderGoesIntoIt();
+  void saveRunsDuringAnImport();
+  void importedNoteIsInTheSearch();
 
 private:
   GitLibrary m_gitLibrary;
@@ -1437,6 +1456,41 @@ void tst_App::missingNoteLinkOffersToCreate() {
   QVERIFY(QMetaObject::invokeMethod(dialog, "accept"));
   QTRY_COMPARE(app.workspace().documentPath(), u"Journal/Ideas.md"_s);
   QVERIFY(QFile::exists(data.filePath(*repository, u"Journal/Ideas.md"_s)));
+}
+
+void tst_App::linkToATableOpensIt() {
+#ifndef QTZETTEL_FORMAT_CSV
+  QSKIP("The build has no format for CSV files");
+#endif
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"today.md"_s, "[[data.csv]]\n"));
+  QVERIFY(data.put(*repository, u"data.csv"_s, "a,b\n1,2\n"));
+  UrlCatcher catcher;
+  QDesktopServices::setUrlHandler(u"file"_s, &catcher, "open");
+  const auto unset =
+      qScopeGuard([] { QDesktopServices::unsetUrlHandler(u"file"_s); });
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QQuickItem *view = viewOfNote(app, window, u"today.md"_s);
+  QVERIFY(view);
+  QTRY_COMPARE(view->property("count").toInt(), 1);
+  QQuickItem *row = rowAt(view, 0);
+  QVERIFY(row);
+  auto *text = row->findChild<QQuickItem *>(u"rowText"_s);
+  QVERIFY(text);
+
+  QVERIFY(clickLink(window, text));
+
+  QTRY_COMPARE(catcher.urls(),
+               QList<QUrl>{app.workspace().fileUrl(u"data.csv"_s)});
+  auto *dialog = window->findChild<QQuickItem *>(u"createNoteDialog"_s);
+  QVERIFY(dialog);
+  QVERIFY(!dialog->property("opened").toBool());
 }
 
 void tst_App::imageTapAsksTheSystemToOpenIt() {
@@ -3251,6 +3305,216 @@ void tst_App::removeTakesTheKeyThatTheDialogNamed() {
   QTRY_COMPARE(keys->rowCount(), 1);
   QCOMPARE(keys->data(keys->index(0), KeyListModel::NameRole).toString(),
            u"C"_s);
+}
+
+// IMP-04: the test of the size reads no byte of the file.
+void tst_App::largeFileAsksFirst() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  const QTemporaryDir camera;
+  QVERIFY(camera.isValid());
+  const QString video = camera.filePath(u"video.mov"_s);
+  QVERIFY(writeLargeFile(video));
+  // The stop of a copy at 100 MiB asks too. A copy of an unreadable file
+  // fails at once and asks nothing.
+  QVERIFY(QFile::setPermissions(video, QFileDevice::WriteOwner));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *importer = window->findChild<ImportController *>(u"importer"_s);
+  auto *question = window->findChild<QQuickItem *>(u"importQuestion"_s);
+  QVERIFY(importer);
+  QVERIFY(question);
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+
+  importer->importUrls({QUrl::fromLocalFile(video)}, {});
+
+  QTRY_VERIFY(question->property("opened").toBool());
+  QCOMPARE(QDir(data.filePath(*repository, {}))
+               .entryList({u"*video.mov*"_s}, QDir::Files | QDir::Hidden),
+           QStringList());
+}
+
+// IMP-04: a stream with no size asks at 100 MiB, after an earlier answer
+// allowed a large file.
+void tst_App::answerWithoutThemKeepsAnAllowedFile() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  const QTemporaryDir camera;
+  QVERIFY(camera.isValid());
+  const QString video = camera.filePath(u"video2.mov"_s);
+  QVERIFY(writeLargeFile(video));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *importer = window->findChild<ImportController *>(u"importer"_s);
+  QVERIFY(importer);
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+  const auto stop = qScopeGuard([importer] {
+    importer->cancel();
+    std::ignore = QTest::qWaitFor([importer] { return !importer->running(); });
+  });
+  // An endless stream with no size.
+  importer->importUrls(
+      {QUrl::fromLocalFile(u"/dev/zero"_s), QUrl::fromLocalFile(video)}, {});
+  QTRY_COMPARE(importer->largeFiles(), QStringList{u"video2.mov"_s});
+  importer->importLargeFiles(true);
+  QTRY_COMPARE(importer->largeFiles(), QStringList{u"zero"_s});
+
+  importer->importLargeFiles(false);
+
+  QTRY_VERIFY_WITH_TIMEOUT(!importer->running(), 30000);
+  QVERIFY(QFile::exists(data.filePath(*repository, u"video2.mov"_s)));
+}
+
+// IMP-04: a switch of repository ends the import while its question is open.
+void tst_App::importQuestionClosesWithItsImport() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto notes = data.addRepository(u"Notes"_s);
+  QVERIFY2(notes, errorOf(notes).constData());
+  const auto archive = data.addRepository(u"Archive"_s);
+  QVERIFY2(archive, errorOf(archive).constData());
+  const QString notesId = notes->id.toString(QUuid::WithoutBraces);
+  const QString archiveId = archive->id.toString(QUuid::WithoutBraces);
+  const QTemporaryDir camera;
+  QVERIFY(camera.isValid());
+  const QString video = camera.filePath(u"video.mov"_s);
+  QVERIFY(writeLargeFile(video));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *importer = window->findChild<ImportController *>(u"importer"_s);
+  auto *question = window->findChild<QQuickItem *>(u"importQuestion"_s);
+  QVERIFY(importer);
+  QVERIFY(question);
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+  importer->importUrls({QUrl::fromLocalFile(video)}, {});
+  QTRY_VERIFY(question->property("opened").toBool());
+
+  app.workspace().setRepositoryId(
+      app.workspace().repositoryId() == notesId ? archiveId : notesId);
+
+  QTRY_VERIFY(!importer->running());
+  QTRY_VERIFY(!question->property("opened").toBool());
+}
+
+void tst_App::dropOnAFolderGoesIntoIt() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"Projects/plan.md"_s, "# Plan\n"));
+  QVERIFY(data.put(*repository, u"note.md"_s, "# Note\n"));
+  const QTemporaryDir camera;
+  QVERIFY(camera.isValid());
+  QVERIFY(writeFile(camera.filePath(u"photo.jpg"_s), "photo"));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *list = window->findChild<QQuickItem *>(u"noteList"_s);
+  QVERIFY(list);
+  QTRY_COMPARE(list->property("count").toInt(), 2);
+  const QQuickItem *folderRow = rowAt(list, 0);
+  QVERIFY(folderRow);
+  QMimeData mime;
+  mime.setUrls({QUrl::fromLocalFile(camera.filePath(u"photo.jpg"_s))});
+  const QPointF center = sceneRect(folderRow).center();
+
+  QDragEnterEvent enter(center, Qt::CopyAction, &mime, Qt::LeftButton,
+                        Qt::NoModifier);
+  QCoreApplication::sendEvent(window, &enter);
+  QDragMoveEvent move(center, Qt::CopyAction, &mime, Qt::LeftButton,
+                      Qt::NoModifier);
+  QCoreApplication::sendEvent(window, &move);
+  QDropEvent drop(center, Qt::CopyAction, &mime, Qt::LeftButton,
+                  Qt::NoModifier);
+  QCoreApplication::sendEvent(window, &drop);
+
+  const QString inFolder = data.filePath(*repository, u"Projects/photo.jpg"_s);
+  const QString inRoot = data.filePath(*repository, u"photo.jpg"_s);
+  QTRY_VERIFY(QFile::exists(inFolder) || QFile::exists(inRoot));
+  QVERIFY(QFile::exists(inFolder));
+  QVERIFY(!QFile::exists(inRoot));
+}
+
+// The copy of a FIFO waits for a writer, as the copy of a large file takes
+// its time.
+void tst_App::saveRunsDuringAnImport() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "# Note\n"));
+  const QTemporaryDir camera;
+  QVERIFY(camera.isValid());
+  const QByteArray fifo = QFile::encodeName(camera.filePath(u"video.mov"_s));
+  if (::mkfifo(fifo.constData(), S_IRUSR | S_IWUSR) != 0) {
+    QSKIP("No FIFO");
+  }
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *importer = window->findChild<ImportController *>(u"importer"_s);
+  QVERIFY(importer);
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+  // A writer that opens and closes the FIFO ends the wait of the copy.
+  const auto unblock = qScopeGuard([importer, &fifo] {
+    importer->cancel();
+    std::ignore = QTest::qWaitFor([importer, &fifo] {
+      // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
+      const int writer = ::open(fifo.constData(), O_WRONLY | O_NONBLOCK);
+      if (writer >= 0) {
+        ::close(writer);
+      }
+      return !importer->running();
+    });
+  });
+  importer->importUrls({QUrl::fromLocalFile(QFile::decodeName(fifo))}, {});
+  QTRY_COMPARE(importer->current(), u"video.mov"_s);
+
+  auto saved = saveDocument(app.workspace(), u"note.md"_s, "# Note\n\nMore\n");
+
+  QTRY_VERIFY(saved.isFinished());
+  QVERIFY2(saved.result(), errorOf(saved.result()).constData());
+  QVERIFY(importer->running());
+}
+
+void tst_App::importedNoteIsInTheSearch() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  const QTemporaryDir camera;
+  QVERIFY(camera.isValid());
+  QVERIFY(writeFile(camera.filePath(u"found.md"_s), "# Found\n\nzebracorn\n"));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *importer = window->findChild<ImportController *>(u"importer"_s);
+  SearchResultModel *results = searchResultsOf(window);
+  QVERIFY(importer);
+  QVERIFY(results);
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+
+  importer->importUrls({QUrl::fromLocalFile(camera.filePath(u"found.md"_s))},
+                       {});
+
+  QTRY_VERIFY(QFile::exists(data.filePath(*repository, u"found.md"_s)));
+  QTRY_VERIFY(!importer->running());
+  QVERIFY(typeSearch(window, "zebracorn"_L1));
+  QTest::keyClick(window, Qt::Key_Return);
+  QTRY_COMPARE(results->count(), 1);
 }
 
 QTEST_MAIN(tst_App)

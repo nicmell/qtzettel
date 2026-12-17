@@ -5,19 +5,23 @@
 #include "repository.h"
 #include "repositoryregistry.h"
 #include "testhelpers.h"
+#include "workspace.h"
 
 #include <QAbstractItemModel>
+#include <QByteArray>
 #include <QByteArrayView>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileDevice>
 #include <QFileInfo>
+#include <QFuture>
 #include <QIODevice>
 #include <QModelIndex>
 #include <QString>
 #include <QStringList>
 #include <QTemporaryDir>
+#include <QUuid>
 
 #include <expected>
 
@@ -73,4 +77,25 @@ inline QStringList columnOf(const QAbstractItemModel &model, int role) {
     values.append(model.data(model.index(row, 0), role).toString());
   }
   return values;
+}
+
+// Writes `bytes` to the document at `path` of the open repository, as a save of
+// a view does.
+inline QFuture<std::expected<bool, QString>>
+saveDocument(Workspace &workspace, const QString &path,
+             const QByteArray &bytes) {
+  return workspace.work<bool>(
+      QUuid::fromString(workspace.repositoryId()),
+      [path, bytes](DocumentWork &work) -> std::expected<bool, QString> {
+        const auto content = work.files->read(path);
+        if (!content) {
+          return std::unexpected(content.error());
+        }
+        const auto saved = work.files->save(path, bytes, content->stamp);
+        if (!saved) {
+          return std::unexpected(saved.error());
+        }
+        work.written.append(path);
+        return true;
+      });
 }

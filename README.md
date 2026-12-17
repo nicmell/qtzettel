@@ -122,12 +122,40 @@ A format is a static library with a QML module of its own. The fake format of th
 6. Write a function that gives the `FormatView` of the format. Its URLs have the form
    `qrc:/qt/qml/QtZettel/<Name>/<File>.qml`.
 7. In `addFormats()` of `src/app/formats.cpp`, add the format to the registry and its view to
-   `FormatViews`.
-8. In `src/app/CMakeLists.txt`, link `qtzettel_<name>` and `qtzettel_<name>plugin` to
-   `qtzettel_formats`.
+   `FormatViews`, inside `#ifdef QTZETTEL_FORMAT_<NAME>`: a build with the option off has no
+   library of the format.
+8. In `src/app/CMakeLists.txt`, add `<name>` to the list of the loop that links each format to
+   `qtzettel_formats`. The loop defines `QTZETTEL_FORMAT_<NAME>`, links the plugin, and adds the QML
+   module to the resource map of qmlpreview.
+
+A format with no view has no icon: its rows in the notes list get the icon of a file, and the app
+of the system opens its files.
 
 The configure makes the option `QTZETTEL_FORMAT_<NAME>`, and the test `qmllint:<name>`. Configure
 one time with the option off, and make sure that the build and the tests pass.
+
+## Images
+
+The image format, in `src/formats/image/`, shows the files that the image readers of the device
+know. So HEIC is an image on macOS, and another file on Android.
+
+The readers of Qt refuse an image that is over a memory limit. The PNG reader decodes the full
+image before it scales it, and a QML `Image` holds more memory than the reader alone. Measured on
+2026-12-16 with an image of 12,240 × 8,160 pixels:
+
+| Case | Result |
+|---|---|
+| JPEG, full size | Qt refuses it: over the limit of 256 MB |
+| JPEG, scaled to 4096 by the reader | 60 ms |
+| PNG, scaled to 4096 | Qt refuses it: the PNG reader decodes the full image first |
+| PNG, scaled, with a limit of 1024 MB | 168 ms, 444 MB at the peak, with `QImageReader` alone |
+| PNG in a QML `Image`, with a limit of 512 MB | 920 MB at the peak |
+
+So `main.cpp` sets a limit of 512 MB on the desktop, and Android keeps 256 MB. The limit is for
+the process, so it also covers the images in notes. The view says when an image is over it.
+
+Known limits: the view shows a still image at 4096 pixels on a side at most, so it is not sharp
+over 100% of a larger image. A vector image draws at 4096 pixels of the device on a side at most.
 
 ## Measures
 
@@ -142,7 +170,8 @@ QT_QPA_PLATFORM=offscreen build-release/tests/bench_core
 
 The repository has 10,000 notes of about 300 words in 10 folders, with 1,000 tags, from a fixed
 seed. Measured on 2026-12-12 on an Apple M5 with 16 GB, macOS 26.6.2, release build, offscreen.
-The list and the scan of 200 MB were measured again on 2026-12-17, after phase 11.
+The list and the scan of 200 MB were measured again on 2026-12-17, after phase 11, and the sidebar,
+the save and the import in phase 14.
 
 | Measure | Target | Result |
 |---|---|---|
@@ -160,8 +189,10 @@ The list and the scan of 200 MB were measured again on 2026-12-17, after phase 1
 | Open a note of 5 MB in the editor, to the first frame | none | 4.3 s |
 | A key in the editor in a note of 5 MB | none | 17.6 ms, 23.9 ms to the next frame |
 | Sidebar with 1,000 tags, from the load of the window | none | 608 ms |
-| Sidebar rebuild after one `notesChanged`, or one step of the bin expiry | none | 292 ms, 284 ms |
+| Sidebar rebuild after a change of every document | none | 282 ms |
+| Each model after the save of one note, to the next frame | none | 25 ms. Before phase 14, 306 ms: each save listed each folder of the repository for the picker of "Move to" |
 | Scan of a repository with one note of 200 MB | none | 0.6 ms: the note is over the limit of 16 MiB, so the scan reads only its name. Version 1 took 23.0 s, with a peak of 5.7 GB of memory |
+| Import of a file of 1 GB, with `bench_core import` | none | 0.23 s, with a peak of 35 MB of memory for the process. The bench writes the file just before, so its read comes from the cache of the system |
 
 A search gives a snippet to its first 200 rows only. With a snippet for each row, the search of
 9,967 hits took 216 ms at the 95th percentile, and 25 ms with no snippet. A later row shows the

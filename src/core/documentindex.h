@@ -54,6 +54,9 @@ struct IndexedDocument {
   QString preview;
   bool pinned = false;
   bool bookmarked = false;
+
+  friend bool operator==(const IndexedDocument &,
+                         const IndexedDocument &) = default;
 };
 
 struct TagCount {
@@ -76,6 +79,8 @@ struct SearchResult {
   // A part of the text of the document with a match, from the FTS5 function
   // snippet(). Empty for a search with no word.
   QString snippet;
+
+  friend bool operator==(const SearchResult &, const SearchResult &) = default;
 };
 
 // D5: the SQLite index of the documents of a repository, in AppPaths::index()
@@ -122,7 +127,8 @@ public:
   documentAt(const QString &path) const;
   [[nodiscard]] std::expected<std::optional<IndexedDocument>, QString>
   noteWithId(const QString &noteId) const;
-  // LINK-14: the other notes with a link that resolves to the note at `path`.
+  // LINK-14 and LST-06: the other documents with a link that resolves to the
+  // document at `path`.
   [[nodiscard]] std::expected<QList<IndexedDocument>, QString>
   backlinks(const QString &path) const;
   // SRCH-06 and SRCH-07: the documents of `folder` and of its subfolders that
@@ -130,8 +136,8 @@ public:
   [[nodiscard]] std::expected<QList<SearchResult>, QString>
   search(const SearchQuery &query, const QString &folder, DocumentOrder order,
          const OpenCounts &openCounts) const;
-  // A resolver for the notes of the index. LINK-11 and REPO-18: an excluded
-  // note is not in the index, so a link to it is invalid.
+  // A resolver for the documents of the index. LINK-11 and REPO-18: an
+  // excluded document is not in the index, so a link to it is invalid.
   [[nodiscard]] std::expected<LinkResolver, QString> linkResolver() const;
 
 private:

@@ -26,6 +26,33 @@ outline and thumbnails. The search of a repository finds the text of its PDF fil
 - Phase 12 gives the contract. Phase 14 gives `openDocument(path, fragment)`, `documentFragment` and
   the lists.
 
+### Surface of phase 14
+
+Read from the code of phase 14 before its merge.
+
+- `Workspace::openDocument(path, fragment)` opens a document with a fragment. The property `documentFragment`
+  has the NOTIFY `documentFragmentChanged`. An open of the document that is open, with another fragment, emits
+  `fragmentRequested` and no `documentChanged`. `LinkRouter` of Markdown calls `openDocument()`, and reads the
+  fragment at each `documentChanged` and at each `fragmentRequested`: the PDF view does the same.
+  `SearchController` opens a result with `setDocumentPath(path)`, which has no fragment: step 52 changes it to
+  `openDocument()` with `search=<term>` for a PDF.
+- A link resolves to a document of each format: `ResolvedLink::fragment` is the text after `#`, and
+  `LinkableDocument` has `isNote`. A link with no extension names a note only.
+- `src/app/CMakeLists.txt` has a loop over the formats that a build can leave out: `foreach(format IN ITEMS csv
+  image)`. For each target that exists, it links the library and its QML plugin, defines
+  `QTZETTEL_FORMAT_<NAME>` for `formats.cpp`, and adds the QML module to the resource map. Add `pdf` to the
+  list, and a block `#ifdef QTZETTEL_FORMAT_PDF` to `src/app/formats.cpp`, as the block of the image format.
+- `tests/CMakeLists.txt` has a block `if(TARGET qtzettel_image)` with the define of `tst_screens` and the
+  program `tst_imageview`, and the test `app-apk-has-image-plugins` in an `if(TARGET qtzettel_image)` inside
+  `if(ANDROID)`. The PDF tests take the same form.
+- The image format is the model of a view with a zoom: `src/formats/image/ImageView.qml`. Its keys are
+  `Shortcut` items with `enabled: view.visible`. `DocumentPane` holds one view at a time, so no other view gets
+  them. `DocumentAction.showsText` puts the scale on the bar as text.
+- `ImageFormat::merged()` gives the local bytes with `keepsTheirs`, also with no ancestor.
+- An import writes its index row through `DocumentWork::written`, in `ImportController::place()`
+  (`src/shell/importcontroller.cpp`), as a new file does. Step 52 starts the second pass from that index write.
+- The schema of the index is still at version 4.
+
 ### Facts about Qt PDF
 
 Measured on 2026-12-16 with Qt 6.12.0, on a PDF of 500 pages of text with 22,500 matches:
@@ -237,8 +264,8 @@ Install no tool for this.
 
 Tests in `tests/tst_pdfview.cpp`.
 
-Add `qtzettel_pdf` to the modules of the resource map in `src/app/CMakeLists.txt`, in the form of phase 14. The test
-`qmlpreview-maps-app-qml` looks for each QML file under `src/`, and fails without it.
+Add `pdf` to the loop of the formats in `src/app/CMakeLists.txt`: the loop adds its QML module to the resource map.
+The test `qmlpreview-maps-app-qml` looks for each QML file under `src/`, and fails without it.
 
 | Test | Bug that it catches |
 |---|---|
@@ -294,7 +321,7 @@ Add to `tst_screens`: a PDF, the find, the panels, the password, the link questi
   `PageView.qml` does.
 - `QPdfPageRenderer` has its own thread. Do not use it: it does not know the queue.
 - On Android, `qtzettel_formats` links `Qt6::Pdf`, so each program that loads the window gets it. Add
-  `libQt6Pdf` to `ApkContentsCheck`.
+  `libQt6Pdf` to `ApkContentsCheck`, in the form of `app-apk-has-image-plugins` in `tests/CMakeLists.txt`.
 
 ## Out of scope
 

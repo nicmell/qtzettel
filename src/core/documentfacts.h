@@ -39,8 +39,8 @@ struct DocumentFacts {
   QList<NoteAttribute> attributes;
   bool pinned = false;
   bool bookmarked = false;
-  // The targets of the wiki links and of the links with no URI scheme, as
-  // written.
+  // The targets of the wiki links, and of the links and the images with no
+  // URI scheme, as written.
   QStringList links;
   QList<NoteHeading> headings;
   int words = 0;

@@ -53,7 +53,7 @@ struct ViewerLink {
 // What the rich text of the nodes of a note needs from the note.
 struct RichTextContext {
   QString notePath;
-  LinkResolver links{QList<LinkableNote>()};
+  LinkResolver links{QList<LinkableDocument>()};
   // Each image source with no URI scheme, and the URL of its file, or an
   // empty URL for a missing file.
   QHash<QString, QUrl> imageFiles;

@@ -3,11 +3,17 @@
 #include "fileoperations.h"
 #include "textkey.h"
 
+#include <StorageKit/File.h>
+
+#include <QIODevice>
+
 using namespace Qt::StringLiterals;
 
 namespace {
 
 constexpr QStringView forbiddenCharacters = u"/\\<>:\"|?*%";
+// A file that appears at each free name stops a reserve() after this many.
+constexpr int maxReserveAttempts = 100;
 
 // A file name split before the dot of its extension. A name that starts with
 // its only dot has no extension.
@@ -46,6 +52,27 @@ FileNames::inFolder(const StorageKit::Dir &root, const QString &folder) {
     names.append(entry.fileName());
   }
   return FileNames(names);
+}
+
+std::expected<QString, QString> FileNames::reserve(StorageKit::Dir &root,
+                                                   const QString &folder,
+                                                   const QString &name) {
+  auto names = inFolder(root, folder);
+  if (!names) {
+    return std::unexpected(names.error());
+  }
+  for (int attempt = 0; attempt < maxReserveAttempts; ++attempt) {
+    QString path = pathIn(folder, names->takeFileName(name));
+    StorageKit::File file(root, path);
+    if (file.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+      return path;
+    }
+    if (!file.exists()) {
+      return std::unexpected(
+          tr("Could not make the file %1: %2").arg(path, file.errorString()));
+    }
+  }
+  return std::unexpected(tr("%1 has no free name for %2").arg(folder, name));
 }
 
 bool FileNames::contains(QStringView name) const {

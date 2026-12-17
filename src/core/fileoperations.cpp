@@ -34,28 +34,6 @@ QString pathError(const char *text, const QString &path) {
   return QCoreApplication::translate("FileOperations", text).arg(path);
 }
 
-// `.<name>.<8 hex digits>.tmp` in the folder of `path`. Phase 7 relies on
-// this name.
-QString temporaryPath(const QString &path) {
-  const qsizetype slash = path.lastIndexOf(u'/');
-  const QString random =
-      QString::number(QRandomGenerator::global()->generate(), hexBase)
-          .rightJustified(randomDigits, u'0');
-  return path.left(slash + 1) +
-         fittedName(u'.' + path.mid(slash + 1), u'.' + random + u".tmp"_s);
-}
-
-bool writeAll(QIODevice &device, QByteArrayView bytes) {
-  while (!bytes.isEmpty()) {
-    const qint64 written = device.write(bytes.data(), bytes.size());
-    if (written <= 0) {
-      return false;
-    }
-    bytes = bytes.sliced(written);
-  }
-  return true;
-}
-
 bool flush(int handle, Sync sync) {
 #ifdef Q_OS_DARWIN
   // F_FULLFSYNC fails on a file system that does not support it.
@@ -98,6 +76,26 @@ QString pathIn(const QString &folder, const QString &name) {
 bool isWithin(QStringView path, QStringView folder) {
   return path == folder || (path.startsWith(folder) &&
                             path.sliced(folder.size()).startsWith(u'/'));
+}
+
+bool writeAll(QIODevice &device, QByteArrayView bytes) {
+  while (!bytes.isEmpty()) {
+    const qint64 written = device.write(bytes.data(), bytes.size());
+    if (written <= 0) {
+      return false;
+    }
+    bytes = bytes.sliced(written);
+  }
+  return true;
+}
+
+QString temporaryPath(const QString &path) {
+  const qsizetype slash = path.lastIndexOf(u'/');
+  const QString random =
+      QString::number(QRandomGenerator::global()->generate(), hexBase)
+          .rightJustified(randomDigits, u'0');
+  return path.left(slash + 1) +
+         fittedName(u'.' + path.mid(slash + 1), u'.' + random + u".tmp"_s);
 }
 
 QString fittedName(QStringView stem, QStringView suffix) {

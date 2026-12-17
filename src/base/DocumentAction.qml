@@ -6,6 +6,8 @@ Action {
     // The object name of its button on the bar.
     final property string name
     final property bool staysOnBar: false
+    // Its button shows the text, such as a scale, and no icon.
+    final property bool showsText: false
     // False: neither the bar nor its menu shows the action.
     final property bool shown: true
 }
