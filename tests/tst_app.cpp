@@ -1669,7 +1669,13 @@ void tst_App::taskTapKeepsThePlaceInATallRow() {
   QVERIFY(view);
   QTRY_COMPARE(view->property("count").toInt(), 52);
   QVERIFY(view->setProperty("contentY", 100.0));
-  QQuickItem *task = itemsNamed(view, u"taskBox"_s).value(0);
+  // A row of the buffer that the view still makes holds a visible task box at
+  // its top (Qt 6.12).
+  QQuickItem *row = nullptr;
+  QVERIFY(QMetaObject::invokeMethod(
+      view, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, row), Q_ARG(int, 1)));
+  QVERIFY(row);
+  QQuickItem *task = itemsNamed(row, u"taskBox"_s).value(0);
   QVERIFY(task);
   QVERIFY(sceneRect(view).contains(sceneRect(task)));
   QSignalSpy shown(app.session(), &NoteSession::noteChanged);
