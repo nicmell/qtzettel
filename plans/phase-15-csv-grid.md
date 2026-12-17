@@ -4,15 +4,21 @@
 
 After this phase, a CSV file opens in the app as a table that the user can edit. The table saves by
 itself. A format bar shows how the app reads the file, and the user can correct it. These are steps
-46 to 48 of version 2.
+46 to 48a of version 2.
 
 ## Before you start
 
-- Phase 14 is in review. The branch `phase-15-csv-grid` starts from its tip, in the lane `lane-b`. The
-  fixes of phase 14 come from `main`.
-- Phase 16 can run at the same time in the main checkout, after phase 14 merges. It works in
-  `src/formats/pdf/`. Both phases touch `src/app/formats.cpp`, `tst_screens.cpp`, `README.md` and
-  `TODO.md`.
+- Phases 12 and 13 are merged. The branch `phase-15-csv-grid` starts from `main`, in the lane `lane-b`.
+- Phases 14 and 16 run at the same time, in the main checkout and in `lane-c`. Steps 46 to 48 use nothing of
+  phase 14. Step 48a needs it in `main`.
+- Phase 16 works in `src/formats/pdf/`. The phases share these files: `CMakeLists.txt`, `src/app/CMakeLists.txt`,
+  `tests/CMakeLists.txt`, `tst_screens.cpp`, `bench_core.cpp`, `README.md`, `CLAUDE.md` and `TODO.md`. Phase 14 also
+  changes `src/app/formats.cpp`. Keep both sides in a merge.
+- Until step 48a, `addFormats()` does not change. The tests register the format and its view through the third argument
+  of `App` in `tests/appwindow.h`, as `tst_documentpane` does with the fake formats. In `main`, a CSV format with no
+  work of phase 14 has the icon of a note and a pin that fails, and `[[budget]]` opens `budget.csv`.
+- Do not use `documentsChanged`, the list models, `LinkResolver` or `NewNoteDialog` before step 48a: phase 14 changes
+  them.
 - The contract is `plans/csv/csv-in-qtzettel.md`. It owns the rules, the messages and the criteria.
 - Decisions that apply: D30, D31 and D35.
 - Mockups: the drawings "CSV", "Telefono" and "Dialoghi e stati" of the version 2 plan. In words:
@@ -25,7 +31,7 @@ itself. A format bar shows how the app reads the file, and the user can correct 
     opens a sheet with the five controls.
   - An error shows a banner over the grid, with the message and the button "Change format".
 - Phase 12 gives `DocumentView`, `DocumentAction` and `DocumentSaver`. Phase 13 gives `CsvTable`,
-  `CsvTableModel`, `CsvDetector` and `CsvDocumentFormat`. Phase 14 gives the menu "New" and the lists.
+  `CsvTableModel`, `CsvDetector` and `CsvDocumentFormat`. Phase 14 gives the menu "New" and the lists, for step 48a.
 
 ## Requirements
 
@@ -160,6 +166,9 @@ active.
 
 Tests in `tests/tst_csvsession.cpp` and `tests/tst_csvview.cpp`.
 
+Add `qtzettel_csv` to the modules of the resource map in `src/app/CMakeLists.txt`, if the target exists. The test
+`qmlpreview-maps-app-qml` looks for each QML file under `src/`, and fails without it.
+
 | Test | Bug that it catches |
 |---|---|
 | `newTableOpensWithThreeColumns` (C34) | The detection reads `,,` as one column |
@@ -212,6 +221,19 @@ and a file over the limit.
 
 Then measure with `bench_core csv`: open, first scroll to the end, one edit with its save, for 100,000
 rows with 12 columns. The target of the open is 1 s, from the tap to the first frame with cells.
+
+### Step 48a: the table in the app
+
+This step needs phase 14 in `main`. After that merge, `FormatRegistry::add()` refuses the second `csv` of the tests. So
+the coder that merges phase 14 into the branch does this step at once, also if step 47 or 48 is not done.
+
+- `addFormats()` adds the view of CSV next to its format, and the tests drop their own registration.
+- The rows of CSV files get the icon `table`, and the menu "New" gets "New table".
+
+| Test | Bug that it catches |
+|---|---|
+| `newTableIsInTheMenuNew` (`tst_app`) | The format makes new files, but the user has no entry for it |
+| `linkToATableOpensIt` (`tst_app`, from phase 14) | A tap still opens the file in another app. The test now expects the table in the pane |
 
 ## Traps
 

@@ -85,6 +85,7 @@ starts.
   - [ ] Step 46: grid and save
   - [ ] Step 47: format bar and errors
   - [ ] Step 48: commands
+  - [ ] Step 48a: the table in the app
 - [ ] Phase 16: PDF (`plans/phase-16-pdf.md`)
   - [ ] Step 49: document and page images
   - [ ] Step 50: the view

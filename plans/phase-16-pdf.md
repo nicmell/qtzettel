@@ -8,10 +8,16 @@ outline and thumbnails. The search of a repository finds the text of its PDF fil
 
 ## Before you start
 
-- Phase 14 is merged. The branch `phase-16-pdf` starts from `main`, in the main checkout.
-- Phase 15 can run at the same time in the lane `lane-b`. It works in `src/formats/csv/`. Both phases touch
-  `src/app/formats.cpp`, `tests/CMakeLists.txt`, `tst_screens.cpp`, `bench_core`, `README.md` and `TODO.md`. Keep
-  both sides in the merge.
+- Phase 12 is merged. The branch `phase-16-pdf` starts from `main`, in the lane `lane-c`.
+- Phases 14 and 15 run at the same time, in the main checkout and in `lane-b`. Steps 49 to 51 use nothing of phase 14.
+  Step 52 needs it in `main`.
+- Phase 15 works in `src/formats/csv/`. The phases share these files: `CMakeLists.txt`, `src/app/CMakeLists.txt`,
+  `tests/CMakeLists.txt`, `tst_screens.cpp`, `bench_core.cpp`, `README.md`, `CLAUDE.md` and `TODO.md`. Phase 14 also
+  changes `src/app/formats.cpp`. Keep both sides in a merge.
+- Until step 52, `addFormats()` does not change. The tests register the format and its view through the third argument of
+  `App` in `tests/appwindow.h`, as `tst_documentpane` does with the fake formats. In `main`, a PDF format with no
+  work of phase 14 has the icon of a note and a pin that fails.
+- Do not change `workspace.cpp`, `documentindex.cpp` or the search before step 52: phase 14 changes the same functions.
 - The repository `qpdf-reader` is under GPL-2.0-or-later. The owner of QtZettel is its one author, and allowed the
   use of its code in QtZettel on 2026-12-16.
 - Decisions that apply: D36, D37 and D38.
@@ -23,8 +29,8 @@ outline and thumbnails. The search of a repository finds the text of its PDF fil
   background. The bar has the page field, "12 / 48", zoom out, the scale, zoom in, find, and the menu.
   The menu has fit width, fit page, rotate and "Dark pages". The right panel has the tabs Outline,
   Pages and Backlinks.
-- Phase 12 gives the contract. Phase 14 gives `openDocument(path, fragment)`, `documentFragment` and
-  the lists.
+- Phase 12 gives the contract. Phase 14 gives `openDocument(path, fragment)`, `documentFragment`,
+  `fragmentRequested`, the `Importer` and the lists, for step 52.
 
 ### Facts about Qt PDF
 
@@ -237,6 +243,9 @@ Install no tool for this.
 
 Tests in `tests/tst_pdfview.cpp`.
 
+Add `qtzettel_pdf` to the modules of the resource map in `src/app/CMakeLists.txt`, if the target exists. The test
+`qmlpreview-maps-app-qml` looks for each QML file under `src/`, and fails without it.
+
 | Test | Bug that it catches |
 |---|---|
 | `pinchKeepsThePointUnderTheFingers` | The page jumps away at a pinch |
@@ -262,6 +271,10 @@ Tests in `tests/tst_pdfview.cpp`.
 
 This step is hard: it changes a stored format, and adds work at the start of the app. The first start after it
 deletes the index and scans again, as phase 11 says for a new version.
+
+This step needs phase 14 in `main`. Merge `main` first. Then `addFormats()` adds the PDF format with its view, in the
+form that phase 14 gave it, and the tests drop their own registration. If the schema in `main` is not at version 4, take
+the next number.
 
 | Test | Bug that it catches |
 |---|---|

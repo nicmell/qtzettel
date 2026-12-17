@@ -10,6 +10,9 @@ the app. These are steps 43 to 45 of version 2.
 
 - Phases 11 to 13 are merged. The branch `phase-14-lists-import-images` starts from `main`, in the
   main checkout.
+- Phases 15 and 16 run at the same time, in `lane-b` and `lane-c`. Their last steps wait for the merge of this
+  phase. They use the contract of phase 12 in `src/base/`. Before you rename a part of it or change a signature
+  there, ask the lead. The changes that this plan names are known.
 - Decisions that apply: D24, D25, D33, D34 and D39.
 - The component "Qt Image Formats" of Qt 6.12.0 is installed for macOS and for Android arm64-v8a, since 2026-12-16. On
   macOS, a small program read a WebP, a TIFF and a HEIC file of 640 × 480. On Android, the plugins for WebP and TIFF are
@@ -61,7 +64,9 @@ the app. These are steps 43 to 45 of version 2.
   with the app of the system, as it does for other files. CSV files do that until phase 15.
 - `recentNotes(count)` of `LocalState` cuts the list before `Workspace` drops the paths with no index
   row. Ask for more rows until `count` documents are there.
-- `CsvDocumentFormat` and the image format join `addFormats()` in `src/app/formats.cpp`.
+- `CsvDocumentFormat` and the image format join `addFormats()` in `src/app/formats.cpp`. A build can leave
+  each of them out, and then its library does not exist. So `src/app/CMakeLists.txt` links a format only if
+  its target exists, and `formats.cpp` has the same condition. Phases 15 and 16 use this form.
 
 ### Lists that stay in place
 

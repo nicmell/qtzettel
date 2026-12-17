@@ -59,29 +59,34 @@ If two phases can overlap, they run as a pipeline. The coder of phase n works wh
 in review and fix. The lead plans phase n+1 with the owner in that time too. Then the time of the
 plan and of the review leaves the critical path. A phase that cannot overlap runs alone, as above.
 
-Two lanes hold the work. A lane is a checkout of the repository:
+Lanes hold the work. A lane is a checkout of the repository, with one phase in it:
 
-- An even phase works in the main checkout.
-- An odd phase works in the linked worktree `.claude/worktrees/lane-b`.
-- `git worktree add` makes that lane one time, and it stays. It needs
+- In version 1, an even phase worked in the main checkout, and an odd phase in the linked worktree
+  `.claude/worktrees/lane-b`.
+- In version 2, `version-2-sessions.md` gives the lane of each phase: the main checkout, `lane-b` or
+  `lane-c`.
+- `git worktree add` makes a linked lane one time, and it stays. It needs
   `git submodule update --init` and a configure of its own. Git does not move a worktree with
   submodules.
 - After a move of the QtUiLib submodule, each lane runs `npm ci --omit=dev` in `external/qtuilib`
   again.
-- The coder of lane-b starts without isolation, because an agent with `isolation: worktree`
+- The coder of a linked lane starts without isolation, because an agent with `isolation: worktree`
   cannot enter the lane. Its brief puts `cd <lane> && ` before each Bash command, and gives Read,
   Edit and Write absolute lane paths. Its first command prints the folder, the branch and the tip.
-- The lane is inside the repository. A recursive glob or search from the root that does not read
-  `.gitignore` also finds the files of the lane. The only recursive glob of the build reads
+- A linked lane is inside the repository. A recursive glob or search from the root that does not read
+  `.gitignore` also finds its files. The only recursive glob of the build reads
   `src/app`, and `src/` from phase 12.
 
-Branches:
+Branches, for a phase n that needs phase n-1:
 
 - After the coder of n-1 reports done with the gate green, the branch of phase n starts from the
   tip of the branch of phase n-1.
 - The fixes of phase n-1 are new commits on its own branch, by the coder that built it.
 - Phase n gets those fixes only from `main`. After the pull request of n-1 merges, the coder of
   n merges `origin/main` before its next step.
+
+A phase whose needs are merged starts from `main`. Phases that do not need each other run side by side,
+and each one gets the work of the others from `main`.
 
 Sync points:
 
@@ -95,17 +100,18 @@ Sync points:
 
 Rules:
 
-- At most two phases are in flight. The coder of n+1 starts only after the pull request of n-1
-  merges. In version 2, phases 12 and 13 and phases 15 and 16 run side by side:
-  `version-2-sessions.md` has the order.
+- In a chain of phases that need each other, at most two are not merged. The coder of n+1 starts only
+  after the pull request of n-1 merges. The limit is for each chain. In version 2, phases 12 and 13 run
+  side by side, and so do phases 14, 15 and 16: `version-2-sessions.md` has the order and the largest
+  number of coders.
 - Each lane has one writer. The lead writes in a lane only while no agent works there.
 - The lead reads a lane with `git -C <lane>` and absolute paths, or in a subshell,
   `(cd <lane> && …)`. A plain `cd <lane> && …` in a command of the lead moves the session of the
   lead into the lane.
 - A plain `git status` writes the index under `index.lock`, and a commit of a coder at that
   moment fails. In a checkout where an agent works, the lead runs `git --no-optional-locks status`.
-- After each coder run, the lead makes sure that the other checkout is on its branch with no
-  change. Without isolation, nothing else stops a write there.
+- After each coder run, the lead makes sure that no other lane has a change that is not of its own
+  coder. Without isolation, nothing else stops a write there.
 - A plan made ahead is a file outside plan mode, and the owner approves it in a chat message.
   Plan mode reaches the running agents too, and it forbids their edits. While a coder runs, the
   lead does not use plan mode.
@@ -113,7 +119,7 @@ Rules:
   repository. At the fork, the plan commit is that copy, so the coder of n starts sooner.
 - If a finding changes the plan of n, the coder of n stops before its next step. The plan goes
   back to the owner.
-- Two lanes can compile at the same time. Before each compile, each coder looks at the free
+- The lanes can compile at the same time. Before each compile, each coder looks at the free
   memory, as `CLAUDE.md` asks.
 - The reviews of a phase read its lane. Give the lane path to the review agents and to the skills
   `qt-cpp-review` and `qt-qml-review`, which read the directory of the lead.
@@ -377,8 +383,8 @@ Version 2. `version-2-sessions.md` says which phases run side by side.
 | `phase-12-markdown-module.md` | 37 to 39 | phase 11 |
 | `phase-13-csv-data.md` | 40 to 42a | phase 11. `csv/csv-in-qtzettel.md` is its contract |
 | `phase-14-lists-import-images.md` | 43 to 45 | phases 12 and 13 |
-| `phase-15-csv-grid.md` | 46 to 48 | phase 14 |
-| `phase-16-pdf.md` | 49 to 52 | phase 14 |
+| `phase-15-csv-grid.md` | 46 to 48a | phases 12 and 13. Step 48a needs phase 14 |
+| `phase-16-pdf.md` | 49 to 52 | phase 12. Step 52 needs phase 14 |
 | `phase-17-closing-2.md` | 53 to 56 | all phases. Step 56 writes the list of the tests by hand of the owner |
 
 The types and functions in a plan are a starting design. The phase that builds a type decides its
