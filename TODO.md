@@ -85,11 +85,11 @@ starts.
   - [ ] Step 46: grid and save
   - [ ] Step 47: format bar and errors
   - [ ] Step 48: commands
-- [ ] Phase 16: PDF (`plans/phase-16-pdf.md`)
+- [x] Phase 16: PDF (`plans/phase-16-pdf.md`)
   - [x] Step 49: document and page images
   - [x] Step 50: the view
   - [x] Step 51: find, panels and last position
-  - [ ] Step 52: text in the search, and links to a page
+  - [x] Step 52: text in the search, and links to a page
 - [ ] Phase 17: closing of version 2 (`plans/phase-17-closing-2.md`)
   - [ ] Step 53: small screens
   - [ ] Step 54: Android

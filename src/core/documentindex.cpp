@@ -21,6 +21,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <functional>
 #include <optional>
 #include <type_traits>
@@ -32,7 +33,7 @@ namespace {
 
 // FMT-06: the version of the tables below, in PRAGMA user_version. Raise it
 // with each change of the tables or of their meaning.
-constexpr int schemaVersion = 4;
+constexpr int schemaVersion = 5;
 
 constexpr auto schema = std::to_array<QStringView>({
     u"CREATE TABLE IF NOT EXISTS documents (id INTEGER PRIMARY KEY, path TEXT "
@@ -41,8 +42,10 @@ constexpr auto schema = std::to_array<QStringView>({
     u"TEXT NOT NULL, created INTEGER NOT NULL, modified INTEGER NOT NULL, size "
     u"INTEGER NOT NULL, words INTEGER NOT NULL, characters INTEGER NOT NULL, "
     u"preview TEXT NOT NULL, pinned INTEGER NOT NULL, bookmarked INTEGER NOT "
-    u"NULL)",
+    u"NULL, pending INTEGER NOT NULL DEFAULT 0)",
     u"CREATE INDEX IF NOT EXISTS documents_by_folder ON documents (folder)",
+    u"CREATE INDEX IF NOT EXISTS documents_pending ON documents (path) WHERE "
+    u"pending = 1",
     u"CREATE INDEX IF NOT EXISTS documents_by_note_id ON documents (note_id)",
     u"CREATE TABLE IF NOT EXISTS tags (document INTEGER NOT NULL, tag TEXT NOT "
     u"NULL)",
@@ -86,6 +89,9 @@ constexpr auto detailDeletions = std::to_array<QStringView>({
 });
 
 constexpr int maximumSnippetTokens = 12;
+
+// The cancel flag of a read that nobody cancels.
+constinit const std::atomic_bool notCancelled{false};
 
 constexpr QStringView documentColumns =
     u"path, file_name, format, title, note_id, created, modified, words, "
@@ -273,25 +279,40 @@ struct ReadDocument {
   qint64 size = 0;
   QDateTime modified;
   DocumentFacts facts;
+  // PDF-11: the second pass reads the facts.
+  bool pending = false;
+};
+
+// How a read takes the facts of a file.
+struct FactsRead {
+  const DocumentFormat *format = nullptr;
+  FactsContext context;
+  // Null for a scan or an update: the facts of a format that reads them later
+  // are pending.
+  const std::atomic_bool *cancelled = nullptr;
 };
 
 // FMT-07: a file over the limit of its format stays closed, and gets its name
-// as title.
+// as title, as a pending one does.
 std::expected<ReadDocument, QString> readDocument(const StorageKit::Dir &root,
                                                   const QString &path,
-                                                  const DocumentFormat &format,
-                                                  FactsContext context) {
+                                                  const FactsRead &how) {
   StorageKit::File file(root, path);
   const StorageKit::FileInfo info = file.fileInfo();
   if (!info.isFile()) {
     return std::unexpected(DocumentIndex::tr("No file at %1").arg(path));
   }
   const QString fileName = nameOf(path);
+  const DocumentFormat &format = *how.format;
   ReadDocument read{.format = &format,
                     .size = info.size(),
                     .modified = info.lastModified(),
-                    .facts = {}};
-  if (read.size > format.factsLimit()) {
+                    .facts = {},
+                    .pending = false};
+  const bool overLimit = read.size > format.factsLimit();
+  read.pending =
+      !overLimit && how.cancelled == nullptr && format.readsFactsLater();
+  if (overLimit || read.pending) {
     read.facts.title = FileNames::stemOf(fileName).toString();
     return read;
   }
@@ -300,8 +321,11 @@ std::expected<ReadDocument, QString> readDocument(const StorageKit::Dir &root,
                                .arg(path, file.errorString()));
   }
   read.facts = format.readFacts(
-      {.fileName = fileName, .modified = read.modified, .file = &file},
-      context);
+      {.fileName = fileName,
+       .modified = read.modified,
+       .file = &file,
+       .cancelled = how.cancelled != nullptr ? how.cancelled : &notCancelled},
+      how.context);
   return read;
 }
 
@@ -348,18 +372,20 @@ writeDocumentRow(const SqlConnection &connection, const QString &path,
   auto query = connection.run(
       u"INSERT INTO documents (path, folder, file_name, format, facts_version, "
       "title, note_id, created, modified, size, words, characters, preview, "
-      "pinned, bookmarked) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
-      "?) ON CONFLICT (path) DO UPDATE SET folder = excluded.folder, file_name "
-      "= excluded.file_name, format = excluded.format, facts_version = "
-      "excluded.facts_version, title = excluded.title, note_id = "
-      "excluded.note_id, created = excluded.created, modified = "
-      "excluded.modified, size = excluded.size, words = excluded.words, "
-      "characters = excluded.characters, preview = excluded.preview, pinned = "
-      "excluded.pinned, bookmarked = excluded.bookmarked RETURNING id"_s,
+      "pinned, bookmarked, pending) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
+      "?, ?, ?, ?, ?) ON CONFLICT (path) DO UPDATE SET folder = "
+      "excluded.folder, file_name = excluded.file_name, format = "
+      "excluded.format, facts_version = excluded.facts_version, title = "
+      "excluded.title, note_id = excluded.note_id, created = excluded.created, "
+      "modified = excluded.modified, size = excluded.size, words = "
+      "excluded.words, characters = excluded.characters, preview = "
+      "excluded.preview, pinned = excluded.pinned, bookmarked = "
+      "excluded.bookmarked, pending = excluded.pending RETURNING id"_s,
       {path, parentOf(path), nameOf(path), read.format->id(), factsVersion,
        facts.title, facts.noteId, created.toMSecsSinceEpoch(),
        read.modified.toMSecsSinceEpoch(), read.size, facts.words,
-       facts.characters, facts.preview, facts.pinned, facts.bookmarked});
+       facts.characters, facts.preview, facts.pinned, facts.bookmarked,
+       read.pending});
   if (!query || !query->next()) {
     return std::unexpected(
         failure(query ? query->lastError().text() : query.error()));
@@ -573,6 +599,32 @@ std::expected<void, QString> writeDocument(const SqlConnection &connection,
     return removed;
   }
   return writeDetails(connection, *id, read.facts);
+}
+
+// The format and the facts version of the pending row of `path`, or none.
+struct PendingRow {
+  const DocumentFormat *format = nullptr;
+  QByteArray factsVersion;
+};
+
+std::expected<std::optional<PendingRow>, QString>
+pendingRowOf(const SqlConnection &connection, const FormatRegistry &formats,
+             const QString &path) {
+  auto query = connection.run(u"SELECT format, facts_version FROM documents "
+                              "WHERE path = ? AND pending = 1"_s,
+                              {path});
+  if (!query) {
+    return std::unexpected(failure(query.error()));
+  }
+  if (!query->next()) {
+    return std::nullopt;
+  }
+  const DocumentFormat *format = formats.format(query->value(0).toString());
+  if (format == nullptr) {
+    return std::nullopt;
+  }
+  return PendingRow{.format = format,
+                    .factsVersion = query->value(1).toByteArray()};
 }
 
 // After the writes of a scan or of an update.
@@ -949,8 +1001,9 @@ DocumentIndex::scanIn(const RepositoryConfig &config) {
     if (unchanged) {
       continue;
     }
-    const auto read =
-        readDocument(root, document.path, *document.format, context);
+    const auto read = readDocument(
+        root, document.path,
+        {.format = document.format, .context = context, .cancelled = nullptr});
     if (!read) {
       unreadable.append(document.path);
       continue;
@@ -980,7 +1033,9 @@ DocumentIndex::updateIn(const QString &path, const RepositoryConfig &config) {
   const StorageKit::Dir root(m_root);
   if (format != nullptr && StorageKit::File(root, path).fileInfo().isFile()) {
     const FactsContext context{.config = &config, .titleSource = m_titleSource};
-    const auto read = readDocument(root, path, *format, context);
+    const auto read = readDocument(
+        root, path,
+        {.format = format, .context = context, .cancelled = nullptr});
     if (!read) {
       return std::unexpected(read.error());
     }
@@ -993,6 +1048,96 @@ DocumentIndex::updateIn(const QString &path, const RepositoryConfig &config) {
     return removed;
   }
   return finishWrites(m_connection, m_store.formats());
+}
+
+std::expected<int, QString> DocumentIndex::pendingCount() const {
+  auto query =
+      m_connection.run(u"SELECT count(*) FROM documents WHERE pending = 1"_s);
+  if (!query || !query->next()) {
+    return std::unexpected(
+        failure(query ? query->lastError().text() : query.error()));
+  }
+  return query->value(0).toInt();
+}
+
+std::expected<std::optional<PendingDocument>, QString>
+DocumentIndex::nextPending(const QSet<QString> &skipped) const {
+  auto query = m_connection.run(
+      u"SELECT path, format FROM documents WHERE pending = 1 ORDER BY path"_s);
+  if (!query) {
+    return std::unexpected(failure(query.error()));
+  }
+  while (query->next()) {
+    const QString path = query->value(0).toString();
+    const DocumentFormat *format =
+        m_store.formats().format(query->value(1).toString());
+    if (format != nullptr && !skipped.contains(path)) {
+      return PendingDocument{.root = m_root,
+                             .path = path,
+                             .format = format,
+                             .titleSource = m_titleSource};
+    }
+  }
+  return std::nullopt;
+}
+
+std::expected<PendingFacts, QString>
+DocumentIndex::readPending(const PendingDocument &document,
+                           const std::atomic_bool &cancelled) {
+  const auto config = RepositoryConfig::load(document.root);
+  if (!config) {
+    return std::unexpected(config.error());
+  }
+  const auto read = readDocument(
+      StorageKit::Dir(document.root), document.path,
+      {.format = document.format,
+       .context = {.config = &*config, .titleSource = document.titleSource},
+       .cancelled = &cancelled});
+  if (!read) {
+    return std::unexpected(read.error());
+  }
+  if (cancelled.load()) {
+    return std::unexpected(tr("The read of %1 stopped").arg(document.path));
+  }
+  return PendingFacts{.path = document.path,
+                      .size = read->size,
+                      .modified = read->modified,
+                      .facts = read->facts};
+}
+
+std::expected<bool, QString>
+DocumentIndex::writePending(const PendingFacts &facts) {
+  return inTransaction(
+      m_connection, [this, &facts]() -> std::expected<bool, QString> {
+        const auto row =
+            pendingRowOf(m_connection, m_store.formats(), facts.path);
+        if (!row) {
+          return std::unexpected(row.error());
+        }
+        const StorageKit::FileInfo info =
+            StorageKit::File(StorageKit::Dir(m_root), facts.path).fileInfo();
+        // A file that changed during the read stays pending.
+        if (!*row || !info.isFile() || info.size() != facts.size ||
+            info.lastModified().toMSecsSinceEpoch() !=
+                facts.modified.toMSecsSinceEpoch()) {
+          return false;
+        }
+        const ReadDocument read{.format = (*row)->format,
+                                .size = facts.size,
+                                .modified = facts.modified,
+                                .facts = facts.facts,
+                                .pending = false};
+        if (const auto written = writeDocument(m_connection, facts.path, read,
+                                               (*row)->factsVersion);
+            !written) {
+          return std::unexpected(written.error());
+        }
+        if (const auto done = finishWrites(m_connection, m_store.formats());
+            !done) {
+          return std::unexpected(done.error());
+        }
+        return true;
+      });
 }
 
 std::expected<QList<IndexedDocument>, QString>

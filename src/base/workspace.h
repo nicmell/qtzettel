@@ -36,6 +36,7 @@
 class FormatViews;
 
 struct WorkerState;
+struct SecondPass;
 
 // A folder, or a file that is not a note, in a folder of a repository.
 struct FolderEntry {
@@ -187,6 +188,10 @@ class Workspace : public QObject, public SyncHost {
   // an empty text.
   Q_PROPERTY(QString documentFragment READ documentFragment NOTIFY
                  documentFragmentChanged FINAL)
+  // PDF-11: the number of the documents of the open repository whose facts
+  // the second pass reads, while it runs. README.md, "Second pass".
+  Q_PROPERTY(
+      int pendingFiles READ pendingFiles NOTIFY pendingFilesChanged FINAL)
 
 public:
   // Opens a repository of `dataFolder`: the start repository, or else the
@@ -235,6 +240,7 @@ public:
   // Each open and each close sets it. A view reads it at each new
   // documentLoad().
   [[nodiscard]] QString documentFragment() const;
+  [[nodiscard]] int pendingFiles() const;
   // The number of the open that shows the open document. Each open and each
   // close gives a new number. A read again, a save, a rename or a move keeps
   // it.
@@ -397,6 +403,7 @@ Q_SIGNALS:
   // The open document shows `fragment`, which a link asked for.
   void fragmentRequested(const QString &fragment);
   void documentFragmentChanged();
+  void pendingFilesChanged();
   void binChanged();
   void failed(const QString &message);
   // A message that is not an error.
@@ -423,6 +430,16 @@ private:
   void show(const WorkerView &view);
   // Shows `view`, and gives its error to the caller only.
   std::expected<void, QString> showAndReport(const WorkerView &shown);
+  // PDF-11: starts the second pass in the open repository, if it does not
+  // run. README.md, "Second pass".
+  void readPending();
+  void readNextPending(const std::shared_ptr<SecondPass> &pass);
+  void readPendingFacts(const std::shared_ptr<SecondPass> &pass,
+                        const PendingDocument &document);
+  void writePendingFacts(const std::shared_ptr<SecondPass> &pass,
+                         const PendingFacts &facts);
+  void stopPending();
+  void setPendingFiles(int count);
 
   AppPaths m_paths;
   const FormatRegistry *m_formats;
@@ -447,4 +464,9 @@ private:
   // The document before the last open, for cancelOpen().
   QString m_pathBeforeOpen;
   int m_loadBeforeOpen = 0;
+  // The run of the second pass, or null.
+  std::shared_ptr<SecondPass> m_pass;
+  // The runs that stopped while their read ran.
+  QList<std::shared_ptr<SecondPass>> m_stoppedPasses;
+  int m_pendingFiles = 0;
 };

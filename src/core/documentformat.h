@@ -11,6 +11,7 @@
 #include <QString>
 #include <QStringList>
 
+#include <atomic>
 #include <expected>
 #include <optional>
 
@@ -21,6 +22,9 @@ struct FactsSource {
   QDateTime modified;
   // Open for reading.
   QIODevice *file = nullptr;
+  // True once nobody waits for the facts: a format that reads for long stops
+  // then. Never null.
+  const std::atomic_bool *cancelled = nullptr;
 };
 
 // What the facts of a format can depend on, besides the file.
@@ -86,6 +90,9 @@ public:
   [[nodiscard]] virtual bool isNote() const { return false; }
   // The largest file whose content the index reads.
   [[nodiscard]] virtual qint64 factsLimit() const = 0;
+  // True: the scan stores the file with its name only, and asks for the facts
+  // later, on a thread of its own.
+  [[nodiscard]] virtual bool readsFactsLater() const { return false; }
   // Two equal values mean that readFacts() gives the same facts for a file.
   [[nodiscard]] virtual QByteArray
   factsVersion(const FactsContext &context) const = 0;

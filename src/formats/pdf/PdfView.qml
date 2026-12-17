@@ -30,6 +30,8 @@ DocumentView {
     // The revision of the file when the last place of a new document was
     // asked for. The place goes to a later one.
     property int placeRevision: -1
+    // The term of a find that a fragment asked for, until it shows.
+    property string findTerm
 
     function zoomTo(scale: real) {
         pages.zoomAround(scale, view.center);
@@ -51,14 +53,21 @@ DocumentView {
         pages.jumpTo(page, -1);
     }
 
-    // The place that the shell asked for, once the pages are there and after
-    // the last place.
+    // The place and the find that the shell asked for, once the pages are
+    // there and after the last place.
     function showPlace() {
-        if (view.place < 0 || pages.count === 0 || !view.restored)
+        if (pages.count === 0 || !view.restored)
             return;
-        pages.jumpTo(Math.min(view.place, pages.count - 1), view.placeTop);
-        view.place = -1;
-        view.placeTop = -1;
+        if (view.place >= 0) {
+            pages.jumpTo(Math.min(view.place, pages.count - 1), view.placeTop);
+            view.place = -1;
+            view.placeTop = -1;
+        }
+        if (view.findTerm !== "") {
+            findBar.visible = true;
+            findField.text = view.findTerm;
+            view.findTerm = "";
+        }
     }
 
     // PDF-09
@@ -162,7 +171,6 @@ DocumentView {
             shown: view.ready
             text: qsTr("Zoom out")
             icon.source: "icons/magnifying-glass-minus.svg"
-            staysOnBar: true
             enabled: pageState.renderScale > pageState.minScale
             onTriggered: view.zoomBy(1 / 1.25)
         },
@@ -178,7 +186,6 @@ DocumentView {
             shown: view.ready
             text: qsTr("Zoom in")
             icon.source: "icons/magnifying-glass-plus.svg"
-            staysOnBar: true
             enabled: pageState.renderScale < pageState.maxScale
             onTriggered: view.zoomBy(1.25)
         },
@@ -243,6 +250,12 @@ DocumentView {
         workspace: view.workspace
         onStateChanged: view.askPassword()
         onRevisionChanged: view.restorePlace()
+        // PDF-12
+        onPageRequested: page => view.place = page
+        onFindRequested: term => {
+            view.findTerm = term;
+            view.showPlace();
+        }
     }
 
     Binding {

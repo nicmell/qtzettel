@@ -12,6 +12,8 @@ AdaptiveDialog {
     id: dialog
 
     property url address
+    // Without it, a long address makes the dialog wider than the window.
+    readonly property int labelWidth: 360
     readonly property string scheme: dialog.address.toString().split(":")[0].toLowerCase()
     readonly property bool opens: dialog.scheme === "http" || dialog.scheme === "https" || dialog.scheme === "mailto"
 
@@ -32,12 +34,15 @@ AdaptiveDialog {
         text: dialog.opens ? qsTr("The link opens outside the app:") : qsTr("The app does not open links of this kind:")
         wrapMode: Text.Wrap
         Layout.fillWidth: true
+        Layout.preferredWidth: dialog.labelWidth
     }
 
-    TextField {
+    Label {
         objectName: "pdfLinkAddress"
         text: dialog.address.toString()
-        readOnly: true
+        textFormat: Text.PlainText
+        wrapMode: Text.WrapAnywhere
         Layout.fillWidth: true
+        Layout.preferredWidth: dialog.labelWidth
     }
 }

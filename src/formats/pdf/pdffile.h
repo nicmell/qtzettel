@@ -89,6 +89,10 @@ Q_SIGNALS:
   void pageCountChanged();
   void largestPageChanged();
   void revisionChanged();
+  // PDF-12: the fragment `page=<n>` of an open asks for `page`, from 0.
+  void pageRequested(int page);
+  // The fragment `search=<term>` of an open asks for a find of `term`.
+  void findRequested(const QString &term);
 
 private:
   // A read of the open document.
@@ -99,6 +103,9 @@ private:
   };
 
   void read();
+  // PDF-12: `page=<n>` asks for page n from 1, and `search=<term>` for a find.
+  // Another fragment has no effect.
+  void requestFragment(const QString &fragment);
   void took(int documentLoad, const QUrl &url,
             const std::expected<Read, QString> &read);
   void load(bool keepsRows);
@@ -121,6 +128,8 @@ private:
   int m_load = 0;
   // The documentLoad() of the document that the file shows.
   std::optional<int> m_documentLoad;
+  // The documentLoad() whose fragment the file asked for.
+  std::optional<int> m_fragmentLoad;
   FileStamp m_stamp;
   // What each load of the document reads, with the password of the user.
   PdfSource m_source;

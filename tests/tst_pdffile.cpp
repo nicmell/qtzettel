@@ -40,10 +40,12 @@
 #include <QStringList>
 #include <QTest>
 #include <QThread>
+#include <QThreadPool>
 #include <QUrl>
 #include <QUuid>
 #include <QtClassHelperMacros>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
@@ -127,11 +129,15 @@ public:
     return m_repository && !bytes.isEmpty() &&
            m_data.put(*m_repository, path, bytes);
   }
+  // Opens the workspace with no document.
+  [[nodiscard]] bool start() {
+    m_workspace.emplace(m_data.path(), pdfFormats(), thursdayMorning);
+    return QTest::qWaitFor(
+        [this] { return !m_workspace->repositoryId().isEmpty(); });
+  }
   // Opens the workspace with the document at `path`.
   [[nodiscard]] bool open(const QString &path) {
-    m_workspace.emplace(m_data.path(), pdfFormats(), thursdayMorning);
-    if (!QTest::qWaitFor(
-            [this] { return !m_workspace->repositoryId().isEmpty(); })) {
+    if (!start()) {
       return false;
     }
     m_workspace->setDocumentPath(path);
@@ -139,6 +145,8 @@ public:
         [this, &path] { return m_workspace->documentPath() == path; });
   }
   Workspace &workspace() { return *m_workspace; }
+  // Ends the workspace, as the end of the app does.
+  void close() { m_workspace.reset(); }
   // As a sync that writes `bytes` to the file at `path`.
   [[nodiscard]] bool sync(const QString &path, const QByteArray &bytes) {
     if (!put(path, bytes)) {
@@ -154,6 +162,21 @@ private:
   std::expected<Repository, QString> m_repository;
   std::optional<Workspace> m_workspace;
 };
+
+// The preview of the document at `path` in the root of the open repository.
+QString previewOf(Workspace &workspace, const QString &path) {
+  auto listed = workspace.listFolder({}, {});
+  if (!QTest::qWaitFor([&listed] { return listed.isFinished(); })) {
+    return {};
+  }
+  const auto content = listed.result();
+  if (!content) {
+    return {};
+  }
+  const auto found =
+      std::ranges::find(content->notes, path, &IndexedDocument::path);
+  return found != content->notes.cend() ? found->preview : QString();
+}
 
 // The ID that Qt Quick gives the image provider for `source`.
 QString idOf(const QUrl &source) {
@@ -327,6 +350,8 @@ private Q_SLOTS:
   void largePageStaysUnderTheLimit();
   void partOfAPageShowsItsPlace();
   void requestsOfAClosedFileDoNotDelayTheNextFile();
+  void quitDuringTheSecondPassIsQuick();
+  void lockedPdfDoesNotStopTheOthers();
   void newTermDropsTheOldMatches();
   void findNextGoesOverTheEnd();
   void thumbnailsDoNotStopThePages();
@@ -730,6 +755,43 @@ void tst_PdfFile::requestsOfAClosedFileDoNotDelayTheNextFile() {
   // Measured on 2026-12-17: 614 ms with a pause after each task, 15 ms with no
   // pause after a task of a closed file.
   QVERIFY2(*drawnAfter < 200, qPrintable(u"%1 ms"_s.arg(*drawnAfter)));
+}
+
+void tst_PdfFile::quitDuringTheSecondPassIsQuick() {
+  Papers papers;
+  QVERIFY(papers.isValid());
+  QVERIFY(papers.put(u"book.pdf"_s, grayPdf(500)));
+  QVERIFY(papers.start());
+  QTRY_COMPARE(papers.workspace().pendingFiles(), 1);
+  // The read of the book is in its pages: it takes 500 pauses of 1 ms.
+  QTest::qWait(50);
+  QElapsedTimer timer;
+  timer.start();
+
+  papers.close();
+  QThreadPool::globalInstance()->waitForDone();
+
+  QVERIFY2(timer.elapsed() < 100, qPrintable(u"%1 ms"_s.arg(timer.elapsed())));
+}
+
+void tst_PdfFile::lockedPdfDoesNotStopTheOthers() {
+  Papers papers;
+  QVERIFY(papers.isValid());
+  // The pass reads the files in the order of their paths.
+  QVERIFY(papers.put(u"a locked.pdf"_s, resource(u"locked.pdf"_s)));
+  QVERIFY(papers.put(u"outline.pdf"_s, resource(u"outline.pdf"_s)));
+  QVERIFY(papers.start());
+  Workspace &workspace = papers.workspace();
+  QTRY_COMPARE(hitsOf(workspace, u"quarter"_s), 1);
+  QTRY_COMPARE(workspace.pendingFiles(), 0);
+  QSignalSpy pending(&workspace, &Workspace::pendingFilesChanged);
+
+  workspace.refresh();
+  QVERIFY(workerIsIdle(workspace));
+
+  QCOMPARE(previewOf(workspace, u"a locked.pdf"_s), u"Locked"_s);
+  QVERIFY(workerIsIdle(workspace));
+  QCOMPARE(pending.count(), 0);
 }
 
 void tst_PdfFile::newTermDropsTheOldMatches() {

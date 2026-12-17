@@ -16,6 +16,7 @@
 #include <QByteArray>
 #include <QDebug>
 #include <QDir>
+#include <QFile>
 #include <QFuture>
 #include <QImage>
 #include <QImageReader>
@@ -34,6 +35,7 @@
 #include <QStringList>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QUrl>
 #include <QtQuickTest/quicktest.h>
 
 #include <algorithm>
@@ -74,6 +76,14 @@ constexpr std::array looks{
 
 // A data folder with one repository: folders, 30 notes with tags and links,
 // and the note `Viewer/dialect.md` with each element of the dialect.
+#ifdef QTZETTEL_FORMAT_PDF
+// The bytes of the file of the resources at `path`.
+QByteArray resourceBytes(const QString &path) {
+  QFile file(path);
+  return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+#endif
+
 class Fixture {
 public:
   // With `synced`, the repository syncs with a bare remote.
@@ -114,6 +124,18 @@ private:
         return false;
       }
     }
+#ifdef QTZETTEL_FORMAT_PDF
+    // A PDF with an outline, one with a password and a broken one. In the
+    // root folder, they push its last row out of the buffer of the list.
+    if (!m_data.put(repository, u"Projects/outline.pdf"_s,
+                    resourceBytes(u":/data/pdf/outline.pdf"_s)) ||
+        !m_data.put(repository, u"Projects/locked.pdf"_s,
+                    resourceBytes(u":/data/pdf/locked.pdf"_s)) ||
+        !m_data.put(repository, u"Projects/broken.pdf"_s,
+                    "%PDF-1.7\nThe rest of the file is missing.\n")) {
+      return false;
+    }
+#endif
     // A table and an image next to the notes. The image is over a limit of
     // 1 MB.
     QImage photo(640, 480, QImage::Format_RGB32);
@@ -208,11 +230,8 @@ bool openSidebar(Screen screen) {
          waitOpened(named<QObject>(screen, u"sidebarDrawer"_s));
 }
 
-// Shows tab `tab` of the right panel of the note at `path`.
-bool openRightPanelOf(Screen screen, const QString &path, int tab) {
-  if (!openNote(screen, path)) {
-    return false;
-  }
+// Shows tab `tab` of the right panel of the open document.
+bool showRightPanelTab(Screen screen, int tab) {
   if (screen.window->width() < 1200) {
     auto *shell = named<QObject>(screen, u"shell"_s);
     if (shell == nullptr || !shell->setProperty("rightPanelOpen", true) ||
@@ -222,6 +241,11 @@ bool openRightPanelOf(Screen screen, const QString &path, int tab) {
   }
   auto *tabs = named(screen, u"rightPanelTabs"_s);
   return tabs != nullptr && tabs->setProperty("currentIndex", tab);
+}
+
+// Shows tab `tab` of the right panel of the note at `path`.
+bool openRightPanelOf(Screen screen, const QString &path, int tab) {
+  return openNote(screen, path) && showRightPanelTab(screen, tab);
 }
 
 bool openRightPanel(Screen screen, int tab) {
@@ -372,6 +396,78 @@ bool openImage(Screen screen) {
             image->property("status").toInt() == 1) ||
            (problem != nullptr && problem->isVisible());
   });
+}
+#endif
+
+#ifdef QTZETTEL_FORMAT_PDF
+// Opens the PDF file at `path`, and waits until `shown` gives true.
+template <typename Shown>
+bool openPdf(Screen screen, const QString &path, Shown shown) {
+  Workspace &workspace = screen.app->workspace();
+  if (!QTest::qWaitFor(
+          [&workspace] { return !workspace.repositoryId().isEmpty(); })) {
+    return false;
+  }
+  workspace.setDocumentPath(path);
+  return QTest::qWaitFor(shown);
+}
+
+// Opens outline.pdf, and waits until its first page shows. A page of the
+// column is not a child of the window.
+bool openOutlinePdf(Screen screen) {
+  return openPdf(screen, u"Projects/outline.pdf"_s, [screen] {
+    auto *list = named(screen, u"pdfPageList"_s);
+    QQuickItem *page = nullptr;
+    if (list == nullptr ||
+        !QMetaObject::invokeMethod(list, "itemAtIndex",
+                                   Q_RETURN_ARG(QQuickItem *, page),
+                                   Q_ARG(int, 0)) ||
+        page == nullptr) {
+      return false;
+    }
+    const auto *image = page->findChild<QQuickItem *>(u"pdfPageImage"_s);
+    // Image.Ready
+    return image != nullptr && image->property("status").toInt() == 1;
+  });
+}
+
+// The list `name` shows, with rows.
+bool listShows(Screen screen, const QString &name) {
+  return QTest::qWaitFor([screen, &name] {
+    const auto *list = named(screen, name);
+    return list != nullptr && list->isVisible() &&
+           list->property("count").toInt() > 0;
+  });
+}
+
+// Finds a word of outline.pdf, and waits for its matches.
+bool findInPdf(Screen screen) {
+  if (!openOutlinePdf(screen)) {
+    return false;
+  }
+  auto *view = named(screen, u"pdfView"_s);
+  auto *field = named(screen, u"pdfFindField"_s);
+  const auto *finder = named<QObject>(screen, u"pdfFinder"_s);
+  return view != nullptr && field != nullptr && finder != nullptr &&
+         QMetaObject::invokeMethod(view, "openFind") &&
+         field->setProperty("text", u"Bottom"_s) && QTest::qWaitFor([finder] {
+           return finder->property("count").toInt() > 0;
+         });
+}
+
+// Asks whether to open a web link of outline.pdf.
+bool askPdfLink(Screen screen) {
+  if (!openOutlinePdf(screen)) {
+    return false;
+  }
+  auto *dialog = named<QObject>(screen, u"pdfLinkDialog"_s);
+  return dialog != nullptr &&
+         QMetaObject::invokeMethod(
+             dialog, "ask",
+             Q_ARG(QUrl,
+                   QUrl(u"https://example.com/reports/2026/"
+                        u"the-report-of-the-year-with-a-long-name.html"_s))) &&
+         waitOpened(dialog);
 }
 #endif
 
@@ -593,6 +689,63 @@ constexpr std::array screens{
                          QRegularExpression(u"Error decoding.*photo\\.png"_s));
                      return openImage(screen) &&
                             named(screen, u"imageProblem"_s)->isVisible();
+                   }},
+#endif
+#ifdef QTZETTEL_FORMAT_PDF
+    ScreenSpec{.name = "pdf",
+               .dialog = nullptr,
+               .synced = false,
+               .show = [](Screen screen,
+                          const Fixture &) { return openOutlinePdf(screen); }},
+    ScreenSpec{.name = "pdf-find",
+               .dialog = nullptr,
+               .synced = false,
+               .show = [](Screen screen,
+                          const Fixture &) { return findInPdf(screen); }},
+    ScreenSpec{.name = "pdf-outline",
+               .dialog = nullptr,
+               .synced = false,
+               .show =
+                   [](Screen screen, const Fixture &) {
+                     return openOutlinePdf(screen) &&
+                            showRightPanelTab(screen, 0) &&
+                            listShows(screen, u"pdfOutlineList"_s);
+                   }},
+    ScreenSpec{.name = "pdf-pages",
+               .dialog = nullptr,
+               .synced = false,
+               .show =
+                   [](Screen screen, const Fixture &) {
+                     return openOutlinePdf(screen) &&
+                            showRightPanelTab(screen, 1) &&
+                            listShows(screen, u"pdfPagesList"_s);
+                   }},
+    ScreenSpec{.name = "pdf-password",
+               .dialog = "pdfPasswordDialog",
+               .synced = false,
+               .show =
+                   [](Screen screen, const Fixture &) {
+                     return openPdf(screen, u"Projects/locked.pdf"_s, [screen] {
+                       const auto *dialog =
+                           named<QObject>(screen, u"pdfPasswordDialog"_s);
+                       return dialog != nullptr &&
+                              dialog->property("opened").toBool();
+                     });
+                   }},
+    ScreenSpec{.name = "pdf-link",
+               .dialog = "pdfLinkDialog",
+               .synced = false,
+               .show = [](Screen screen,
+                          const Fixture &) { return askPdfLink(screen); }},
+    ScreenSpec{.name = "pdf-broken",
+               .dialog = nullptr,
+               .synced = false,
+               .show =
+                   [](Screen screen, const Fixture &) {
+                     return openPdf(screen, u"Projects/broken.pdf"_s, [screen] {
+                       const auto *problem = named(screen, u"pdfProblem"_s);
+                       return problem != nullptr && problem->isVisible();
+                     });
                    }},
 #endif
     ScreenSpec{.name = "rename",

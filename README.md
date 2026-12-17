@@ -114,7 +114,8 @@ A format is a static library with a QML module of its own. The fake format of th
 1. Make the folder `src/formats/<name>/`. Add it to the root `CMakeLists.txt`, after `src/base`.
 2. In its `CMakeLists.txt`, call `qtzettel_add_format(<name> SOURCES … QML_URI QtZettel.<Name>
    QML_FILES … ICONS …)`.
-3. Write a subclass of `DocumentFormat`: the ID, the extensions and the facts for the index.
+3. Write a subclass of `DocumentFormat`: the ID, the extensions and the facts for the index. If
+   the facts take long to read, `readsFactsLater()` gives true: see the section "Second pass".
 4. Write the view, a QML file with the root `DocumentView`. It reads the file with
    `Workspace::work()`, and saves it with a `DocumentSaver`.
 5. If the format needs them, write the panels of the right panel (`DocumentPanel`), its section of
@@ -191,6 +192,41 @@ lane of the thumbnails, after the pages in view. `PdfLastPlace` writes the place
 after its last change, at the path of the document at the time of the write, and at once before
 a rename or a move.
 
+A link to `x.pdf#page=12` opens page 12. A result of the search opens its PDF file with the
+fragment `search=<term>`, and the view starts the find with the first word of the query.
+`PdfFile` reads the fragment at each open and at `Workspace::fragmentRequested`. The view shows
+the page or the find when its pages are there and the last place is back.
+
+Under 600 px, the bar of a PDF file keeps the page and Find, and its menu holds the zoom. With the
+zoom buttons on the bar, the menu button was at 334 to 382 px in a window of 360 px. The question
+of a web link shows the whole address in a label. A text field scrolls a long address to its end,
+so its host does not show.
+
+## Second pass
+
+A format can read its facts later: `DocumentFormat::readsFactsLater()` gives true, as for PDF
+files. The scan, an import, a new file and a sync then store such a file with its name only, as
+pending, so that the list shows at once. The column `pending` of `documents` marks it.
+
+`Workspace` then reads the pending files one at a time, in the order of their paths. It reads the
+facts on the global thread pool, and writes the row on the worker thread. So a save waits for the
+write of one row at most. The row gets the stamp that the file had before the read. If the file
+changed in that time, it stays pending, and the pass reads it again. If a read fails, the pass
+leaves that file until its next run. The sidebar shows "Reading 12 files…" while the pass runs.
+
+A switch of repository and the end of the app stop the read, and the rest stays pending until the
+next start. A sync does not stop it: with "Sync after a save", the pass would never end. The
+destructor of `Workspace` waits for each read that still runs, also for a read that a switch
+stopped. A read uses its format, and `main.cpp` destroys the formats before the end of the global
+thread pool.
+
+`PdfFormat::readFacts()` loads the file in its own `QPdfDocument` on the thread of the pass. It
+pauses for 1 ms after each page, so that the engine also gets the lock of Qt PDF, and it stops
+between two pages when the read is cancelled. Qt PDF reads the error of a load from a state of the
+process after it lets its lock go. So a load in the engine can give its error to a load of the
+pass, and the pass loads a file one more time before it stores it as broken or locked. A file with
+a password gets its name and the preview "Locked", and does not stay pending.
+
 ## Measures
 
 `build-release/tests/bench_core` prints these numbers. It is not a test of the gate. Build it on a
@@ -205,7 +241,7 @@ QT_QPA_PLATFORM=offscreen build-release/tests/bench_core
 The repository has 10,000 notes of about 300 words in 10 folders, with 1,000 tags, from a fixed
 seed. Measured on 2026-12-12 on an Apple M5 with 16 GB, macOS 26.6.2, release build, offscreen.
 The list and the scan of 200 MB were measured again on 2026-12-17, after phase 11, and the sidebar,
-the save and the import in phase 14.
+the save and the import in phase 14. The PDF files were measured in phase 16, with `bench_core pdf`.
 
 | Measure | Target | Result |
 |---|---|---|
@@ -227,6 +263,14 @@ the save and the import in phase 14.
 | Each model after the save of one note, to the next frame | none | 25 ms. Before phase 14, 306 ms: each save listed each folder of the repository for the picker of "Move to" |
 | Scan of a repository with one note of 200 MB | none | 0.6 ms: the note is over the limit of 16 MiB, so the scan reads only its name. Version 1 took 23.0 s, with a peak of 5.7 GB of memory |
 | Import of a file of 1 GB, with `bench_core import` | none | 0.23 s, with a peak of 35 MB of memory for the process. The bench writes the file just before, so its read comes from the cache of the system |
+| Text of a PDF file of 500 pages in the index, from the open of the repository | none | 1.4 s |
+| Text of 100 PDF files of 100 pages in the index, from the open of the repository | none | 27 to 30 s, about 2.8 ms for each page. With a save every 50 ms, the longest wait of a save was 13 to 137 ms in four runs. Other builds ran on the machine in each run |
+| Open a PDF file of 500 pages, to its first page | none | 32 ms |
+| Go to the last page of a PDF file of 500 pages | none | 20 ms |
+| Find through each page of a PDF file of 500 pages | none | 1.4 s. The find starts at the current page |
+
+In a release build, the app for macOS is 26.4 MB with the option `QTZETTEL_FORMAT_PDF` off, and
+28.1 MB with it on. A deploy also adds `QtPdf.framework`: 7.2 MB for arm64 and 9.1 MB for x86_64.
 
 A search gives a snippet to its first 200 rows only. With a snippet for each row, the search of
 9,967 hits took 216 ms at the 95th percentile, and 25 ms with no snippet. A later row shows the

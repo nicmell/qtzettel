@@ -200,6 +200,12 @@ if(TARGET qtzettel_pdf)
 
     target_link_libraries(tst_gitrepository PRIVATE qtzettel_pdf)
     target_compile_definitions(tst_gitrepository PRIVATE QTZETTEL_FORMAT_PDF)
+    target_compile_definitions(tst_app PRIVATE QTZETTEL_FORMAT_PDF)
+    qt_add_resources(tst_app appdata_pdf PREFIX / FILES data/pdf/outline.pdf)
+    target_compile_definitions(tst_screens PRIVATE QTZETTEL_FORMAT_PDF)
+    qt_add_resources(tst_screens screensdata_pdf PREFIX / FILES
+        data/pdf/locked.pdf data/pdf/outline.pdf)
+    target_compile_definitions(bench_core PRIVATE QTZETTEL_FORMAT_PDF)
 
     qt_add_executable(tst_pdfview tst_pdfview.cpp)
     set_target_properties(tst_pdfview PROPERTIES MACOSX_BUNDLE FALSE)

@@ -270,6 +270,19 @@ Item {
             onClicked: sidebar.syncRequested()
         }
 
+        // PDF-11
+        Label {
+            objectName: "readingLine"
+            visible: sidebar.workspace.pendingFiles > 0
+            variant: Label.BodySmall
+            text: sidebar.workspace.pendingFiles === 1 ? qsTr("Reading 1 file…") : qsTr("Reading %1 files…").arg(sidebar.workspace.pendingFiles)
+            elide: Text.ElideRight
+            color: sidebar.maps.colors.text.colorTextSecondary
+            Layout.fillWidth: true
+            Layout.leftMargin: sidebar.maps.spacing.padding.paddingSM
+            Layout.rightMargin: sidebar.maps.spacing.padding.paddingSM
+        }
+
         // SYNC-04
         RowLayout {
             spacing: sidebar.maps.spacing.margin.marginXS

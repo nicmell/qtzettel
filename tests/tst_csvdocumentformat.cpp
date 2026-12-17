@@ -8,6 +8,8 @@
 #include <QString>
 #include <QTest>
 
+#include <atomic>
+
 using namespace Qt::StringLiterals;
 
 class tst_CsvDocumentFormat : public QObject {
@@ -49,9 +51,14 @@ void tst_CsvDocumentFormat::factsDescribeTheTable() {
   QFETCH(QString, text);
   QBuffer file(&bytes);
   QVERIFY(file.open(QIODevice::ReadOnly));
+  const std::atomic_bool cancelled{false};
 
-  const DocumentFacts facts = CsvDocumentFormat().readFacts(
-      {.fileName = fileName, .modified = {}, .file = &file}, {});
+  const DocumentFacts facts =
+      CsvDocumentFormat().readFacts({.fileName = fileName,
+                                     .modified = {},
+                                     .file = &file,
+                                     .cancelled = &cancelled},
+                                    {});
 
   QCOMPARE(facts.title, title);
   QCOMPARE(facts.preview, preview);

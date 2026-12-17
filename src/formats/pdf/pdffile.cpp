@@ -104,6 +104,8 @@ void PdfFile::setWorkspace(Workspace *workspace) {
   m_workspace = workspace;
   if (m_workspace) {
     connect(m_workspace, &Workspace::documentChanged, this, &PdfFile::read);
+    connect(m_workspace, &Workspace::fragmentRequested, this,
+            &PdfFile::requestFragment);
   }
   Q_EMIT workspaceChanged();
   read();
@@ -169,6 +171,10 @@ void PdfFile::read() {
   const QString path = m_workspace->documentPath();
   const QUrl url = m_workspace->fileUrl(path);
   const int documentLoad = m_workspace->documentLoad();
+  if (documentLoad != m_fragmentLoad) {
+    m_fragmentLoad = documentLoad;
+    requestFragment(m_workspace->documentFragment());
+  }
   m_workspace
       ->work<Read>(
           QUuid::fromString(m_workspace->repositoryId()),
@@ -193,6 +199,25 @@ void PdfFile::read() {
           took(documentLoad, url, read);
         }
       });
+}
+
+void PdfFile::requestFragment(const QString &fragment) {
+  static constexpr QStringView pageKey = u"page=";
+  static constexpr QStringView searchKey = u"search=";
+  if (!m_workspace || m_workspace->documentFormat() != pdfFormatId) {
+    return;
+  }
+  if (fragment.startsWith(pageKey)) {
+    bool isNumber = false;
+    const int page =
+        QStringView(fragment).sliced(pageKey.size()).toInt(&isNumber);
+    if (isNumber && page > 0) {
+      Q_EMIT pageRequested(page - 1);
+    }
+  } else if (fragment.startsWith(searchKey) &&
+             fragment.size() > searchKey.size()) {
+    Q_EMIT findRequested(fragment.sliced(searchKey.size()));
+  }
 }
 
 void PdfFile::took(int documentLoad, const QUrl &url,

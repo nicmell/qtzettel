@@ -21,6 +21,7 @@
 #include <QString>
 #include <QStringList>
 #include <QTemporaryDir>
+#include <QTest>
 #include <QUuid>
 
 #include <expected>
@@ -77,6 +78,18 @@ inline QStringList columnOf(const QAbstractItemModel &model, int role) {
     values.append(model.data(model.index(row, 0), role).toString());
   }
   return values;
+}
+
+// The number of the documents of the open repository with `word` in their
+// text, or -1 for an error.
+inline int hitsOf(Workspace &workspace, const QString &word) {
+  auto found = workspace.search(
+      {.text = word, .filters = {}, .folder = {}, .order = {}});
+  if (!QTest::qWaitFor([&found] { return found.isFinished(); })) {
+    return -1;
+  }
+  const auto results = found.result();
+  return results ? static_cast<int>(results->size()) : -1;
 }
 
 // Writes `bytes` to the document at `path` of the open repository, as a save of

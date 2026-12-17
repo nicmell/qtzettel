@@ -1,7 +1,8 @@
 // Not a test of the gate: prints the measures of step 33 of phase 10. Run it
 // by hand on a release build. With the argument `large`, it measures only the
 // scan of a note of 200 MB, as on the emulator. With the argument `import`, it
-// measures only the import of a file of 1 GB.
+// measures only the import of a file of 1 GB. With the argument `pdf`, it
+// measures only the PDF files of phase 16.
 
 #include "appdata.h"
 #include "apppaths.h"
@@ -20,10 +21,13 @@
 #include "workspace.h"
 
 #include <QApplication>
+#include <QBuffer>
 #include <QByteArray>
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QEventLoop>
 #include <QFile>
 #include <QFileDevice>
 #include <QFileInfo>
@@ -31,6 +35,9 @@
 #include <QList>
 #include <QMetaObject>
 #include <QObject>
+#include <QPageSize>
+#include <QPainter>
+#include <QPdfWriter>
 #include <QPointer>
 #include <QQuickItem>
 #include <QQuickStyle>
@@ -450,6 +457,226 @@ bool measureImport() {
   return QFileInfo(QDir(data.root()).filePath(*placed)).size() == file.size();
 }
 
+#ifdef QTZETTEL_FORMAT_PDF
+// Runs the events until `done` gives true. QTest::qWaitFor() sleeps 10 ms
+// between two passes, and a step of the find or of the second pass goes
+// through the GUI thread.
+template <typename Done> bool spinUntil(Done done) {
+  QElapsedTimer timer;
+  timer.start();
+  while (!done()) {
+    if (timer.elapsed() > waitMs) {
+      return false;
+    }
+    QCoreApplication::processEvents(QEventLoop::AllEvents);
+  }
+  return true;
+}
+
+// A PDF file of `pages` pages of A5 with lines of `words`, and `lastWord` on
+// its last page only.
+QByteArray pdfOfWords(int pages, BenchWords &words,
+                      const QByteArray &lastWord) {
+  constexpr int lines = 40;
+  constexpr int wordsOnALine = 8;
+  constexpr int lineHeight = 13;
+  constexpr int margin = 36;
+  QByteArray bytes;
+  QBuffer buffer(&bytes);
+  if (!buffer.open(QIODevice::WriteOnly)) {
+    return {};
+  }
+  QPdfWriter writer(&buffer);
+  writer.setPageSize(QPageSize(QPageSize::A5));
+  // A unit of the painter is a point.
+  writer.setResolution(72);
+  QPainter painter(&writer);
+  QByteArray text;
+  for (int page = 0; page < pages; ++page) {
+    if (page > 0) {
+      writer.newPage();
+    }
+    for (int line = 0; line < lines; ++line) {
+      text.resize(0);
+      for (int word = 0; word < wordsOnALine; ++word) {
+        text += words.next() + ' ';
+      }
+      painter.drawText(margin, margin + (line * lineHeight),
+                       QString::fromLatin1(text));
+    }
+    if (page == pages - 1) {
+      painter.drawText(margin, margin + (lines * lineHeight),
+                       QString::fromLatin1(lastWord));
+    }
+  }
+  return painter.end() ? bytes : QByteArray();
+}
+
+// The page `index` of the PDF view of `window`, while the column has it.
+QQuickItem *pdfPageAt(const QQuickWindow *window, int index) {
+  auto *list = window->findChild<QQuickItem *>(u"pdfPageList"_s);
+  QQuickItem *page = nullptr;
+  if (list != nullptr) {
+    QMetaObject::invokeMethod(list, "itemAtIndex",
+                              Q_RETURN_ARG(QQuickItem *, page),
+                              Q_ARG(int, index));
+  }
+  return page;
+}
+
+bool pdfPageIsReady(const QQuickWindow *window, int index) {
+  const QQuickItem *page = pdfPageAt(window, index);
+  const auto *image = page != nullptr
+                          ? page->findChild<QQuickItem *>(u"pdfPageImage"_s)
+                          : nullptr;
+  // Image.Ready
+  return image != nullptr && image->property("status").toInt() == 1;
+}
+
+// PDF-11: from the open of the repository of `data` until the second pass read
+// each PDF file, with a save of a note every 50 ms in that time. `files`
+// files have `lastWord`.
+bool timedPass(const BenchData &data, const QString &measure,
+               const QByteArray &lastWord, int files) {
+  QElapsedTimer timer;
+  timer.start();
+  App app(data.data());
+  Workspace &workspace = app.workspace();
+  bool started = false;
+  double readMs = -1;
+  const QObject context;
+  QObject::connect(&workspace, &Workspace::pendingFilesChanged, &context,
+                   [&workspace, &started, &readMs, &timer] {
+                     if (workspace.pendingFiles() > 0) {
+                       started = true;
+                     } else if (started && readMs < 0) {
+                       readMs = elapsedMs(timer);
+                     }
+                   });
+  if (!spinUntil(
+          [&workspace] { return !workspace.repositoryId().isEmpty(); })) {
+    return false;
+  }
+  QList<double> saves;
+  while (readMs < 0 && timer.elapsed() < waitMs) {
+    QElapsedTimer save;
+    save.start();
+    const auto saved =
+        saveDocument(workspace, u"note.md"_s,
+                     "# Note\n\nSave " + QByteArray::number(saves.size()));
+    if (!spinUntil([&saved] { return saved.isFinished(); }) ||
+        !saved.result()) {
+      report(u"error"_s, u"a save failed"_s);
+      return false;
+    }
+    saves.append(elapsedMs(save));
+    const qint64 next = timer.elapsed() + 50;
+    std::ignore = spinUntil([&timer, &readMs, next] {
+      return readMs >= 0 || timer.elapsed() >= next;
+    });
+  }
+  const int hits = hitsOf(workspace, QString::fromLatin1(lastWord));
+  report(measure, milliseconds(readMs));
+  report(
+      u"longest wait of a save in that time, of %1 saves"_s.arg(saves.size()),
+      milliseconds(saves.isEmpty() ? 0 : *std::ranges::max_element(saves)));
+  if (readMs < 0 || hits != files) {
+    report(u"error"_s, u"%1 hits of the last word"_s.arg(hits));
+    return false;
+  }
+  return true;
+}
+
+// PDF-01 and PDF-07: the PDF file of 500 pages of `data` in the view.
+bool measurePdfView(const BenchData &data, const QByteArray &lastWord) {
+  App app(data.data());
+  QQuickWindow *window = app.load({1280, 800});
+  Workspace &workspace = app.workspace();
+  if (window == nullptr || !QTest::qWaitForWindowExposed(window) ||
+      !QTest::qWaitFor(
+          [&workspace] { return !workspace.repositoryId().isEmpty(); },
+          waitMs)) {
+    return false;
+  }
+  QElapsedTimer timer;
+  timer.start();
+  workspace.setDocumentPath(u"book.pdf"_s);
+  if (!spinUntil([window] { return pdfPageIsReady(window, 0); }) ||
+      !waitFrame(window)) {
+    report(u"error"_s, u"the first page did not show"_s);
+    return false;
+  }
+  report(u"open a PDF file of 500 pages, to its first page"_s,
+         milliseconds(elapsedMs(timer)));
+  auto *view = window->findChild<QQuickItem *>(u"pdfView"_s);
+  auto *field = window->findChild<QQuickItem *>(u"pdfFindField"_s);
+  const auto *finder = window->findChild<QObject *>(u"pdfFinder"_s);
+  if (view == nullptr || field == nullptr || finder == nullptr) {
+    return false;
+  }
+  timer.restart();
+  QMetaObject::invokeMethod(view, "goToPage", Q_ARG(int, 499));
+  if (!spinUntil([window] { return pdfPageIsReady(window, 499); }) ||
+      !waitFrame(window)) {
+    report(u"error"_s, u"the last page did not show"_s);
+    return false;
+  }
+  report(u"go to the last page of a PDF file of 500 pages"_s,
+         milliseconds(elapsedMs(timer)));
+  timer.restart();
+  QMetaObject::invokeMethod(view, "openFind");
+  field->setProperty("text", QString::fromLatin1(lastWord));
+  if (!spinUntil([finder] {
+        return finder->property("count").toInt() == 1 &&
+               !finder->property("running").toBool();
+      })) {
+    report(u"error"_s, u"the find did not end"_s);
+    return false;
+  }
+  report(u"find through each page of a PDF file of 500 pages"_s,
+         milliseconds(elapsedMs(timer)));
+  return true;
+}
+
+// PDF-11: a book of 500 pages, and 100 PDF files of 100 pages.
+bool measurePdf(BenchWords &words) {
+  constexpr int papers = 100;
+  const QByteArray lastWord = "quokkaend";
+  const BenchData book;
+  const BenchData library;
+  if (!book.isValid() || !library.isValid()) {
+    return false;
+  }
+  const QByteArray bookBytes = pdfOfWords(500, words, lastWord);
+  const QByteArray paperBytes = pdfOfWords(100, words, lastWord);
+  if (bookBytes.isEmpty() || paperBytes.isEmpty() ||
+      !writeFile(book.root() + u"/book.pdf"_s, bookBytes) ||
+      !writeFile(book.root() + u"/note.md"_s, "# Note\n") ||
+      !writeFile(library.root() + u"/note.md"_s, "# Note\n")) {
+    return false;
+  }
+  for (int paper = 0; paper < papers; ++paper) {
+    if (!writeFile(library.root() + u"/paper %1.pdf"_s.arg(paper, 3, 10, u'0'),
+                   paperBytes)) {
+      return false;
+    }
+  }
+  report(u"sizes of the PDF files"_s,
+         u"%1 KiB for 500 pages, %2 KiB for 100 pages"_s
+             .arg(bookBytes.size() / 1024)
+             .arg(paperBytes.size() / 1024));
+  return timedPass(book,
+                   u"text of a PDF file of 500 pages in the index, from the "
+                   u"open"_s,
+                   lastWord, 1) &&
+         timedPass(library,
+                   u"text of 100 PDF files of 100 pages in the index, from "
+                   u"the open"_s,
+                   lastWord, papers) &&
+         measurePdfView(book, lastWord);
+}
+#endif
+
 int run(int argc, char **argv) {
   QApplication application(argc, argv);
   QQuickStyle::setStyle(u"QtUiLib"_s);
@@ -457,6 +684,14 @@ int run(int argc, char **argv) {
   BenchWords words(seed);
   if (QCoreApplication::arguments().contains(u"import"_s)) {
     return measureImport() ? 0 : 1;
+  }
+  if (QCoreApplication::arguments().contains(u"pdf"_s)) {
+#ifdef QTZETTEL_FORMAT_PDF
+    return measurePdf(words) ? 0 : 1;
+#else
+    report(u"error"_s, u"the build has no format for PDF files"_s);
+    return 1;
+#endif
   }
   if (!QCoreApplication::arguments().contains(u"large"_s)) {
     const BenchData notes;

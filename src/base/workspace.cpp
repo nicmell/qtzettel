@@ -17,10 +17,12 @@
 #include <QCollator>
 #include <QDesktopServices>
 #include <QDir>
+#include <QSet>
 #include <QUrl>
 #include <QtConcurrentRun>
 
 #include <algorithm>
+#include <atomic>
 #include <limits>
 #include <optional>
 #include <tuple>
@@ -49,6 +51,16 @@ struct WorkerState {
   Clock clock;
   std::optional<RepositoryRegistry> registry;
   std::optional<OpenRepository> open;
+};
+
+// PDF-11: a run of the second pass in one repository.
+struct SecondPass {
+  QUuid repository;
+  std::atomic_bool cancelled{false};
+  // The documents whose read failed in this run.
+  QSet<QString> skipped;
+  // The read of a document on the global thread pool.
+  QFuture<std::expected<PendingFacts, QString>> reading;
 };
 
 namespace {
@@ -732,6 +744,12 @@ std::expected<QStringList, QString> foldersOn(const WorkerState &state,
   return folders;
 }
 
+// The next document of the second pass, and the number of the pending ones.
+struct NextPending {
+  int count = 0;
+  std::optional<PendingDocument> document;
+};
+
 // What the worker did around a task of Workspace::work().
 struct WorkDone {
   // The error of the repository of the task, when it did not open.
@@ -847,6 +865,14 @@ Workspace::Workspace(const QString &dataFolder, const FormatRegistry &formats,
 }
 
 Workspace::~Workspace() {
+  // A read calls its format, which can go before the global thread pool ends.
+  if (m_pass) {
+    m_pass->cancelled = true;
+    m_stoppedPasses.append(m_pass);
+  }
+  for (const auto &pass : std::as_const(m_stoppedPasses)) {
+    pass->reading.waitForFinished();
+  }
   // The connections of SQLite close on the thread that opened them.
   m_pool.start([state = m_state.get()] {
     state->open.reset();
@@ -867,6 +893,7 @@ void Workspace::setRepositoryId(const QString &id) {
     return;
   }
   Q_EMIT aboutToChangeDocument();
+  stopPending();
   onWorker(m_pool, *m_state, [repository](WorkerState &state) {
     const auto found = repositoryWithId(state, repository);
     return found ? switchOn(state, *found) : viewOf(state, found.error());
@@ -981,6 +1008,7 @@ Workspace::queueWork(QUuid repository,
                 Q_EMIT documentSaved(repository);
                 if (done.open) {
                   Q_EMIT documentsChanged(done.written);
+                  readPending();
                 }
               }
               // The view reads the document again.
@@ -1107,6 +1135,8 @@ void Workspace::openDocument(const QString &path, const QString &fragment) {
 }
 
 QString Workspace::documentFragment() const { return m_documentFragment; }
+
+int Workspace::pendingFiles() const { return m_pendingFiles; }
 
 void Workspace::setDocumentFragment(const QString &fragment) {
   if (fragment == m_documentFragment) {
@@ -1296,6 +1326,7 @@ Workspace::addFile(const QString &folder, const QString &fileName,
              })
       .then(this, [this](std::expected<QString, QString> path) {
         Q_EMIT documentsChanged(path ? QStringList{*path} : QStringList());
+        readPending();
         return path;
       });
 }
@@ -1571,6 +1602,7 @@ void Workspace::reloadDocument(const QString &path) {
 void Workspace::finish(const std::expected<NotesChange, QString> &change) {
   Q_EMIT documentsChanged({});
   Q_EMIT binChanged();
+  readPending();
   if (!change) {
     Q_EMIT failed(change.error());
     return;
@@ -1601,6 +1633,10 @@ void Workspace::show(const WorkerView &view) {
   m_startRepository = view.start;
   Q_EMIT repositoriesChanged();
   const bool switched = view.open.id != m_repository.id;
+  // The facts of a read can depend on the settings of the repository.
+  if (switched || view.reopened) {
+    stopPending();
+  }
   if (view.open != m_repository) {
     const bool expiry = view.open.properties.binExpiryDays !=
                         m_repository.properties.binExpiryDays;
@@ -1623,4 +1659,115 @@ void Workspace::show(const WorkerView &view) {
   if (!view.note.isEmpty()) {
     setDocumentPath(view.note);
   }
+  readPending();
+}
+
+void Workspace::readPending() {
+  if (m_pass || m_repository.id.isNull()) {
+    return;
+  }
+  m_pass = std::make_shared<SecondPass>();
+  m_pass->repository = m_repository.id;
+  readNextPending(m_pass);
+}
+
+void Workspace::readNextPending(const std::shared_ptr<SecondPass> &pass) {
+  onWorker(
+      m_pool, *m_state,
+      [repository = pass->repository, skipped = pass->skipped](
+          const WorkerState &state) -> std::expected<NextPending, QString> {
+        if (!state.open || state.open->repository.id != repository) {
+          return NextPending{};
+        }
+        const auto count = state.open->index.pendingCount();
+        if (!count) {
+          return std::unexpected(count.error());
+        }
+        auto next = state.open->index.nextPending(skipped);
+        if (!next) {
+          return std::unexpected(next.error());
+        }
+        return NextPending{.count = *count, .document = *std::move(next)};
+      })
+      .then(this,
+            [this, pass](const std::expected<NextPending, QString> &next) {
+              if (pass != m_pass) {
+                return;
+              }
+              if (!next || !next->document) {
+                m_pass.reset();
+                setPendingFiles(0);
+                if (!next) {
+                  Q_EMIT failed(next.error());
+                }
+                return;
+              }
+              setPendingFiles(next->count);
+              readPendingFacts(pass, *next->document);
+            });
+}
+
+void Workspace::readPendingFacts(const std::shared_ptr<SecondPass> &pass,
+                                 const PendingDocument &document) {
+  pass->reading =
+      QtConcurrent::run(QThreadPool::globalInstance(), [document, pass] {
+        return DocumentIndex::readPending(document, pass->cancelled);
+      });
+  pass->reading.then(this,
+                     [this, pass, path = document.path](
+                         const std::expected<PendingFacts, QString> &facts) {
+                       if (pass != m_pass) {
+                         return;
+                       }
+                       if (!facts) {
+                         pass->skipped.insert(path);
+                         readNextPending(pass);
+                         return;
+                       }
+                       writePendingFacts(pass, *facts);
+                     });
+}
+
+void Workspace::writePendingFacts(const std::shared_ptr<SecondPass> &pass,
+                                  const PendingFacts &facts) {
+  onWorker(m_pool, *m_state,
+           [facts, repository = pass->repository](
+               WorkerState &state) -> std::expected<bool, QString> {
+             if (!state.open || state.open->repository.id != repository) {
+               return false;
+             }
+             return state.open->index.writePending(facts);
+           })
+      .then(this, [this, pass, path = facts.path](
+                      const std::expected<bool, QString> &written) {
+        if (pass != m_pass) {
+          return;
+        }
+        if (!written) {
+          pass->skipped.insert(path);
+          Q_EMIT failed(written.error());
+        } else if (*written) {
+          Q_EMIT documentsChanged({path});
+        }
+        readNextPending(pass);
+      });
+}
+
+void Workspace::stopPending() {
+  m_stoppedPasses.removeIf([](const std::shared_ptr<SecondPass> &pass) {
+    return pass->reading.isFinished();
+  });
+  if (m_pass) {
+    m_pass->cancelled = true;
+    m_stoppedPasses.append(std::exchange(m_pass, nullptr));
+  }
+  setPendingFiles(0);
+}
+
+void Workspace::setPendingFiles(int count) {
+  if (count == m_pendingFiles) {
+    return;
+  }
+  m_pendingFiles = count;
+  Q_EMIT pendingFilesChanged();
 }
