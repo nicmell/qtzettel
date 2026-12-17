@@ -62,6 +62,12 @@ constexpr char16_t separatorCharacter(CsvSeparator separator) {
   return u',';
 }
 
+// Windows-1252 and ISO-8859-1.
+constexpr bool isSingleByte(CsvEncoding encoding) {
+  return encoding == CsvEncoding::Windows1252 ||
+         encoding == CsvEncoding::Latin1;
+}
+
 constexpr char16_t decimalCharacter(CsvDecimal decimal) {
   return decimal == CsvDecimal::Comma ? u',' : u'.';
 }

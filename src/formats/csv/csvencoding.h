@@ -2,9 +2,12 @@
 
 #include "csvformat.h"
 
+#include <QByteArray>
 #include <QByteArrayView>
 #include <QString>
+#include <QStringView>
 
+#include <expected>
 #include <optional>
 
 struct CsvText {
@@ -20,3 +23,13 @@ struct CsvText {
 std::optional<CsvEncoding> encodingOfByteOrderMark(QByteArrayView bytes);
 // `bytes` in `encoding`, with the byte order mark of `encoding` cut.
 CsvText decodeCsv(QByteArrayView bytes, CsvEncoding encoding);
+// The first character of `text` that `encoding` cannot write. No encoding
+// writes a surrogate with no pair.
+std::optional<char32_t> unwritableCharacter(QStringView text,
+                                            CsvEncoding encoding);
+// `text` in `encoding`, after the byte order mark of `encoding` if
+// `byteOrderMark`. Fails with unwritableCharacter().
+std::expected<QByteArray, char32_t>
+encodeCsv(QStringView text, CsvEncoding encoding, bool byteOrderMark);
+// The name of `encoding` for the user.
+QString csvEncodingName(CsvEncoding encoding);

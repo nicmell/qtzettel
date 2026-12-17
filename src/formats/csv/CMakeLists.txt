@@ -4,4 +4,5 @@ qtzettel_add_format(csv
         csvencoding.cpp csvencoding.h
         csvformat.cpp csvformat.h
         csvreader.cpp csvreader.h
+        csvtable.cpp csvtable.h
 )

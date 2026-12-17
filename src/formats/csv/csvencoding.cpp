@@ -1,13 +1,16 @@
 #include "csvencoding.h"
 
 #include <QChar>
+#include <QCoreApplication>
 #include <QStringConverter>
 #include <QStringDecoder>
+#include <QStringEncoder>
 
 #include <array>
 #include <cstddef>
 #include <string_view>
 
+using namespace Qt::StringLiterals;
 using namespace std::string_view_literals;
 
 namespace {
@@ -36,6 +39,8 @@ constexpr std::array<char16_t, 32> windows1252At80 = {
 };
 
 constexpr unsigned char tableStart = 0x80;
+constexpr char32_t tableEnd = tableStart + windows1252At80.size();
+constexpr char32_t lastLatin1 = 0xFF;
 
 QByteArrayView byteOrderMarkOf(CsvEncoding encoding) {
   for (const ByteOrderMark &mark : byteOrderMarks) {
@@ -78,6 +83,86 @@ void decodeWindows1252(QByteArrayView bytes, CsvText &result) {
   }
 }
 
+// A character of a text, with the number of UTF-16 units that it takes.
+struct CodePoint {
+  char32_t value = 0;
+  qsizetype size = 1;
+};
+
+// A surrogate with no pair is a code point of its own.
+CodePoint codePointAt(QStringView text, qsizetype index) {
+  const QChar unit = text[index];
+  if (unit.isHighSurrogate() && index + 1 < text.size() &&
+      text[index + 1].isLowSurrogate()) {
+    return {.value = QChar::surrogateToUcs4(unit, text[index + 1]), .size = 2};
+  }
+  return {.value = unit.unicode(), .size = 1};
+}
+
+std::optional<char> latin1Byte(char32_t character) {
+  if (character > lastLatin1) {
+    return std::nullopt;
+  }
+  return static_cast<char>(character);
+}
+
+std::optional<char> windows1252Byte(char32_t character) {
+  if (character < tableStart ||
+      (character >= tableEnd && character <= lastLatin1)) {
+    return static_cast<char>(character);
+  }
+  for (std::size_t index = 0; index < windows1252At80.size(); ++index) {
+    if (static_cast<char32_t>(windows1252At80.at(index)) == character) {
+      return static_cast<char>(tableStart + index);
+    }
+  }
+  return std::nullopt;
+}
+
+std::optional<char> singleByte(char32_t character, CsvEncoding encoding) {
+  return encoding == CsvEncoding::Latin1 ? latin1Byte(character)
+                                         : windows1252Byte(character);
+}
+
+bool isWritable(char32_t character, CsvEncoding encoding) {
+  if (isSingleByte(encoding)) {
+    return singleByte(character, encoding).has_value();
+  }
+  return !QChar::isSurrogate(character);
+}
+
+// Appends `text` in Windows-1252 or ISO-8859-1 to `bytes`, up to the first
+// character that `encoding` cannot write, and gives that character.
+std::optional<char32_t>
+appendSingleBytes(QStringView text, CsvEncoding encoding, QByteArray &bytes) {
+  bytes.reserve(bytes.size() + text.size());
+  for (qsizetype index = 0; index < text.size();) {
+    const CodePoint point = codePointAt(text, index);
+    const std::optional<char> byte = singleByte(point.value, encoding);
+    if (!byte) {
+      return point.value;
+    }
+    bytes.append(*byte);
+    index += point.size;
+  }
+  return std::nullopt;
+}
+
+// Appends `text` in a Unicode encoding to `bytes`, or gives its first
+// surrogate with no pair.
+std::optional<char32_t> appendUnicode(QStringView text, CsvEncoding encoding,
+                                      QByteArray &bytes) {
+  if (const std::optional<char32_t> character =
+          unwritableCharacter(text, encoding)) {
+    return character;
+  }
+  QStringEncoder encoder(unicodeEncoding(encoding),
+                         QStringConverter::Flag::Stateless);
+  const QByteArray encoded = encoder.encode(text);
+  bytes.append(encoded);
+  return std::nullopt;
+}
+
 } // namespace
 
 std::optional<CsvEncoding> encodingOfByteOrderMark(QByteArrayView bytes) {
@@ -115,4 +200,49 @@ CsvText decodeCsv(QByteArrayView bytes, CsvEncoding encoding) {
   }
   }
   return result;
+}
+
+std::optional<char32_t> unwritableCharacter(QStringView text,
+                                            CsvEncoding encoding) {
+  for (qsizetype index = 0; index < text.size();) {
+    const CodePoint point = codePointAt(text, index);
+    if (!isWritable(point.value, encoding)) {
+      return point.value;
+    }
+    index += point.size;
+  }
+  return std::nullopt;
+}
+
+std::expected<QByteArray, char32_t>
+encodeCsv(QStringView text, CsvEncoding encoding, bool byteOrderMark) {
+  QByteArray bytes =
+      byteOrderMark ? byteOrderMarkOf(encoding).toByteArray() : QByteArray();
+  const std::optional<char32_t> unwritable =
+      isSingleByte(encoding) ? appendSingleBytes(text, encoding, bytes)
+                             : appendUnicode(text, encoding, bytes);
+  if (unwritable) {
+    return std::unexpected(*unwritable);
+  }
+  return bytes;
+}
+
+QString csvEncodingName(CsvEncoding encoding) {
+  switch (encoding) {
+  case CsvEncoding::Utf8:
+    return u"UTF-8"_s;
+  case CsvEncoding::Utf16Le:
+    return u"UTF-16 LE"_s;
+  case CsvEncoding::Utf16Be:
+    return u"UTF-16 BE"_s;
+  case CsvEncoding::Utf32Le:
+    return u"UTF-32 LE"_s;
+  case CsvEncoding::Utf32Be:
+    return u"UTF-32 BE"_s;
+  case CsvEncoding::Windows1252:
+    return QCoreApplication::translate("CsvEncoding", "Western (Windows 1252)");
+  case CsvEncoding::Latin1:
+    return QCoreApplication::translate("CsvEncoding", "Western (ISO 8859-1)");
+  }
+  return {};
 }

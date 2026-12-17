@@ -18,9 +18,9 @@ struct CsvError {
   // The errors E1, E2 and E3 of the contract.
   enum class Kind { Encoding, OpenQuote, StrayQuote };
   Kind kind = Kind::Encoding;
-  // From 1, with the header as record 1.
+  // From 1, with the header as record 1. 0 for Kind::Encoding.
   qsizetype record = 0;
-  // From 1.
+  // From 1. 0 for Kind::Encoding.
   qsizetype field = 0;
 };
 

@@ -74,7 +74,7 @@ starts.
   - [ ] Step 39: modules and shell
 - [ ] Phase 13: CSV data (`plans/phase-13-csv-data.md`)
   - [x] Step 40: reader and detector
-  - [ ] Step 41: table and writer
+  - [x] Step 41: table and writer
   - [ ] Step 42: model
   - [ ] Step 42a: merge in a sync
 - [ ] Phase 14: lists, import and images (`plans/phase-14-lists-import-images.md`)
