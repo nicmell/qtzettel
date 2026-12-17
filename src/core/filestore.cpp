@@ -9,6 +9,7 @@
 #include <QDir>
 #include <QList>
 
+#include <algorithm>
 #include <ranges>
 #include <utility>
 
@@ -136,6 +137,9 @@ public:
     return kept;
   }
 
+  // The symbolic links that the copy left out.
+  [[nodiscard]] const QStringList &links() const { return m_links; }
+
   void undo() {
     // Best effort: the sources stay as they were.
     for (const CopiedFile &file : std::as_const(m_files)) {
@@ -160,6 +164,7 @@ private:
     while (!pending.isEmpty()) {
       const Transfer next = pending.takeLast();
       if (isSymbolicLink(m_from.rootUrl(), next.source)) {
+        m_links.append(next.source);
         continue;
       }
       const StorageKit::FileInfo entry =
@@ -225,6 +230,7 @@ private:
   QList<CopiedFile> m_files;
   // Each folder that the copy made, parents before their content.
   QList<Transfer> m_folders;
+  QStringList m_links;
 };
 
 std::expected<QStringList, QString> moveInside(StorageKit::Dir &root,
@@ -250,6 +256,20 @@ std::expected<QStringList, QString> moveInside(StorageKit::Dir &root,
     moved.append(target);
   }
   return moved;
+}
+
+// A copy leaves out a symbolic link, so a selected link would get lost.
+std::expected<void, QString> checkNoLinks(const StorageKit::Dir &root,
+                                          const QStringList &paths) {
+  for (const QString &path : paths) {
+    if (isSymbolicLink(root.rootUrl(), path)) {
+      return std::unexpected(
+          FileStore::tr("%1 is a symbolic link, and the app does not copy "
+                        "symbolic links")
+              .arg(path));
+    }
+  }
+  return {};
 }
 
 bool shareRoot(const StorageKit::Dir &left, const StorageKit::Dir &right) {
@@ -421,6 +441,9 @@ FileStore::copy(const QStringList &paths, FileStore &target,
       return std::unexpected(checked.error());
     }
   }
+  if (const auto checked = checkNoLinks(m_root, paths); !checked) {
+    return std::unexpected(checked.error());
+  }
   const auto transfers = transfersInto(target.m_root, folder, m_root, paths);
   if (!transfers) {
     return std::unexpected(transfers.error());
@@ -441,6 +464,9 @@ std::expected<QStringList, QString> FileStore::move(const QStringList &paths,
     }
     return moveInside(m_root, paths, folder);
   }
+  if (const auto checked = checkNoLinks(m_root, paths); !checked) {
+    return std::unexpected(checked.error());
+  }
   const auto transfers = transfersInto(target.m_root, folder, m_root, paths);
   if (!transfers) {
     return std::unexpected(transfers.error());
@@ -453,11 +479,27 @@ std::expected<QStringList, QString> FileStore::move(const QStringList &paths,
     tree.undo();
     return std::unexpected(verified.error());
   }
-  if (const QStringList kept = tree.removeSources(); !kept.isEmpty()) {
-    return std::unexpected(
-        tr("The move copied everything, but these changed or could not be "
-           "removed, so they stay: %1")
+  const QStringList &links = tree.links();
+  QStringList kept = tree.removeSources();
+  // A folder that holds a link stays because of the link.
+  kept.removeIf([&links](const QString &path) {
+    return std::ranges::any_of(
+        links, [&path](const QString &link) { return isWithin(link, path); });
+  });
+  QStringList problems;
+  if (!links.isEmpty()) {
+    problems.append(
+        tr("The app does not copy symbolic links, so these stay: %1")
+            .arg(links.join(u", "_s)));
+  }
+  if (!kept.isEmpty()) {
+    problems.append(
+        tr("The move copied everything else, but these changed or could not "
+           "be removed, so they stay: %1")
             .arg(kept.join(u", "_s)));
+  }
+  if (!problems.isEmpty()) {
+    return std::unexpected(problems.join(u'\n'));
   }
   return targetsOf(*transfers);
 }

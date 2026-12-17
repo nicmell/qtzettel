@@ -74,6 +74,8 @@ private Q_SLOTS:
   void copyIntoItselfIsRefused();
   void copyOfAFolderSkipsItsLinks();
   void bytesOfAnImageStay();
+  void moveOfALinkToAnotherRepositoryKeepsIt();
+  void moveOfAFolderWithALinkKeepsTheLink();
 };
 
 void tst_FileStore::init() { QTest::failOnWarning(); }
@@ -507,6 +509,45 @@ void tst_FileStore::bytesOfAnImageStay() {
 
   QVERIFY2(saved, errorOf(saved).constData());
   QCOMPARE(contentOf(root.filePath(u"Photo.png"_s)), png);
+}
+
+void tst_FileStore::moveOfALinkToAnotherRepositoryKeepsIt() {
+  const QTemporaryDir sourceRoot;
+  const QTemporaryDir targetRoot;
+  QVERIFY(sourceRoot.isValid() && targetRoot.isValid());
+  QVERIFY(writeFile(sourceRoot.filePath(u"a.md"_s), "a\n"));
+  QVERIFY(QFile::link(u"a.md"_s, sourceRoot.filePath(u"link.md"_s)));
+  FileStore source = storeAt(sourceRoot);
+  FileStore target = storeAt(targetRoot);
+
+  const auto moved = source.move({u"link.md"_s}, target, QString());
+
+  QVERIFY(!moved);
+  QVERIFY2(moved.error().contains(u"link.md") &&
+               moved.error().contains(u"symbolic link"),
+           qPrintable(moved.error()));
+  QVERIFY(QFileInfo(sourceRoot.filePath(u"link.md"_s)).isSymLink());
+  QCOMPARE(filesIn(targetRoot), QStringList());
+}
+
+void tst_FileStore::moveOfAFolderWithALinkKeepsTheLink() {
+  const QTemporaryDir sourceRoot;
+  const QTemporaryDir targetRoot;
+  QVERIFY(sourceRoot.isValid() && targetRoot.isValid());
+  QVERIFY(QDir(sourceRoot.path()).mkdir(u"Folder"_s));
+  QVERIFY(writeFile(sourceRoot.filePath(u"Folder/a.md"_s), "a\n"));
+  QVERIFY(QFile::link(u"."_s, sourceRoot.filePath(u"Folder/loop"_s)));
+  FileStore source = storeAt(sourceRoot);
+  FileStore target = storeAt(targetRoot);
+
+  const auto moved = source.move({u"Folder"_s}, target, QString());
+
+  QVERIFY(!moved);
+  QVERIFY2(moved.error().contains(u"Folder/loop") &&
+               moved.error().contains(u"symbolic link"),
+           qPrintable(moved.error()));
+  QVERIFY(QFileInfo(sourceRoot.filePath(u"Folder/loop"_s)).isSymLink());
+  QCOMPARE(contentOf(targetRoot.filePath(u"Folder/a.md"_s)), "a\n"_ba);
 }
 
 QTEST_GUILESS_MAIN(tst_FileStore)
