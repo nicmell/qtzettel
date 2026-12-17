@@ -3,7 +3,7 @@
 #include "codefont.h"
 #include "fileoperations.h"
 #include "linkformatter.h"
-#include "notemetadata.h"
+#include "linkresolver.h"
 #include "pickermodel.h"
 #include "richtextwriter.h"
 #include "triggerdetector.h"
@@ -273,7 +273,7 @@ void EditorController::save() {
   m_workspace->saveNote(edit).then(
       this,
       [this, edit, load = m_note.load](
-          const std::expected<std::variant<NoteStamp, ConflictCopy>, QString>
+          const std::expected<std::variant<FileStamp, ConflictCopy>, QString>
               &result) { takeResult(edit, load, result); });
 }
 
@@ -570,7 +570,7 @@ void EditorController::putText(const QString &text) {
 
 void EditorController::takeResult(
     const NoteEdit &edit, int load,
-    const std::expected<std::variant<NoteStamp, ConflictCopy>, QString>
+    const std::expected<std::variant<FileStamp, ConflictCopy>, QString>
         &result) {
   const auto *copy = result ? std::get_if<ConflictCopy>(&*result) : nullptr;
   // Also for a note that the editor left, which shows no conflict.
@@ -594,7 +594,7 @@ void EditorController::takeResult(
   } else if (copy != nullptr) {
     takeConflictCopy(edit, *copy);
   } else {
-    takeSave(edit, std::get<NoteStamp>(*result));
+    takeSave(edit, std::get<FileStamp>(*result));
   }
   // The text that the user typed while a save that went to a conflict copy
   // was on its way.
@@ -619,7 +619,7 @@ void EditorController::takeConflictCopy(const NoteEdit &edit,
   Q_EMIT readOnlyChanged();
 }
 
-void EditorController::takeSave(const NoteEdit &edit, const NoteStamp &stamp) {
+void EditorController::takeSave(const NoteEdit &edit, const FileStamp &stamp) {
   m_failed = false;
   HeldNote &saved = m_copy && edit.path == m_copy->path ? *m_copy : m_note;
   saved.savedText = edit.text;

@@ -1,8 +1,9 @@
+#include "documentindex.h"
+#include "filestore.h"
 #include "indexfixture.h"
-#include "noteindex.h"
-#include "notestore.h"
 #include "searchquery.h"
 #include "testhelpers.h"
+#include "textfile.h"
 
 #include <QTest>
 
@@ -13,7 +14,8 @@ using namespace Qt::StringLiterals;
 namespace {
 
 // Three notes: a.md with alpha, ab.md with alpha and beta, b.md with beta.
-std::expected<NoteIndex, QString> alphaAndBeta(const IndexFixture &fixture) {
+std::expected<DocumentIndex, QString>
+alphaAndBeta(const IndexFixture &fixture) {
   if (!fixture.isValid() || !fixture.put(u"a.md"_s, "The alpha test\n") ||
       !fixture.put(u"ab.md"_s, "An alpha and a beta\n") ||
       !fixture.put(u"b.md"_s, "The beta test\n")) {
@@ -23,8 +25,9 @@ std::expected<NoteIndex, QString> alphaAndBeta(const IndexFixture &fixture) {
 }
 
 // The paths of the notes that `text` finds in `folder`, by file name.
-std::expected<QStringList, QString>
-found(const NoteIndex &index, QStringView text, const QString &folder = {}) {
+std::expected<QStringList, QString> found(const DocumentIndex &index,
+                                          QStringView text,
+                                          const QString &folder = {}) {
   const auto query = SearchQuery::parse(text);
   if (!query) {
     return std::unexpected(query.error());
@@ -38,7 +41,7 @@ found(const NoteIndex &index, QStringView text, const QString &folder = {}) {
   QStringList paths;
   paths.reserve(results->size());
   for (const SearchResult &result : *results) {
-    paths.append(result.note.path);
+    paths.append(result.document.path);
   }
   return paths;
 }
@@ -212,14 +215,16 @@ void tst_SearchQuery::indexFindsTheTextRightAfterASave() {
   QVERIFY(fixture.put(u"a.md"_s, "First text\n"));
   auto index = fixture.scannedIndex();
   QVERIFY2(index, errorOf(index).constData());
-  NoteStore store = fixture.store();
+  FileStore store = fixture.store();
   const auto note = store.read(u"a.md"_s);
   QVERIFY2(note, errorOf(note).constData());
-  const auto saved = store.save(u"a.md"_s, u"A zebra\n"_s, note->file);
+  const auto saved = store.save(
+      u"a.md"_s, encodeText(u"A zebra\n"_s, TextFile{}).value_or(QByteArray()),
+      note->stamp);
   QVERIFY2(saved, errorOf(saved).constData());
-  QVERIFY(std::holds_alternative<NoteStamp>(*saved));
+  QVERIFY(std::holds_alternative<FileStamp>(*saved));
 
-  const auto updated = index->updateNote(u"a.md"_s);
+  const auto updated = index->updateDocument(u"a.md"_s);
 
   QVERIFY2(updated, errorOf(updated).constData());
   const auto paths = found(*index, u"zebra");
@@ -262,7 +267,7 @@ void tst_SearchQuery::snippetsGoToTheFirstRowsOfTheOrder() {
 
   QVERIFY2(results, errorOf(results).constData());
   QCOMPARE(results->size(), searchSnippetRows + 1);
-  QCOMPARE(results->constFirst().note.path,
+  QCOMPARE(results->constFirst().document.path,
            u"%1.md"_s.arg(searchSnippetRows, 4, 10, u'0'));
   QVERIFY(!results->constFirst().snippet.isEmpty());
   QVERIFY(!results->at(searchSnippetRows - 1).snippet.isEmpty());

@@ -1,5 +1,6 @@
 #include "apppaths.h"
 #include "keymanager.h"
+#include "noteformats.h"
 #include "repository.h"
 #include "repositoryregistry.h"
 #include "secretstore.h"
@@ -145,7 +146,7 @@ void tst_KeyManager::removeOfAKeyInUseNamesItsRepositories() {
   const QTemporaryDir data;
   QVERIFY(data.isValid());
   const AppPaths paths(data.path());
-  auto registry = RepositoryRegistry::load(paths);
+  auto registry = RepositoryRegistry::load(paths, noteFormats());
   QVERIFY2(registry, errorOf(registry).constData());
   const QUuid key = QUuid::createUuid();
   const auto addRepository = [&registry](const QString &title,
@@ -165,7 +166,7 @@ void tst_KeyManager::removeOfAKeyInUseNamesItsRepositories() {
   QVERIFY(addRepository(u"Old"_s, CredentialKind::Password, key));
   QVERIFY(addRepository(u"Notes"_s, CredentialKind::Ssh, key));
 
-  const auto reloaded = RepositoryRegistry::load(paths);
+  const auto reloaded = RepositoryRegistry::load(paths, noteFormats());
   QVERIFY2(reloaded, errorOf(reloaded).constData());
 
   QCOMPARE(KeyManager::usersOf(key, reloaded->repositories()),

@@ -2,9 +2,11 @@
 
 #include "apppaths.h"
 #include "clock.h"
+#include "documentindex.h"
+#include "filestore.h"
+#include "formatregistry.h"
 #include "localstate.h"
-#include "noteindex.h"
-#include "notestore.h"
+#include "noteformats.h"
 #include "repository.h"
 #include "testhelpers.h"
 
@@ -56,26 +58,33 @@ public:
     return m_data.filePath(AppPaths::index(m_repository));
   }
 
-  [[nodiscard]] std::expected<NoteIndex, QString>
+  [[nodiscard]] std::expected<DocumentIndex, QString>
   openIndex(TitleSource titleSource = TitleSource::Default) const {
+    return openIndex(noteFormats(), titleSource);
+  }
+
+  // The index of the files of `formats`, which must outlive it.
+  [[nodiscard]] std::expected<DocumentIndex, QString>
+  openIndex(const FormatRegistry &formats,
+            TitleSource titleSource = TitleSource::Default) const {
     RepositoryProperties properties;
     properties.titleSource = titleSource;
-    return NoteIndex::open(AppPaths(m_data.path()),
-                           {.id = m_repository,
-                            .title = {},
-                            .hidden = false,
-                            .properties = properties,
-                            .sync = {}},
-                           [] { return thursdayMorning(); });
+    return DocumentIndex::open(AppPaths(m_data.path()),
+                               {.id = m_repository,
+                                .title = {},
+                                .hidden = false,
+                                .properties = properties,
+                                .sync = {}},
+                               formats, [] { return thursdayMorning(); });
   }
 
   // The index after one scan.
-  [[nodiscard]] std::expected<NoteIndex, QString> scannedIndex() const {
+  [[nodiscard]] std::expected<DocumentIndex, QString> scannedIndex() const {
     auto opened = openIndex();
     if (!opened) {
       return std::unexpected(opened.error());
     }
-    NoteIndex index = std::move(*opened);
+    DocumentIndex index = std::move(*opened);
     if (const auto scanned = index.scan(); !scanned) {
       return std::unexpected(scanned.error());
     }
@@ -88,11 +97,10 @@ public:
                             std::move(clock));
   }
 
-  [[nodiscard]] NoteStore store() const {
+  [[nodiscard]] FileStore store() const {
     return {QUrl::fromLocalFile(
                 m_data.filePath(AppPaths::repository(m_repository))),
-            {},
-            [] { return thursdayMorning(); }};
+            noteFormats(), [] { return thursdayMorning(); }};
   }
 
 private:
@@ -100,11 +108,11 @@ private:
   QUuid m_repository = QUuid::createUuid();
 };
 
-inline QStringList pathsOf(const QList<IndexedNote> &notes) {
+inline QStringList pathsOf(const QList<IndexedDocument> &documents) {
   QStringList paths;
-  paths.reserve(notes.size());
-  for (const IndexedNote &note : notes) {
-    paths.append(note.path);
+  paths.reserve(documents.size());
+  for (const IndexedDocument &document : documents) {
+    paths.append(document.path);
   }
   return paths;
 }

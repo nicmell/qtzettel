@@ -1,6 +1,7 @@
 #include "appconfiguration.h"
 #include "appdata.h"
 #include "notedocumentmodel.h"
+#include "noteformats.h"
 #include "richtextwriter.h"
 #include "testhelpers.h"
 #include "workspace.h"
@@ -31,7 +32,7 @@ namespace {
 class Viewer {
 public:
   explicit Viewer(const AppData &data)
-      : m_workspace(data.path(), thursdayMorning),
+      : m_workspace(data.path(), noteFormats(), thursdayMorning),
         m_configuration(data.configurationPath()) {
     m_rows.setConfiguration(&m_configuration);
     m_rows.setWorkspace(&m_workspace);

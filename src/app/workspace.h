@@ -2,18 +2,21 @@
 
 #include "apppaths.h"
 #include "clock.h"
+#include "documentindex.h"
+#include "filestore.h"
+#include "formatregistry.h"
 #include "frontmatter.h"
 #include "keymanager.h"
 #include "knownhosts.h"
 #include "linkresolver.h"
 #include "localstate.h"
-#include "noteindex.h"
+#include "markdownformat.h"
 #include "notemetadata.h"
-#include "notestore.h"
 #include "recyclebin.h"
 #include "repository.h"
 #include "snippetstore.h"
 #include "syncservice.h"
+#include "textfile.h"
 
 #include <QDateTime>
 #include <QFuture>
@@ -46,8 +49,14 @@ struct FolderEntry {
 // the order of the notes list.
 struct FolderContent {
   QList<FolderEntry> folders;
-  QList<IndexedNote> notes;
+  QList<IndexedDocument> notes;
   QList<FolderEntry> files;
+};
+
+// The read of a note: how its bytes give its text, and the stamp that a save
+// checks.
+struct NoteFile : TextFile {
+  FileStamp stamp;
 };
 
 // A note as the note pane shows it.
@@ -154,7 +163,7 @@ struct NoteSearch {
   // SRCH-06: the folder whose notes and subfolders the search reads. Empty:
   // the whole repository.
   QString folder;
-  NoteOrder order;
+  DocumentOrder order;
 };
 
 // The open repository with its current folder, and the open note. All file and
@@ -185,9 +194,14 @@ class Workspace : public QObject, public SyncHost {
 public:
   // Opens a repository of `dataFolder`: the start repository, or else the
   // first one. Makes the first repository when the folder has none.
-  Workspace(const QString &dataFolder, Clock clock, QObject *parent = nullptr);
+  // `formats` outlives the workspace.
+  Workspace(const QString &dataFolder, const FormatRegistry &formats,
+            Clock clock, QObject *parent = nullptr);
   ~Workspace() override;
   Q_DISABLE_COPY_MOVE(Workspace)
+
+  // The formats of the app.
+  [[nodiscard]] const FormatRegistry &formats() const;
 
   // Empty while no repository is open. A new ID opens that repository at its
   // root, with no note open.
@@ -255,7 +269,7 @@ public:
   // conflict copy next to the note when the note changed after the read of
   // `edit.file`. Updates the index, and reads the open note again.
   [[nodiscard]] QFuture<
-      std::expected<std::variant<NoteStamp, ConflictCopy>, QString>>
+      std::expected<std::variant<FileStamp, ConflictCopy>, QString>>
   saveNote(const NoteEdit &edit);
   // EDIT-02
   void setEditorState(const QString &path, EditorState state);
@@ -294,23 +308,24 @@ public:
   void afterSync(QUuid repository, const QStringList &changed) override;
 
   [[nodiscard]] QFuture<std::expected<FolderContent, QString>>
-  listFolder(const QString &folder, NoteOrder order);
+  listFolder(const QString &folder, DocumentOrder order);
   [[nodiscard]] QFuture<std::expected<RepositorySettings, QString>>
   repositorySettings(QUuid id);
   // The tags, the authors and the values of `keys` in the open repository.
   [[nodiscard]] QFuture<std::expected<AttributeContent, QString>>
   attributes(const QStringList &keys);
   // At most `count` notes, the note opened last first.
-  [[nodiscard]] QFuture<std::expected<QList<IndexedNote>, QString>>
+  [[nodiscard]] QFuture<std::expected<QList<IndexedDocument>, QString>>
   recentNotes(int count);
-  [[nodiscard]] QFuture<std::expected<QList<IndexedNote>, QString>>
+  [[nodiscard]] QFuture<std::expected<QList<IndexedDocument>, QString>>
   bookmarkedNotes();
   // LINK-14: the other notes with a link to the note at `path`.
-  [[nodiscard]] QFuture<std::expected<QList<IndexedNote>, QString>>
+  [[nodiscard]] QFuture<std::expected<QList<IndexedDocument>, QString>>
   backlinks(const QString &path);
   [[nodiscard]] QFuture<std::expected<QList<BinItem>, QString>> binItems();
   // Each note of the open repository.
-  [[nodiscard]] QFuture<std::expected<QList<IndexedNote>, QString>> allNotes();
+  [[nodiscard]] QFuture<std::expected<QList<IndexedDocument>, QString>>
+  allNotes();
   // SNIP-01
   [[nodiscard]] QFuture<std::expected<QList<Snippet>, QString>> snippets();
   // SNIP-03
@@ -362,6 +377,7 @@ private:
   std::expected<void, QString> showAndReport(const WorkerView &shown);
 
   AppPaths m_paths;
+  const FormatRegistry *m_formats;
   Clock m_clock;
   // Only the tasks of m_pool use it.
   std::unique_ptr<WorkerState> m_state;

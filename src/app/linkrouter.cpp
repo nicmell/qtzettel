@@ -20,12 +20,14 @@ namespace {
 
 // Q-06: the title of the note that `target` names: its name, with no heading
 // and no note extension.
-QString titleOf(const QString &target) {
+QString titleOf(const QString &target, const FormatRegistry &formats) {
   const QString decoded =
       decodeEntities(QUrl::fromPercentEncoding(target.toUtf8()));
   const QString name = nameOf(decoded.section(u'#', 0, 0).trimmed());
-  return FileNames::isNoteName(name) ? FileNames::stemOf(name).toString()
-                                     : name;
+  const DocumentFormat *format = formats.formatOf(name);
+  return format != nullptr && format->isNote()
+             ? FileNames::stemOf(name).toString()
+             : name;
 }
 
 } // namespace
@@ -124,7 +126,8 @@ void LinkRouter::openTarget(const QString &target) {
     openOutside(link.path);
     break;
   case LinkKind::Invalid:
-    if (const QString title = titleOf(target); !title.isEmpty()) {
+    if (const QString title = titleOf(target, m_workspace->formats());
+        !title.isEmpty()) {
       Q_EMIT noteOffered(title);
     } else {
       Q_EMIT failed(tr("No note and no folder has the name %1").arg(target));

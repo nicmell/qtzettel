@@ -4,6 +4,7 @@
 #include "gitlibrary.h"
 #include "gittesting.h"
 #include "knownhosts.h"
+#include "noteformats.h"
 #include "notelistmodel.h"
 #include "repository.h"
 #include "repositoryregistry.h"
@@ -119,7 +120,8 @@ private:
     if (!m_remote.isValid() || !makeBareRemote(remote)) {
       return false;
     }
-    auto registry = RepositoryRegistry::load(AppPaths(m_data.path()));
+    auto registry =
+        RepositoryRegistry::load(AppPaths(m_data.path()), noteFormats());
     SyncSettings sync;
     sync.remoteUrl = remote;
     sync.branch = u"main"_s;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "apppaths.h"
+#include "formatregistry.h"
 #include "repository.h"
 
 #include <StorageKit/Dir.h>
@@ -20,8 +21,10 @@ class RepositoryRegistry {
 
 public:
   // The registry of the data folder of `paths`. With no repositories.json, the
-  // list is empty.
-  static std::expected<RepositoryRegistry, QString> load(const AppPaths &paths);
+  // list is empty. The extension of new notes is one of the note format of
+  // `formats`.
+  static std::expected<RepositoryRegistry, QString>
+  load(const AppPaths &paths, const FormatRegistry &formats);
 
   [[nodiscard]] const QList<Repository> &repositories() const;
   // REPO-06: the repository that the app opens at start. None: the last opened
@@ -50,7 +53,7 @@ public:
   std::expected<void, QString> remove(QUuid id);
 
 private:
-  explicit RepositoryRegistry(const AppPaths &paths);
+  RepositoryRegistry(const AppPaths &paths, const FormatRegistry &formats);
 
   [[nodiscard]] std::expected<qsizetype, QString> find(QUuid id) const;
   // True when a repository other than `owner` has `title`.
@@ -61,6 +64,7 @@ private:
                                       std::optional<QUuid> startRepository);
 
   StorageKit::Dir m_data;
+  const FormatRegistry *m_formats;
   QList<Repository> m_repositories;
   std::optional<QUuid> m_startRepository = std::nullopt;
 };

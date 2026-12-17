@@ -1,6 +1,5 @@
 #include "repositoryregistry.h"
 
-#include "filenames.h"
 #include "fileoperations.h"
 #include "remoteurl.h"
 #include "textkey.h"
@@ -135,7 +134,15 @@ QJsonObject toJson(const Repository &repository) {
 
 bool isBinExpiry(int days) { return days >= 0 && days <= maxBinExpiryDays; }
 
-std::optional<Repository> fromJson(const QJsonObject &object) {
+// REPO-07
+bool isNoteExtension(const FormatRegistry &formats, const QString &extension) {
+  const DocumentFormat *notes = formats.noteFormat();
+  return notes != nullptr &&
+         notes->extensions().contains(extension, Qt::CaseInsensitive);
+}
+
+std::optional<Repository> fromJson(const QJsonObject &object,
+                                   const FormatRegistry &formats) {
   const QUuid id = QUuid::fromString(object.value(u"id"_s).toString());
   if (id.isNull()) {
     return std::nullopt;
@@ -154,7 +161,7 @@ std::optional<Repository> fromJson(const QJsonObject &object) {
               .defaultText =
                   object.value(u"defaultText"_s).toString(defaults.defaultText),
               .dateFormat = object.value(u"dateFormat"_s).toString(),
-              .extension = FileNames::isNoteExtension(extension)
+              .extension = isNoteExtension(formats, extension)
                                ? extension
                                : defaults.extension,
               .titleSource = titleSourceFromName(
@@ -168,7 +175,7 @@ std::optional<Repository> fromJson(const QJsonObject &object) {
 
 // The repositories of `list`, each with an ID of its own.
 std::expected<QList<Repository>, QString>
-repositoriesFrom(const QJsonValue &list) {
+repositoriesFrom(const QJsonValue &list, const FormatRegistry &formats) {
   if (!list.isArray()) {
     return std::unexpected(
         RepositoryRegistry::tr("%1 holds no list of repositories")
@@ -178,7 +185,7 @@ repositoriesFrom(const QJsonValue &list) {
   QList<Repository> repositories;
   repositories.reserve(entries.size());
   for (const QJsonValueConstRef value : entries) {
-    std::optional<Repository> repository = fromJson(value.toObject());
+    std::optional<Repository> repository = fromJson(value.toObject(), formats);
     if (!repository) {
       return std::unexpected(
           RepositoryRegistry::tr("%1 holds a repository with no valid ID")
@@ -207,12 +214,13 @@ QString welcomeText() {
 
 } // namespace
 
-RepositoryRegistry::RepositoryRegistry(const AppPaths &paths)
-    : m_data(paths.baseUrl()) {}
+RepositoryRegistry::RepositoryRegistry(const AppPaths &paths,
+                                       const FormatRegistry &formats)
+    : m_data(paths.baseUrl()), m_formats(&formats) {}
 
 std::expected<RepositoryRegistry, QString>
-RepositoryRegistry::load(const AppPaths &paths) {
-  RepositoryRegistry registry(paths);
+RepositoryRegistry::load(const AppPaths &paths, const FormatRegistry &formats) {
+  RepositoryRegistry registry(paths, formats);
   if (!registry.m_data.exists()) {
     return std::unexpected(tr("The data folder %1 does not exist")
                                .arg(paths.baseUrl().toLocalFile()));
@@ -233,7 +241,8 @@ RepositoryRegistry::load(const AppPaths &paths) {
   }
   const QJsonObject root = document.object();
   auto repositories = repositoriesFrom(
-      document.isObject() ? root.value(u"repositories"_s) : QJsonValue());
+      document.isObject() ? root.value(u"repositories"_s) : QJsonValue(),
+      formats);
   if (!repositories) {
     return std::unexpected(repositories.error());
   }
@@ -371,7 +380,7 @@ RepositoryRegistry::setProperties(QUuid id,
   if (!index) {
     return std::unexpected(index.error());
   }
-  if (!FileNames::isNoteExtension(properties.extension)) {
+  if (!isNoteExtension(*m_formats, properties.extension)) {
     return std::unexpected(
         tr("\"%1\" is not an extension of notes, such as md or txt")
             .arg(properties.extension));

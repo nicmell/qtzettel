@@ -12,6 +12,7 @@
 #include "keymanager.h"
 #include "knownhosts.h"
 #include "notedocumentmodel.h"
+#include "noteformats.h"
 #include "notelistmodel.h"
 #include "repositoryregistry.h"
 #include "searchresultmodel.h"
@@ -845,7 +846,7 @@ void tst_App::startOpensTheLastNote() {
   QVERIFY(data.put(*archive, u"b.md"_s, "# B\n"));
   const QString archiveId = archive->id.toString(QUuid::WithoutBraces);
   {
-    Workspace earlier(data.path(), thursdayMorning);
+    Workspace earlier(data.path(), noteFormats(), thursdayMorning);
     QTRY_VERIFY(!earlier.repositoryId().isEmpty());
     earlier.setRepositoryId(archiveId);
     QTRY_COMPARE(earlier.repositoryId(), archiveId);
@@ -2389,7 +2390,8 @@ std::expected<Repository, QString> syncedRepository(const AppData &data,
   }
   sync.remoteUrl = remote;
   sync.branch = u"main"_s;
-  auto registry = RepositoryRegistry::load(AppPaths(data.path()));
+  auto registry =
+      RepositoryRegistry::load(AppPaths(data.path()), noteFormats());
   if (!registry) {
     return std::unexpected(registry.error());
   }
@@ -2818,7 +2820,8 @@ void tst_App::failedPublishLeavesNoRemote() {
   QVERIFY(failed.wait());
   QCOMPARE(server.requests().last().method, "POST"_ba);
   QVERIFY(!app.sync().isConfigured());
-  const auto registry = RepositoryRegistry::load(AppPaths(data.path()));
+  const auto registry =
+      RepositoryRegistry::load(AppPaths(data.path()), noteFormats());
   QVERIFY2(registry, errorOf(registry).constData());
   QVERIFY(registry->repositories().constFirst().sync.remoteUrl.isEmpty());
 }
@@ -3002,7 +3005,7 @@ void tst_App::sshKeyChangesOnTheSyncPage() {
   sync.remoteUrl = u"git@example.com:notes.git"_s;
   sync.credential = CredentialKind::Ssh;
   sync.sshKey = first->key.id;
-  auto registry = RepositoryRegistry::load(paths);
+  auto registry = RepositoryRegistry::load(paths, noteFormats());
   QVERIFY2(registry, errorOf(registry).constData());
   QVERIFY(registry->setSync(repository->id, sync));
   App app(data);

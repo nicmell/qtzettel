@@ -1,4 +1,5 @@
 #include "apppaths.h"
+#include "noteformats.h"
 #include "repositoryregistry.h"
 #include "testhelpers.h"
 
@@ -61,7 +62,8 @@ void tst_RepositoryRegistry::createRefusesATitleThatExists() {
   QFETCH(QString, typed);
   const QTemporaryDir data;
   QVERIFY(data.isValid());
-  auto registry = RepositoryRegistry::load(AppPaths(data.path()));
+  auto registry =
+      RepositoryRegistry::load(AppPaths(data.path()), noteFormats());
   QVERIFY2(registry, errorOf(registry).constData());
   const auto first = registry->create(existing);
   QVERIFY2(first, errorOf(first).constData());
@@ -74,7 +76,7 @@ void tst_RepositoryRegistry::orderAndHiddenFlagSurviveAReload() {
   const QTemporaryDir data;
   QVERIFY(data.isValid());
   const AppPaths paths(data.path());
-  auto registry = RepositoryRegistry::load(paths);
+  auto registry = RepositoryRegistry::load(paths, noteFormats());
   QVERIFY2(registry, errorOf(registry).constData());
   const auto first = registry->create(u"A"_s);
   const auto second = registry->create(u"B"_s);
@@ -83,7 +85,7 @@ void tst_RepositoryRegistry::orderAndHiddenFlagSurviveAReload() {
   QVERIFY(registry->reorder({third->id, first->id, second->id}));
   QVERIFY(registry->setHidden(first->id, true));
 
-  const auto reloaded = RepositoryRegistry::load(paths);
+  const auto reloaded = RepositoryRegistry::load(paths, noteFormats());
   QVERIFY2(reloaded, errorOf(reloaded).constData());
   QCOMPARE(titles(*reloaded), (QStringList{u"C"_s, u"A"_s, u"B"_s}));
   QVERIFY(!reloaded->repositories().at(0).hidden);
@@ -94,7 +96,8 @@ void tst_RepositoryRegistry::orderAndHiddenFlagSurviveAReload() {
 void tst_RepositoryRegistry::createAtOnceGivesAFreeTitle() {
   const QTemporaryDir data;
   QVERIFY(data.isValid());
-  auto registry = RepositoryRegistry::load(AppPaths(data.path()));
+  auto registry =
+      RepositoryRegistry::load(AppPaths(data.path()), noteFormats());
   QVERIFY2(registry, errorOf(registry).constData());
 
   const auto first = registry->createAtOnce();
@@ -109,7 +112,8 @@ void tst_RepositoryRegistry::
     firstStartMakesARepositoryWithAnIntroductionNote() {
   const QTemporaryDir data;
   QVERIFY(data.isValid());
-  auto registry = RepositoryRegistry::load(AppPaths(data.path()));
+  auto registry =
+      RepositoryRegistry::load(AppPaths(data.path()), noteFormats());
   QVERIFY2(registry, errorOf(registry).constData());
 
   const auto note = registry->makeFirstRepository();
@@ -124,7 +128,8 @@ void tst_RepositoryRegistry::
 void tst_RepositoryRegistry::renameKeepsTheFolder() {
   const QTemporaryDir data;
   QVERIFY(data.isValid());
-  auto registry = RepositoryRegistry::load(AppPaths(data.path()));
+  auto registry =
+      RepositoryRegistry::load(AppPaths(data.path()), noteFormats());
   QVERIFY2(registry, errorOf(registry).constData());
   const auto work = registry->create(u"Work"_s);
   QVERIFY2(work, errorOf(work).constData());
@@ -141,7 +146,8 @@ void tst_RepositoryRegistry::renameKeepsTheFolder() {
 void tst_RepositoryRegistry::removeLeavesTheOtherRepositories() {
   const QTemporaryDir data;
   QVERIFY(data.isValid());
-  auto registry = RepositoryRegistry::load(AppPaths(data.path()));
+  auto registry =
+      RepositoryRegistry::load(AppPaths(data.path()), noteFormats());
   QVERIFY2(registry, errorOf(registry).constData());
   const auto removed = registry->create(u"Old"_s);
   const auto kept = registry->create(u"Kept"_s);
@@ -173,7 +179,7 @@ void tst_RepositoryRegistry::loadRefusesAListOfAnotherShape() {
   QVERIFY(data.isValid());
   QVERIFY(writeFile(data.filePath(AppPaths::repositoryList()), json));
 
-  QVERIFY(!RepositoryRegistry::load(AppPaths(data.path())));
+  QVERIFY(!RepositoryRegistry::load(AppPaths(data.path()), noteFormats()));
 }
 
 void tst_RepositoryRegistry::loadRefusesAListThatContradictsItself_data() {
@@ -196,7 +202,7 @@ void tst_RepositoryRegistry::loadRefusesAListThatContradictsItself() {
   QVERIFY(data.isValid());
   QVERIFY(writeFile(data.filePath(AppPaths::repositoryList()), json));
 
-  QVERIFY(!RepositoryRegistry::load(AppPaths(data.path())));
+  QVERIFY(!RepositoryRegistry::load(AppPaths(data.path()), noteFormats()));
 }
 
 void tst_RepositoryRegistry::extensionOutsideTheNoteExtensionsIsRefused_data() {
@@ -210,7 +216,8 @@ void tst_RepositoryRegistry::extensionOutsideTheNoteExtensionsIsRefused() {
   QFETCH(QString, extension);
   const QTemporaryDir data;
   QVERIFY(data.isValid());
-  auto registry = RepositoryRegistry::load(AppPaths(data.path()));
+  auto registry =
+      RepositoryRegistry::load(AppPaths(data.path()), noteFormats());
   QVERIFY2(registry, errorOf(registry).constData());
   const auto work = registry->create(u"Work"_s);
   QVERIFY2(work, errorOf(work).constData());
@@ -230,7 +237,8 @@ void tst_RepositoryRegistry::
                     R"({"repositories": [{"id": ")" + id +
                         R"(", "title": "Work", "extension": "pdf"}]})"));
 
-  const auto registry = RepositoryRegistry::load(AppPaths(data.path()));
+  const auto registry =
+      RepositoryRegistry::load(AppPaths(data.path()), noteFormats());
   QVERIFY2(registry, errorOf(registry).constData());
   QCOMPARE(registry->repositories().constFirst().properties.extension, u"md"_s);
 }

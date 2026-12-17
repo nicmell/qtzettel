@@ -1,5 +1,6 @@
 #pragma once
 
+#include "formatregistry.h"
 #include "repository.h"
 
 #include <StorageKit/Dir.h>
@@ -49,9 +50,8 @@ public:
   // `name` without its extension. A name that starts with its only dot has
   // no extension.
   static QStringView stemOf(QStringView name);
-  // REPO-07
-  static bool isNoteExtension(QStringView extension);
-  static bool isNoteName(QStringView name);
+  // The text after the last dot of `name`, which stemOf() leaves out.
+  static QStringView extensionOf(QStringView name);
   // Q-02: the title and the extension, after the date and a space when the
   // repository has a date format.
   static NewNoteName newNoteName(QStringView title,
@@ -60,10 +60,10 @@ public:
   // NOTE-20: `<name> (conflict yyyy-MM-dd HHmmss).<extension>`.
   static QString conflictCopyName(QStringView name, const QDateTime &now);
   // NOTE-08 and NOTE-11: the name that a rename gives to `entry` when the user
-  // types `typed`. A note keeps its extension when `typed` has no extension
-  // of a note.
-  static QString typedName(const StorageKit::FileInfo &entry,
-                           QStringView typed);
+  // types `typed`. A file of a format keeps its extension when `typed` has no
+  // extension of a format.
+  static QString typedName(const StorageKit::FileInfo &entry, QStringView typed,
+                           const FormatRegistry &formats);
 
 private:
   QString take(QStringView base, QStringView suffix);

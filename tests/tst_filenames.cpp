@@ -1,10 +1,20 @@
 #include "filenames.h"
+#include "formatregistry.h"
+#include "markdownformat.h"
+#include "noteformats.h"
 #include "repository.h"
 #include "testhelpers.h"
 
+#include <StorageKit/Dir.h>
+#include <StorageKit/File.h>
+
 #include <QLocale>
+#include <QTemporaryDir>
 #include <QTest>
+#include <QUrl>
 #include <QtClassHelperMacros>
+
+#include <memory>
 
 using namespace Qt::StringLiterals;
 
@@ -33,6 +43,8 @@ private Q_SLOTS:
   void leadingDotBecomesAnUnderscore_data();
   void leadingDotBecomesAnUnderscore();
   void newNoteNameIsTheSameInEveryLocale();
+  void renameKeepsTheExtensionOfEachFormat_data();
+  void renameKeepsTheExtensionOfEachFormat();
 };
 
 void tst_FileNames::forbiddenCharactersBecomeUnderscores_data() {
@@ -88,6 +100,29 @@ void tst_FileNames::newNoteNameIsTheSameInEveryLocale() {
   QCOMPARE(
       FileNames::newNoteName(u"Budget", properties, thursdayMorning()).fileName,
       u"Thu 5 Mar Budget.md"_s);
+}
+
+void tst_FileNames::renameKeepsTheExtensionOfEachFormat_data() {
+  QTest::addColumn<QString>("name");
+  QTest::addColumn<QString>("renamed");
+  QTest::newRow("note") << u"data.md"_s << u"figures.md"_s;
+  QTest::newRow("table") << u"data.csv"_s << u"figures.csv"_s;
+}
+
+void tst_FileNames::renameKeepsTheExtensionOfEachFormat() {
+  QFETCH(QString, name);
+  QFETCH(QString, renamed);
+  FormatRegistry formats;
+  QVERIFY(formats.add(std::make_unique<MarkdownFormat>()));
+  QVERIFY(formats.add(
+      std::make_unique<TestFormat>(u"table"_s, QStringList{u"csv"_s})));
+  const QTemporaryDir root;
+  QVERIFY(writeFile(root.filePath(name), "a"));
+  const StorageKit::FileInfo entry =
+      StorageKit::File(StorageKit::Dir(QUrl::fromLocalFile(root.path())), name)
+          .fileInfo();
+
+  QCOMPARE(FileNames::typedName(entry, u"figures", formats), renamed);
 }
 
 QTEST_GUILESS_MAIN(tst_FileNames)

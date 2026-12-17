@@ -14,6 +14,7 @@ set(QT_QML_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/qml)
 option(QTZETTEL_LINT "Register the lints of each source file as tests" OFF)
 option(QTZETTEL_GATE "Run clang-tidy in the build" OFF)
 include(cmake/QtZettelChecks.cmake)
+include(cmake/QtZettelFormats.cmake)
 
 if(PROJECT_IS_TOP_LEVEL AND EXISTS ${PROJECT_SOURCE_DIR}/.git)
     execute_process(COMMAND git config core.hooksPath .githooks

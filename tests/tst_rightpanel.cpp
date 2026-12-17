@@ -1,4 +1,5 @@
 #include "appdata.h"
+#include "noteformats.h"
 #include "notelinkmodels.h"
 #include "opennote.h"
 #include "testhelpers.h"
@@ -18,7 +19,7 @@ namespace {
 class Panel {
 public:
   explicit Panel(const AppData &data)
-      : m_workspace(data.path(), thursdayMorning) {
+      : m_workspace(data.path(), noteFormats(), thursdayMorning) {
     m_note.setWorkspace(&m_workspace);
     m_backlinks.setWorkspace(&m_workspace);
   }

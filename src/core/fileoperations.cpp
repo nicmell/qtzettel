@@ -4,6 +4,8 @@
 #include <StorageKit/FileInfo.h>
 
 #include <QCoreApplication>
+#include <QDir>
+#include <QFileInfo>
 #include <QIODevice>
 #include <QList>
 #include <QRandomGenerator>
@@ -217,4 +219,9 @@ std::expected<void, QString> removeTree(StorageKit::Dir &dir,
     }
   }
   return {};
+}
+
+bool isSymbolicLink(const QUrl &root, const QString &path) {
+  return root.isLocalFile() &&
+         QFileInfo(QDir(root.toLocalFile()).filePath(path)).isSymLink();
 }

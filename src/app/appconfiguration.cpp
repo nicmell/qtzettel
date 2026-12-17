@@ -342,7 +342,7 @@ void AppConfiguration::setAttributeKeys(const QStringList &keys) {
   Q_EMIT attributeKeysChanged();
 }
 
-NoteOrder AppConfiguration::noteOrder() const {
+DocumentOrder AppConfiguration::noteOrder() const {
   return {.key = coreKeyOf(m_sortKey),
           .direction =
               m_sortDescending ? Qt::DescendingOrder : Qt::AscendingOrder};

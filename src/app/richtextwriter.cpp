@@ -1,7 +1,5 @@
 #include "richtextwriter.h"
 
-#include "notemetadata.h"
-
 #include <QByteArray>
 
 #include <algorithm>

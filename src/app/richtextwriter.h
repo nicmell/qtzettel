@@ -2,7 +2,7 @@
 
 #include "linkresolver.h"
 #include "markdowndocument.h"
-#include "textvariables.h"
+#include "notevariables.h"
 
 #include <QColor>
 #include <QHash>

@@ -21,7 +21,7 @@ QVariant NoteLinkModel::data(const QModelIndex &index, int role) const {
                              CheckIndexOption::ParentIsInvalid)) {
     return {};
   }
-  const IndexedNote &note = m_notes.at(index.row());
+  const IndexedDocument &note = m_notes.at(index.row());
   switch (role) {
   case PathRole:
     return note.path;
@@ -46,38 +46,39 @@ void NoteLinkModel::load() {
     return;
   }
   fetch(*workspace())
-      .then(this, [this, load](
-                      const std::expected<QList<IndexedNote>, QString> &notes) {
-        if (!isLatest(load)) {
-          return;
-        }
-        beginResetModel();
-        m_notes = notes.value_or(QList<IndexedNote>());
-        endResetModel();
-        Q_EMIT countChanged();
-        if (!notes) {
-          Q_EMIT failed(notes.error());
-        }
-      });
+      .then(this,
+            [this, load](
+                const std::expected<QList<IndexedDocument>, QString> &notes) {
+              if (!isLatest(load)) {
+                return;
+              }
+              beginResetModel();
+              m_notes = notes.value_or(QList<IndexedDocument>());
+              endResetModel();
+              Q_EMIT countChanged();
+              if (!notes) {
+                Q_EMIT failed(notes.error());
+              }
+            });
 }
 
 RecentNotesModel::RecentNotesModel(QObject *parent) : NoteLinkModel(parent) {}
 
-QFuture<std::expected<QList<IndexedNote>, QString>>
+QFuture<std::expected<QList<IndexedDocument>, QString>>
 RecentNotesModel::fetch(Workspace &workspace) {
   return workspace.recentNotes(shownNotes);
 }
 
 BookmarkModel::BookmarkModel(QObject *parent) : NoteLinkModel(parent) {}
 
-QFuture<std::expected<QList<IndexedNote>, QString>>
+QFuture<std::expected<QList<IndexedDocument>, QString>>
 BookmarkModel::fetch(Workspace &workspace) {
   return workspace.bookmarkedNotes();
 }
 
 BacklinkModel::BacklinkModel(QObject *parent) : NoteLinkModel(parent) {}
 
-QFuture<std::expected<QList<IndexedNote>, QString>>
+QFuture<std::expected<QList<IndexedDocument>, QString>>
 BacklinkModel::fetch(Workspace &workspace) {
   return workspace.backlinks(workspace.notePath());
 }

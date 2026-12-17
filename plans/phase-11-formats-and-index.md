@@ -176,9 +176,20 @@ qtzettel_add_format(csv
 - `TextFile` holds `lineEnding`, `byteOrderMark`, `lossless` and `mixedLineEndings`.
   `decodeText(bytes)` gives a text with LF line ends and its `TextFile`. `encodeText(text, file)`
   gives the bytes.
-- The refusal of a file that is not lossless moves to the caller of `encodeText`, with its message.
+- The refusal of a file that is not lossless moves into `encodeText`, with its message. It returns
+  that error for a `TextFile` that is not lossless, and each caller gets it. The test
+  `fileThatASaveCannotKeepOpensReadOnly` moves to `tst_textfile` with its name and its rows. It makes
+  sure that `encodeText` refuses each row.
 - The name and the default text of a new note stay where the worker of `Workspace` can reach them:
   `newNoteName()` of `FileNames`, and a function `newNoteText()` next to `MarkdownFormat`.
+- A core function `createNote(FileStore &, NewNote, RepositoryProperties, now)` sits next to
+  `newNoteText()`. It takes the free name first, fills in `$filename$` of the default text with that
+  name, and then calls `create`. The worker and the four tests of a new note in `tst_filestore` call
+  it in place of `FileStore::createNote`.
+
+Decided by the lead on 2026-12-17, when step 35 stopped: these tests of version 1 change more than a
+name. The tests of a new note call `createNote()` of the core. The tests of a save pass the bytes of
+`encodeText()` and the stamp of `FileContent`. Each keeps its name, its rows and its checks.
 - `textvariables` splits. `replaceVariables()` with `TextVariables` stays in the core. The part with
   `NoteVariables` and `variableValue()` goes to `notevariables.{h,cpp}`, which phase 12 moves.
 

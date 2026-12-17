@@ -159,15 +159,15 @@ QHash<int, QByteArray> PickerModel::roleNames() const {
 
 void PickerModel::loadNotes(int load) {
   workspace()->allNotes().then(
-      this,
-      [this, load](const std::expected<QList<IndexedNote>, QString> &notes) {
+      this, [this, load](
+                const std::expected<QList<IndexedDocument>, QString> &notes) {
         if (!notes) {
           Q_EMIT failed(notes.error());
           return;
         }
         QList<Item> items;
         items.reserve(notes->size());
-        for (const IndexedNote &note : *notes) {
+        for (const IndexedDocument &note : *notes) {
           items.append({.text = note.title, .detail = note.path});
         }
         take(load, std::move(items));

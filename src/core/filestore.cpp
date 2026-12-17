@@ -1,17 +1,15 @@
-#include "notestore.h"
+#include "filestore.h"
 
 #include "filenames.h"
 #include "fileoperations.h"
-#include "textvariables.h"
 
 #include <StorageKit/File.h>
 
 #include <QCryptographicHash>
 #include <QDir>
 #include <QList>
-#include <QStringDecoder>
-#include <QStringEncoder>
 
+#include <algorithm>
 #include <ranges>
 #include <utility>
 
@@ -19,53 +17,15 @@ using namespace Qt::StringLiterals;
 
 namespace {
 
+// A file that appears at each free name stops a create after this many.
+constexpr int maxCreateAttempts = 100;
+
 QByteArray hashOf(QByteArrayView bytes) {
   return QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
 }
 
-// `text` in the encoding of `byteOrderMark`, after that mark. With no mark,
-// UTF-8.
-QByteArray encodedAs(QString text,
-                     std::optional<QStringConverter::Encoding> byteOrderMark) {
-  if (byteOrderMark) {
-    text.prepend(QChar(QChar::ByteOrderMark));
-  }
-  QStringEncoder encoder(byteOrderMark.value_or(QStringConverter::Utf8));
-  return encoder.encode(text);
-}
-
-QByteArray encoded(QStringView text, const NoteFile &file) {
-  QString lines = text.toString();
-  if (file.lineEnding == LineEnding::CrLf) {
-    lines.replace(u'\n', u"\r\n"_s);
-  }
-  return encodedAs(std::move(lines), file.byteOrderMark);
-}
-
-Note decoded(QByteArrayView bytes, const NoteStamp &stamp) {
-  const std::optional<QStringConverter::Encoding> byteOrderMark =
-      QStringConverter::encodingForData(bytes);
-  QStringDecoder decoder(byteOrderMark.value_or(QStringConverter::Utf8),
-                         QStringDecoder::Flag::Stateless);
-  const QString raw = decoder.decode(bytes);
-  const qsizetype newline = raw.indexOf(u'\n');
-  const bool crlf = newline > 0 && raw.at(newline - 1) == u'\r';
-  QString text = raw;
-  text.replace(u"\r\n"_s, u"\n"_s);
-  NoteFile file{.stamp = stamp,
-                .lineEnding = crlf ? LineEnding::CrLf : LineEnding::Lf,
-                .byteOrderMark = byteOrderMark,
-                .lossless = true,
-                .mixedLineEndings = false};
-  // A save gives each line the ending of the first one.
-  file.lossless = encoded(text, file) == bytes;
-  file.mixedLineEndings =
-      !file.lossless && encodedAs(raw, byteOrderMark) == bytes;
-  return {.text = text, .file = file};
-}
-
 bool changedSince(const StorageKit::Dir &root, const QString &path,
-                  const NoteStamp &stamp) {
+                  const FileStamp &stamp) {
   const StorageKit::FileInfo info = StorageKit::File(root, path).fileInfo();
   if (!info.isFile()) {
     return true;
@@ -148,7 +108,7 @@ public:
           StorageKit::File(m_to, file.target).fileInfo();
       if (!info.isFile() || info.size() != file.sourceSize) {
         return std::unexpected(
-            NoteStore::tr("The copy %1 is missing or short").arg(file.target));
+            FileStore::tr("The copy %1 is missing or short").arg(file.target));
       }
     }
     return {};
@@ -177,6 +137,9 @@ public:
     return kept;
   }
 
+  // The symbolic links that the copy left out.
+  [[nodiscard]] const QStringList &links() const { return m_links; }
+
   void undo() {
     // Best effort: the sources stay as they were.
     for (const CopiedFile &file : std::as_const(m_files)) {
@@ -200,6 +163,10 @@ private:
     QList<Transfer> pending{transfer};
     while (!pending.isEmpty()) {
       const Transfer next = pending.takeLast();
+      if (isSymbolicLink(m_from.rootUrl(), next.source)) {
+        m_links.append(next.source);
+        continue;
+      }
       const StorageKit::FileInfo entry =
           StorageKit::File(m_from, next.source).fileInfo();
       if (!entry.isDir()) {
@@ -223,11 +190,11 @@ private:
     StorageKit::Dir folder = m_from;
     if (!entry.isReadable() || !folder.cd(transfer.source)) {
       return std::unexpected(
-          NoteStore::tr("Could not read the folder %1").arg(transfer.source));
+          FileStore::tr("Could not read the folder %1").arg(transfer.source));
     }
     if (!m_to.mkdir(transfer.target)) {
       return std::unexpected(
-          NoteStore::tr("Could not make the folder %1").arg(transfer.target));
+          FileStore::tr("Could not make the folder %1").arg(transfer.target));
     }
     m_folders.append(transfer);
     const StorageKit::FileInfoList entries = folder.entryInfoList();
@@ -263,6 +230,7 @@ private:
   QList<CopiedFile> m_files;
   // Each folder that the copy made, parents before their content.
   QList<Transfer> m_folders;
+  QStringList m_links;
 };
 
 std::expected<QStringList, QString> moveInside(StorageKit::Dir &root,
@@ -283,11 +251,25 @@ std::expected<QStringList, QString> moveInside(StorageKit::Dir &root,
         folder, names->takeFreeName(StorageKit::File(root, path).fileInfo()));
     if (!root.rename(path, target)) {
       return std::unexpected(
-          NoteStore::tr("Could not move %1 to %2").arg(path, target));
+          FileStore::tr("Could not move %1 to %2").arg(path, target));
     }
     moved.append(target);
   }
   return moved;
+}
+
+// A copy leaves out a symbolic link, so a selected link would get lost.
+std::expected<void, QString> checkNoLinks(const StorageKit::Dir &root,
+                                          const QStringList &paths) {
+  for (const QString &path : paths) {
+    if (isSymbolicLink(root.rootUrl(), path)) {
+      return std::unexpected(
+          FileStore::tr("%1 is a symbolic link, and the app does not copy "
+                        "symbolic links")
+              .arg(path));
+    }
+  }
+  return {};
 }
 
 bool shareRoot(const StorageKit::Dir &left, const StorageKit::Dir &right) {
@@ -301,7 +283,7 @@ std::expected<void, QString> checkTarget(const QStringList &paths,
   for (const QString &path : paths) {
     if (isWithin(folder, path)) {
       return std::unexpected(
-          NoteStore::tr("%1 cannot go into itself or into a folder inside it")
+          FileStore::tr("%1 cannot go into itself or into a folder inside it")
               .arg(path));
     }
   }
@@ -310,13 +292,14 @@ std::expected<void, QString> checkTarget(const QStringList &paths,
 
 } // namespace
 
-NoteStore::NoteStore(const QUrl &root, RepositoryProperties properties,
+FileStore::FileStore(const QUrl &root, const FormatRegistry &formats,
                      Clock clock)
-    : m_root(root), m_properties(std::move(properties)),
-      m_clock(std::move(clock)) {}
+    : m_root(root), m_formats(&formats), m_clock(std::move(clock)) {}
+
+const FormatRegistry &FileStore::formats() const { return *m_formats; }
 
 std::expected<StorageKit::FileInfoList, QString>
-NoteStore::list(const QString &folder) const {
+FileStore::list(const QString &folder) const {
   StorageKit::Dir dir = m_root;
   if (!dir.cd(folder) || !dir.exists()) {
     return std::unexpected(tr("The folder \"%1\" does not exist").arg(folder));
@@ -324,31 +307,25 @@ NoteStore::list(const QString &folder) const {
   return dir.entryInfoList({}, QDir::Files | QDir::Dirs);
 }
 
-std::expected<Note, QString> NoteStore::read(const QString &path) const {
+std::expected<FileContent, QString> FileStore::read(const QString &path) const {
   const StorageKit::FileInfo info = StorageKit::File(m_root, path).fileInfo();
   if (!info.isFile()) {
-    return std::unexpected(tr("No note at %1").arg(path));
+    return std::unexpected(tr("No file at %1").arg(path));
   }
-  const auto bytes = readFile(m_root, path);
+  auto bytes = readFile(m_root, path);
   if (!bytes) {
     return std::unexpected(bytes.error());
   }
-  return decoded(*bytes, {.size = bytes->size(),
-                          .modified = info.lastModified(),
-                          .hash = hashOf(*bytes)});
+  const FileStamp stamp{.size = bytes->size(),
+                        .modified = info.lastModified(),
+                        .hash = hashOf(*bytes)};
+  return FileContent{.bytes = *std::move(bytes), .stamp = stamp};
 }
 
-std::expected<std::variant<NoteStamp, ConflictCopy>, QString>
-NoteStore::save(const QString &path, QStringView text, const NoteFile &file) {
-  if (!file.lossless) {
-    return std::unexpected(
-        file.mixedLineEndings
-            ? tr("%1 ends its lines in different ways, so it is read-only")
-                  .arg(path)
-            : tr("%1 is not valid text, so it is read-only").arg(path));
-  }
-  const QByteArray bytes = encoded(text, file);
-  if (changedSince(m_root, path, file.stamp)) {
+std::expected<std::variant<FileStamp, ConflictCopy>, QString>
+FileStore::save(const QString &path, QByteArrayView bytes,
+                const FileStamp &stamp) {
+  if (changedSince(m_root, path, stamp)) {
     const QString folder = parentOf(path);
     if (const auto made = makeFolders(m_root, folder); !made) {
       return std::unexpected(made.error());
@@ -373,37 +350,40 @@ NoteStore::save(const QString &path, QStringView text, const NoteFile &file) {
   if (!modified) {
     return std::unexpected(modified.error());
   }
-  return NoteStamp{
+  return FileStamp{
       .size = bytes.size(), .modified = *modified, .hash = hashOf(bytes)};
 }
 
-std::expected<QString, QString>
-NoteStore::createNote(const NewNote &note, const std::optional<QString> &text) {
-  if (note.title.trimmed().isEmpty() && m_properties.dateFormat.isEmpty()) {
-    return std::unexpected(tr("A new note needs a title"));
-  }
-  auto names = FileNames::inFolder(m_root, note.folder);
+std::expected<QString, QString> FileStore::create(const QString &folder,
+                                                  const QString &fileName,
+                                                  QByteArrayView bytes) {
+  auto names = FileNames::inFolder(m_root, folder);
   if (!names) {
     return std::unexpected(names.error());
   }
-  const QDateTime now = m_clock();
-  const NewNoteName name =
-      FileNames::newNoteName(note.title, m_properties, now);
-  QString path = pathIn(note.folder, names->takeFileName(name.fileName));
-  const QString content = text ? *text
-                               : replaceVariables(m_properties.defaultText,
-                                                  {.title = note.title,
-                                                   .id = name.id,
-                                                   .fileName = nameOf(path),
-                                                   .now = now});
-  if (const auto written = safeWrite(m_root, path, content.toUtf8());
-      !written) {
-    return std::unexpected(written.error());
+  for (int attempt = 0; attempt < maxCreateAttempts; ++attempt) {
+    QString path = pathIn(folder, names->takeFileName(fileName));
+    StorageKit::File file(m_root, path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+      if (file.exists()) {
+        continue;
+      }
+      return std::unexpected(
+          tr("Could not make the file %1: %2").arg(path, file.errorString()));
+    }
+    file.close();
+    if (const auto written = safeWrite(m_root, path, bytes); !written) {
+      // Best effort: the empty file is ours.
+      m_root.remove(path);
+      return std::unexpected(written.error());
+    }
+    return path;
   }
-  return path;
+  return std::unexpected(
+      tr("%1 has no free name for %2").arg(folder, fileName));
 }
 
-std::expected<QString, QString> NoteStore::rename(const Renaming &renaming) {
+std::expected<QString, QString> FileStore::rename(const Renaming &renaming) {
   const StorageKit::FileInfo entry =
       StorageKit::File(m_root, renaming.path).fileInfo();
   if (!entry.exists()) {
@@ -413,7 +393,8 @@ std::expected<QString, QString> NoteStore::rename(const Renaming &renaming) {
     return std::unexpected(
         tr("The new name of %1 is empty").arg(renaming.path));
   }
-  const QString newName = FileNames::typedName(entry, renaming.newName);
+  const QString newName =
+      FileNames::typedName(entry, renaming.newName, *m_formats);
   const QString folder = parentOf(renaming.path);
   const auto names = FileNames::inFolder(m_root, folder);
   if (!names) {
@@ -433,7 +414,7 @@ std::expected<QString, QString> NoteStore::rename(const Renaming &renaming) {
   return pathIn(folder, newName);
 }
 
-std::expected<QString, QString> NoteStore::makeFolder(const NewFolder &folder) {
+std::expected<QString, QString> FileStore::makeFolder(const NewFolder &folder) {
   if (folder.name.trimmed().isEmpty()) {
     return std::unexpected(tr("A new folder needs a name"));
   }
@@ -454,12 +435,15 @@ std::expected<QString, QString> NoteStore::makeFolder(const NewFolder &folder) {
 }
 
 std::expected<QStringList, QString>
-NoteStore::copy(const QStringList &paths, NoteStore &target,
+FileStore::copy(const QStringList &paths, FileStore &target,
                 const QString &folder) const {
   if (shareRoot(m_root, target.m_root)) {
     if (const auto checked = checkTarget(paths, folder); !checked) {
       return std::unexpected(checked.error());
     }
+  }
+  if (const auto checked = checkNoLinks(m_root, paths); !checked) {
+    return std::unexpected(checked.error());
   }
   const auto transfers = transfersInto(target.m_root, folder, m_root, paths);
   if (!transfers) {
@@ -472,14 +456,17 @@ NoteStore::copy(const QStringList &paths, NoteStore &target,
   return targetsOf(*transfers);
 }
 
-std::expected<QStringList, QString> NoteStore::move(const QStringList &paths,
-                                                    NoteStore &target,
+std::expected<QStringList, QString> FileStore::move(const QStringList &paths,
+                                                    FileStore &target,
                                                     const QString &folder) {
   if (shareRoot(m_root, target.m_root)) {
     if (const auto checked = checkTarget(paths, folder); !checked) {
       return std::unexpected(checked.error());
     }
     return moveInside(m_root, paths, folder);
+  }
+  if (const auto checked = checkNoLinks(m_root, paths); !checked) {
+    return std::unexpected(checked.error());
   }
   const auto transfers = transfersInto(target.m_root, folder, m_root, paths);
   if (!transfers) {
@@ -493,15 +480,31 @@ std::expected<QStringList, QString> NoteStore::move(const QStringList &paths,
     tree.undo();
     return std::unexpected(verified.error());
   }
-  if (const QStringList kept = tree.removeSources(); !kept.isEmpty()) {
-    return std::unexpected(
-        tr("The move copied everything, but these changed or could not be "
-           "removed, so they stay: %1")
+  const QStringList &links = tree.links();
+  QStringList kept = tree.removeSources();
+  // A folder that holds a link stays because of the link.
+  kept.removeIf([&links](const QString &path) {
+    return std::ranges::any_of(
+        links, [&path](const QString &link) { return isWithin(link, path); });
+  });
+  QStringList problems;
+  if (!links.isEmpty()) {
+    problems.append(
+        tr("The app does not copy symbolic links, so these stay: %1")
+            .arg(links.join(u", "_s)));
+  }
+  if (!kept.isEmpty()) {
+    problems.append(
+        tr("The move copied everything else, but these changed or could not "
+           "be removed, so they stay: %1")
             .arg(kept.join(u", "_s)));
+  }
+  if (!problems.isEmpty()) {
+    return std::unexpected(problems.join(u'\n'));
   }
   return targetsOf(*transfers);
 }
 
-std::expected<void, QString> NoteStore::removeTree(const QString &path) {
+std::expected<void, QString> FileStore::removeTree(const QString &path) {
   return ::removeTree(m_root, path);
 }

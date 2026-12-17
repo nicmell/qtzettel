@@ -1,8 +1,13 @@
 qt_add_library(qtzettel_core STATIC
     apppaths.cpp apppaths.h
     clock.h
+    documentfacts.h
+    documentformat.cpp documentformat.h
+    documentindex.cpp documentindex.h
     fileoperations.cpp fileoperations.h
     filenames.cpp filenames.h
+    filestore.cpp filestore.h
+    formatregistry.cpp formatregistry.h
     frontmatter.cpp frontmatter.h
     gitcredentials.cpp gitcredentials.h
     githubclient.cpp githubclient.h
@@ -15,10 +20,10 @@ qt_add_library(qtzettel_core STATIC
     linkresolver.cpp linkresolver.h
     localstate.cpp localstate.h
     markdowndocument.h
+    markdownformat.cpp markdownformat.h
     markdownparser.cpp markdownparser.h
-    noteindex.cpp noteindex.h
     notemetadata.cpp notemetadata.h
-    notestore.cpp notestore.h
+    notevariables.cpp notevariables.h
     recyclebin.cpp recyclebin.h
     remoteurl.cpp remoteurl.h
     repository.h
@@ -31,6 +36,7 @@ qt_add_library(qtzettel_core STATIC
     sqlconnection.cpp sqlconnection.h
     tasks.cpp tasks.h
     textkey.h
+    textfile.cpp textfile.h
     textops.cpp textops.h
     textvariables.cpp textvariables.h
     timer.cpp timer.h

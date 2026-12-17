@@ -171,3 +171,26 @@ std::optional<NoteHeading> findHeading(const QList<NoteHeading> &headings,
   }
   return *found;
 }
+
+bool hasUriScheme(QStringView target) {
+  const auto isAsciiLetter = [](QChar character) {
+    return (character >= u'a' && character <= u'z') ||
+           (character >= u'A' && character <= u'Z');
+  };
+  if (target.isEmpty() || !isAsciiLetter(target.front())) {
+    return false;
+  }
+  // RFC 3986: a letter, then letters, digits, +, - and ., then a colon.
+  for (const QChar character : target.sliced(1)) {
+    if (character == u':') {
+      return true;
+    }
+    const bool schemeCharacter =
+        isAsciiLetter(character) || (character >= u'0' && character <= u'9') ||
+        character == u'+' || character == u'-' || character == u'.';
+    if (!schemeCharacter) {
+      return false;
+    }
+  }
+  return false;
+}

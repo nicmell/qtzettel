@@ -1,6 +1,6 @@
 #pragma once
 
-#include "noteindex.h"
+#include "documentindex.h"
 #include "workspace.h"
 #include "workspacemodel.h"
 

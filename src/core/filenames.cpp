@@ -3,18 +3,11 @@
 #include "fileoperations.h"
 #include "textkey.h"
 
-#include <algorithm>
-#include <array>
-
 using namespace Qt::StringLiterals;
 
 namespace {
 
 constexpr QStringView forbiddenCharacters = u"/\\<>:\"|?*%";
-
-constexpr auto noteExtensions =
-    std::to_array<QStringView>({u"md", u"txt", u"text", u"mkd", u"mdwn",
-                                u"mdown", u"mdtxt", u"mdtext", u"markdown"});
 
 // A file name split before the dot of its extension. A name that starts with
 // its only dot has no extension.
@@ -29,11 +22,6 @@ SplitName split(QStringView name) {
     return {.stem = name, .suffix = {}};
   }
   return {.stem = name.first(dot), .suffix = name.sliced(dot)};
-}
-
-QStringView extensionOf(QStringView name) {
-  const QStringView suffix = split(name).suffix;
-  return suffix.isEmpty() ? suffix : suffix.sliced(1);
 }
 
 } // namespace
@@ -101,14 +89,9 @@ QString FileNames::replaceForbidden(QStringView name) {
 
 QStringView FileNames::stemOf(QStringView name) { return split(name).stem; }
 
-bool FileNames::isNoteExtension(QStringView extension) {
-  return std::ranges::any_of(noteExtensions, [extension](QStringView known) {
-    return extension.compare(known, Qt::CaseInsensitive) == 0;
-  });
-}
-
-bool FileNames::isNoteName(QStringView name) {
-  return isNoteExtension(extensionOf(name));
+QStringView FileNames::extensionOf(QStringView name) {
+  const QStringView suffix = split(name).suffix;
+  return suffix.isEmpty() ? suffix : suffix.sliced(1);
 }
 
 NewNoteName FileNames::newNoteName(QStringView title,
@@ -132,9 +115,10 @@ QString FileNames::conflictCopyName(QStringView name, const QDateTime &now) {
 }
 
 QString FileNames::typedName(const StorageKit::FileInfo &entry,
-                             QStringView typed) {
+                             QStringView typed, const FormatRegistry &formats) {
   QString name = replaceForbidden(typed);
-  if (entry.isFile() && isNoteName(entry.fileName()) && !isNoteName(name)) {
+  if (entry.isFile() && formats.formatOf(entry.fileName()) != nullptr &&
+      formats.formatOf(name) == nullptr) {
     name += u'.';
     name += extensionOf(entry.fileName());
   }

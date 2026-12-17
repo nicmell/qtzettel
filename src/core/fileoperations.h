@@ -7,6 +7,7 @@
 #include <QDateTime>
 #include <QString>
 #include <QStringView>
+#include <QUrl>
 
 #include <expected>
 
@@ -21,6 +22,10 @@ bool isWithin(QStringView path, QStringView folder);
 // ext4. `stem` loses whole characters at its end. APFS allows 255 UTF-16
 // units, which 255 bytes never pass (measured on macOS 26).
 QString fittedName(QStringView stem, QStringView suffix);
+
+// True for a symbolic link at `path` of a local `root`. StorageKit follows a
+// link, so a link `loop -> .` repeats its folder until ELOOP.
+bool isSymbolicLink(const QUrl &root, const QString &path);
 
 // The file work that StorageKit does not have. Each path is relative to the
 // current folder of `dir`.

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "apppaths.h"
+#include "noteformats.h"
 #include "repository.h"
 #include "repositoryregistry.h"
 #include "testhelpers.h"
@@ -33,7 +34,7 @@ public:
   // Adds a repository to the list of the data folder.
   [[nodiscard]] std::expected<Repository, QString>
   addRepository(const QString &title) const {
-    auto registry = RepositoryRegistry::load(AppPaths(path()));
+    auto registry = RepositoryRegistry::load(AppPaths(path()), noteFormats());
     if (!registry) {
       return std::unexpected(registry.error());
     }

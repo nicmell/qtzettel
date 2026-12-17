@@ -1,6 +1,7 @@
 #include "appconfiguration.h"
 #include "appdata.h"
 #include "apppaths.h"
+#include "noteformats.h"
 #include "notelistmodel.h"
 #include "repositoryconfig.h"
 #include "repositoryeditor.h"
@@ -53,7 +54,7 @@ void tst_RepositoryListModel::hiddenRepositoryLeavesTheSwitcher() {
   QVERIFY(data.isValid());
   QVERIFY(data.addRepository(u"Notes"_s));
   QVERIFY(data.addRepository(u"Archive"_s));
-  Workspace workspace(data.path(), thursdayMorning);
+  Workspace workspace(data.path(), noteFormats(), thursdayMorning);
   RepositoryListModel all;
   RepositoryListModel switcher;
   const QAbstractItemModelTester tester(&switcher);
@@ -77,7 +78,7 @@ void tst_RepositoryListModel::formRefusesATitleThatExists() {
   QVERIFY(data.addRepository(u"Notes"_s));
   const auto archive = data.addRepository(u"Archive"_s);
   QVERIFY2(archive, errorOf(archive).constData());
-  Workspace workspace(data.path(), thursdayMorning);
+  Workspace workspace(data.path(), noteFormats(), thursdayMorning);
   QTRY_VERIFY(!workspace.repositoryId().isEmpty());
   RepositoryEditor form;
   QSignalSpy saved(&form, &RepositoryEditor::saved);
@@ -100,7 +101,7 @@ void tst_RepositoryListModel::formWritesTheConfigurationOfTheRepository() {
   QVERIFY(data.isValid());
   const auto notes = data.addRepository(u"Notes"_s);
   QVERIFY2(notes, errorOf(notes).constData());
-  Workspace workspace(data.path(), thursdayMorning);
+  Workspace workspace(data.path(), noteFormats(), thursdayMorning);
   QTRY_VERIFY(!workspace.repositoryId().isEmpty());
   RepositoryEditor form;
   QSignalSpy saved(&form, &RepositoryEditor::saved);
@@ -128,7 +129,7 @@ void tst_RepositoryListModel::switchOfRepositoryResetsTheFolder() {
   QVERIFY2(archive, errorOf(archive).constData());
   QVERIFY(data.put(*notes, u"Projects/plan.md"_s, "# Plan\n"));
   QVERIFY(data.put(*archive, u"old.md"_s, "# Old\n"));
-  Workspace workspace(data.path(), thursdayMorning);
+  Workspace workspace(data.path(), noteFormats(), thursdayMorning);
   AppConfiguration configuration(data.configurationPath());
   NoteListModel list;
   list.setConfiguration(&configuration);
@@ -156,7 +157,7 @@ void tst_RepositoryListModel::saveAfterAFailedLoadCreatesNothing() {
   const auto broken = data.addRepository(u"Broken"_s);
   QVERIFY2(broken, errorOf(broken).constData());
   QVERIFY(data.put(*broken, u".qtzettel/config.json"_s, "[1, 2]"));
-  Workspace workspace(data.path(), thursdayMorning);
+  Workspace workspace(data.path(), noteFormats(), thursdayMorning);
   QTRY_VERIFY(!workspace.repositoryId().isEmpty());
   RepositoryEditor form;
   QSignalSpy saved(&form, &RepositoryEditor::saved);
@@ -180,7 +181,7 @@ void tst_RepositoryListModel::failedSaveReportsItsErrorOnce() {
   QVERIFY(data.addRepository(u"Notes"_s));
   const auto archive = data.addRepository(u"Archive"_s);
   QVERIFY2(archive, errorOf(archive).constData());
-  Workspace workspace(data.path(), thursdayMorning);
+  Workspace workspace(data.path(), noteFormats(), thursdayMorning);
   QTRY_VERIFY(!workspace.repositoryId().isEmpty());
   RepositoryEditor form;
   QSignalSpy formFailures(&form, &RepositoryEditor::failed);

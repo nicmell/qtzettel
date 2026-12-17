@@ -3,6 +3,7 @@
 #include "appconfiguration.h"
 #include "appdata.h"
 #include "githubcontroller.h"
+#include "noteformats.h"
 #include "secretstore.h"
 #include "synccontroller.h"
 #include "syncservice.h"
@@ -39,7 +40,7 @@ public:
   // `gitHub` is the base URL of the API of GitHub.
   explicit App(const AppData &data,
                const QUrl &gitHub = QUrl(QStringLiteral("http://127.0.0.1:1")))
-      : m_workspace(data.path(), thursdayMorning),
+      : m_workspace(data.path(), noteFormats(), thursdayMorning),
         m_configuration(data.configurationPath()),
         m_service(SyncContext{.dataFolder = data.path(),
                               .host = &m_workspace,

@@ -1,6 +1,6 @@
+#include "documentindex.h"
 #include "indexfixture.h"
 #include "linkresolver.h"
-#include "noteindex.h"
 #include "notemetadata.h"
 #include "testhelpers.h"
 

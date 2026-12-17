@@ -1,6 +1,7 @@
 #include "appconfiguration.h"
 #include "appdata.h"
 #include "editorcontroller.h"
+#include "noteformats.h"
 #include "testhelpers.h"
 #include "workspace.h"
 
@@ -31,7 +32,7 @@ namespace {
 class Editing {
 public:
   explicit Editing(const AppData &data)
-      : m_workspace(data.path(), thursdayMorning),
+      : m_workspace(data.path(), noteFormats(), thursdayMorning),
         m_configuration(data.configurationPath()) {
     m_configuration.setAutoSavePause(20);
     m_component.setData("import QtQuick\nTextEdit {}"_ba, QUrl());
