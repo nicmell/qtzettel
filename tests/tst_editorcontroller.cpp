@@ -17,7 +17,9 @@
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickItem>
+#include <QQuickWindow>
 #include <QScopeGuard>
+#include <QSemaphore>
 #include <QSignalSpy>
 #include <QString>
 #include <QStringList>
@@ -79,6 +81,18 @@ public:
     return m_text ? m_text->property("text").toString() : QString();
   }
 
+  // Shows the TextEdit in a window, with the focus for the keys.
+  [[nodiscard]] QQuickWindow *showText() {
+    m_window = std::make_unique<QQuickWindow>();
+    m_text->setParentItem(m_window->contentItem());
+    m_window->show();
+    if (!QTest::qWaitForWindowExposed(m_window.get())) {
+      return nullptr;
+    }
+    m_text->forceActiveFocus();
+    return m_text->hasActiveFocus() ? m_window.get() : nullptr;
+  }
+
   // Types `text` at `position`, as the user does.
   bool type(int position, const QString &text) {
     return QMetaObject::invokeMethod(
@@ -91,6 +105,7 @@ private:
   NoteSession m_session;
   QQmlEngine m_engine;
   QQmlComponent m_component{&m_engine};
+  std::unique_ptr<QQuickWindow> m_window;
   std::unique_ptr<QQuickItem> m_text;
   EditorController m_controller;
 };
@@ -136,7 +151,8 @@ private Q_SLOTS:
   void textTypedBeforeARenameGoesToTheNewName();
   void textTypedBeforeAMoveGoesWithTheNote();
   void conflictCopyOfALeftNoteShowsAMessage();
-  void keyTypedDuringTheReadStaysOutOfTheNewNote();
+  void keyTypedDuringTheOpenGoesToTheShownNote();
+  void keyTypedDuringTheReadChangesNoNote();
   void saveWithABrokenConfigurationWritesTheNote();
   void failedReadOfTheNextNoteStaysOnTheNote();
   void largeNoteDrawsOnlyTheLinesThatShow();
@@ -508,7 +524,37 @@ void tst_EditorController::conflictCopyOfALeftNoteShowsAMessage() {
       copies.constFirst()));
 }
 
-void tst_EditorController::keyTypedDuringTheReadStaysOutOfTheNewNote() {
+void tst_EditorController::keyTypedDuringTheOpenGoesToTheShownNote() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "first\n"));
+  QVERIFY(data.put(*repository, u"b.md"_s, "second\n"));
+  Editing editing(data);
+  // The save of the change of document is the only one.
+  editing.configuration().setAutoSave(false);
+  QVERIFY(editing.open(u"a.md"_s));
+  QTRY_COMPARE(editing.shown(), u"first\n"_s);
+  QQuickWindow *window = editing.showText();
+  QVERIFY(window);
+  const auto pause = std::make_shared<QSemaphore>();
+  const auto resume = qScopeGuard([pause] { pause->release(); });
+  // The worker reads the index row of b.md after the key.
+  editing.workspace().runOnWorker([pause] { pause->acquire(); });
+  editing.workspace().setDocumentPath(u"b.md"_s);
+
+  QTest::keyClick(window, 'x');
+
+  pause->release();
+  QTRY_COMPARE(editing.session().path(), u"b.md"_s);
+  QVERIFY(workerIsIdle(editing.workspace()));
+  QCOMPARE(contentOf(data.filePath(*repository, u"a.md"_s)), "xfirst\n"_ba);
+  QCOMPARE(contentOf(data.filePath(*repository, u"b.md"_s)), "second\n"_ba);
+  QCOMPARE(conflictCopiesIn(data, *repository), QStringList());
+}
+
+void tst_EditorController::keyTypedDuringTheReadChangesNoNote() {
   const AppData data;
   QVERIFY(data.isValid());
   const auto repository = data.addRepository(u"Notes"_s);
@@ -520,24 +566,21 @@ void tst_EditorController::keyTypedDuringTheReadStaysOutOfTheNewNote() {
   editing.configuration().setOpensInEditMode(true);
   QVERIFY(editing.open(u"a.md"_s));
   QTRY_COMPARE(editing.shown(), u"first\n"_s);
-  const QObject receiver;
-  bool typed = false;
-  // The key comes after the signal of the open of b.md, before the end of
-  // its read.
-  QObject::connect(&editing.workspace(), &Workspace::documentChanged, &receiver,
-                   [&editing, &typed] {
-                     if (!typed &&
-                         editing.workspace().documentPath() == u"b.md"_s) {
-                       typed = editing.type(0, u"key "_s);
-                     }
-                   });
-
+  QQuickWindow *window = editing.showText();
+  QVERIFY(window);
+  const auto pause = std::make_shared<QSemaphore>();
+  const auto resume = qScopeGuard([pause] { pause->release(); });
   editing.workspace().setDocumentPath(u"b.md"_s);
+  // The worker reads b.md after the key.
+  editing.workspace().runOnWorker([pause] { pause->acquire(); });
+  QTRY_COMPARE(editing.workspace().documentPath(), u"b.md"_s);
 
-  QTRY_VERIFY(typed);
-  QTRY_COMPARE(contentOf(data.filePath(*repository, u"a.md"_s)),
-               "key first\n"_ba);
+  QTest::keyClick(window, 'x');
+
+  pause->release();
+  QTRY_COMPARE(editing.shown(), u"second\n"_s);
   QVERIFY(workerIsIdle(editing.workspace()));
+  QCOMPARE(contentOf(data.filePath(*repository, u"a.md"_s)), "first\n"_ba);
   QCOMPARE(contentOf(data.filePath(*repository, u"b.md"_s)), "second\n"_ba);
   QCOMPARE(conflictCopiesIn(data, *repository), QStringList());
 }
