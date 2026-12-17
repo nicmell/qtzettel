@@ -119,6 +119,8 @@ private Q_SLOTS:
   void regexReplaceWithEmptyTextRemovesTheMatches();
   void textTypedDuringAConflictingSaveIsSaved();
   void textTypedDuringASwitchOfRepositoryStaysInItsRepository();
+  void textTypedBeforeARenameGoesToTheNewName();
+  void textTypedBeforeAMoveGoesWithTheNote();
   void conflictCopyOfALeftNoteShowsAMessage();
   void largeNoteDrawsOnlyTheLinesThatShow();
 };
@@ -409,6 +411,54 @@ void tst_EditorController::
   QCOMPARE(contentOf(data.filePath(*notes, u"note.md"_s)),
            "more typed first\n"_ba);
   QCOMPARE(QDir(data.filePath(*archive, {})).entryList(QDir::Files),
+           QStringList());
+}
+
+void tst_EditorController::textTypedBeforeARenameGoesToTheNewName() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "first\n"));
+  Editing editing(data);
+  editing.configuration().setAutoSave(false);
+  QVERIFY(editing.open(u"note.md"_s));
+  QTRY_COMPARE(editing.shown(), u"first\n"_s);
+  QVERIFY(editing.type(0, u"typed "_s));
+
+  editing.workspace().rename({.path = u"note.md"_s, .newName = u"renamed"_s});
+
+  QTRY_COMPARE(editing.workspace().notePath(), u"renamed.md"_s);
+  QVERIFY(workerIsIdle(editing.workspace()));
+  QCOMPARE(contentOf(data.filePath(*repository, u"renamed.md"_s)),
+           "typed first\n"_ba);
+  QCOMPARE(QDir(data.filePath(*repository, {})).entryList(QDir::Files),
+           QStringList{u"renamed.md"_s});
+}
+
+void tst_EditorController::textTypedBeforeAMoveGoesWithTheNote() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"Plans/note.md"_s, "first\n"));
+  QVERIFY(QDir().mkpath(data.filePath(*repository, u"Done"_s)));
+  Editing editing(data);
+  editing.configuration().setAutoSave(false);
+  QVERIFY(editing.open(u"Plans/note.md"_s));
+  QTRY_COMPARE(editing.shown(), u"first\n"_s);
+  QVERIFY(editing.type(0, u"typed "_s));
+
+  editing.workspace().transfer({.paths = {u"Plans/note.md"_s},
+                                .repository = repository->id,
+                                .folder = u"Done"_s,
+                                .mode = Transfer::Mode::Move});
+
+  QTRY_COMPARE(editing.workspace().notePath(), u"Done/note.md"_s);
+  QVERIFY(workerIsIdle(editing.workspace()));
+  QCOMPARE(contentOf(data.filePath(*repository, u"Done/note.md"_s)),
+           "typed first\n"_ba);
+  QCOMPARE(QDir(data.filePath(*repository, u"Plans"_s)).entryList(QDir::Files),
            QStringList());
 }
 
