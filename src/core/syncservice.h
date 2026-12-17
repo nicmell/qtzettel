@@ -67,6 +67,8 @@ struct SyncContext {
   TimerFactory timers;
   // Each report of progress of a sync, on the thread of the sync.
   std::function<void(QUuid, const GitProgress &)> progress;
+  // GitSyncOptions::formats of each sync.
+  const FormatRegistry *formats = nullptr;
 };
 
 // Runs the Git syncs of the repositories, one at a time for each repository,

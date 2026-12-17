@@ -10,6 +10,8 @@
 #include <QString>
 #include <QStringList>
 
+#include <optional>
+
 // The file that a format reads for the index.
 struct FactsSource {
   // With its extension.
@@ -25,8 +27,24 @@ struct FactsContext {
   TitleSource titleSource = TitleSource::Default;
 };
 
-// What the core asks a format of files. The worker thread of the workspace
-// calls it, and the formats hold no state, so a registry needs no lock.
+// The versions of a file that both sides of a sync changed or added.
+struct FileVersions {
+  // None when both sides added the file.
+  std::optional<QByteArray> ancestor;
+  QByteArray ours;
+  QByteArray theirs;
+};
+
+// A file that a format merged.
+struct MergedFile {
+  QByteArray bytes;
+  // True when the sync also writes `theirs` as a conflict copy.
+  bool keepsTheirs = false;
+};
+
+// What the core asks a format of files. The worker thread of the workspace and
+// the threads of the syncs call it, and the formats hold no state, so a
+// registry needs no lock.
 class DocumentFormat {
 public:
   DocumentFormat() = default;
@@ -50,4 +68,7 @@ public:
   // Gives facts also for broken content, with the file name as title.
   [[nodiscard]] virtual DocumentFacts
   readFacts(const FactsSource &source, const FactsContext &context) const = 0;
+  // The merge of a file in a sync. None: the sync merges the file by lines.
+  [[nodiscard]] virtual std::optional<MergedFile>
+  merged(const FileVersions &versions) const;
 };

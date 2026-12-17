@@ -47,7 +47,8 @@ int main(int argc, char *argv[]) {
                        .secrets = &secrets,
                        .clock = clock,
                        .timers = makeQtTimer,
-                       .progress = {}});
+                       .progress = {},
+                       .formats = &formats});
   SyncController sync(&workspace, &service, &secrets);
   AppConfiguration configuration(
       QDir(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation))
