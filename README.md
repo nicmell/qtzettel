@@ -223,7 +223,9 @@ fragment `search=<term>`, and the view starts the find with the first word of th
 the page or the find when its pages are there and the last place is back.
 
 Under 600 px, the bar of a PDF file keeps the page and Find, and its menu holds the zoom. With the
-zoom buttons on the bar, the menu button was at 334 to 382 px in a window of 360 px. The question
+zoom buttons on the bar, the menu button was at 334 to 382 px in a window of 360 px. At any width,
+the menu holds fit width, fit page, rotate and dark pages: with them on the bar, the title had no
+width at 800 and at 1280 px. It has 121 and 124 px now. The question
 of a web link shows the whole address in a label. A text field scrolls a long address to its end,
 so its host does not show.
 

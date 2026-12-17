@@ -201,6 +201,7 @@ DocumentView {
         DocumentAction {
             name: "pdfFitWidthButton"
             shown: view.ready
+            staysInMenu: true
             text: qsTr("Fit width")
             icon.source: "icons/arrows-out-line-horizontal.svg"
             onTriggered: view.setZoomMode(PdfViewState.FitWidth)
@@ -208,6 +209,7 @@ DocumentView {
         DocumentAction {
             name: "pdfFitPageButton"
             shown: view.ready
+            staysInMenu: true
             text: qsTr("Fit page")
             icon.source: "icons/corners-in.svg"
             onTriggered: view.setZoomMode(PdfViewState.FitPage)
@@ -215,6 +217,7 @@ DocumentView {
         DocumentAction {
             name: "pdfRotateButton"
             shown: view.ready
+            staysInMenu: true
             text: qsTr("Rotate")
             icon.source: "icons/arrow-clockwise.svg"
             onTriggered: view.rotate()
@@ -222,6 +225,7 @@ DocumentView {
         DocumentAction {
             name: "pdfDarkButton"
             shown: view.ready
+            staysInMenu: true
             text: pageState.dark ? qsTr("Light pages") : qsTr("Dark pages")
             icon.source: "icons/moon.svg"
             onTriggered: pageState.dark = !pageState.dark

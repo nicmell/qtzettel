@@ -997,6 +997,8 @@ private Q_SLOTS:
   void dialogsAreSheetsUnder600_data();
   void dialogsAreSheetsUnder600();
   void taskBoxStaysBetweenTheColumnAndItsText();
+  void documentBarFitsAtEachLook_data();
+  void documentBarFitsAtEachLook();
   void saveShots_data();
   void saveShots();
 
@@ -1068,6 +1070,63 @@ void tst_Screens::dialogsAreSheetsUnder600() {
   const QRectF rect = sceneRect(popups.constFirst());
   QCOMPARE(rect.left(), 0.0);
   QCOMPARE(rect.right(), static_cast<qreal>(window->width()));
+}
+
+void tst_Screens::documentBarFitsAtEachLook_data() {
+  QTest::addColumn<int>("screen");
+  QTest::addColumn<int>("look");
+  for (size_t index = 0; index < screens.size(); ++index) {
+    const QByteArray name(screens.at(index).name);
+    if (name != "viewer" && name != "image" && name != "table" &&
+        name != "pdf" && name != "pdf-find" && name != "pdf-link") {
+      continue;
+    }
+    for (size_t look = 0; look < looks.size(); ++look) {
+      const QByteArray row = name + '-' + QByteArray(looks.at(look).name);
+      QTest::newRow(row.constData())
+          << static_cast<int>(index) << static_cast<int>(look);
+    }
+  }
+}
+
+// Each control of the bar of a document is in the window, and from 600 px the
+// title has room for a few words.
+void tst_Screens::documentBarFitsAtEachLook() {
+  QFETCH(int, screen);
+  QFETCH(int, look);
+  const ScreenSpec &spec = screens.at(static_cast<size_t>(screen));
+  const Fixture fixture(spec.synced);
+  QVERIFY(fixture.isValid());
+  App app(fixture.data());
+  QQuickWindow *window =
+      showScreen(app, fixture, spec, looks.at(static_cast<size_t>(look)));
+  QVERIFY(window);
+  const auto *title = window->findChild<QQuickItem *>(u"documentTitle"_s);
+  QVERIFY(title);
+  QList<QQuickItem *> items{title->parentItem()};
+  for (qsizetype next = 0; next < items.size(); ++next) {
+    const QList<QQuickItem *> children = items.at(next)->childItems();
+    for (QQuickItem *child : children) {
+      if (child->isVisible() && child->width() > 0) {
+        items.append(child);
+      }
+    }
+  }
+
+  QStringList outside;
+  outside.reserve(items.size());
+  for (const QQuickItem *item : std::as_const(items)) {
+    const QRectF rect = sceneRect(item);
+    if (rect.left() < -0.5 || rect.right() > window->width() + 0.5) {
+      outside.append(u"%1 %2 from %3 to %4"_s.arg(
+          QString::fromLatin1(item->metaObject()->className()),
+          item->objectName(), QString::number(rect.left()),
+          QString::number(rect.right())));
+    }
+  }
+  QVERIFY2(outside.isEmpty(), qPrintable(outside.join(u"; "_s)));
+  QVERIFY2(window->width() < 600 || title->width() >= 96,
+           qPrintable(QString::number(title->width())));
 }
 
 // The box of a task sits between the left edge of the text column and its
