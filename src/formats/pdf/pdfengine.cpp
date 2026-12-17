@@ -56,7 +56,7 @@ PdfOpened opened(PdfEngine::Document &document, const PdfSource &source) {
     return {};
   }
   document.pdf.setPassword(source.password);
-  document.pdf.load(document.device.get());
+  PdfEngine::loadAlone(document.pdf, document.device.get());
   const PdfOpened::Status status = statusOf(document.pdf);
   if (status != PdfOpened::Status::Ready) {
     return {.status = status, .pageCount = 0, .firstPage = {}};
@@ -119,6 +119,12 @@ QFuture<PdfOpened> PdfEngine::load(int file, PdfSource source) {
         return opened(document != nullptr ? *document : documentFor(file),
                       read);
       });
+}
+
+void PdfEngine::loadAlone(QPdfDocument &pdf, QIODevice *device) {
+  static std::mutex loading;
+  const std::scoped_lock lock(loading);
+  pdf.load(device);
 }
 
 void PdfEngine::close(int file) {

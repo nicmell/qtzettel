@@ -46,6 +46,7 @@
 #include <QtClassHelperMacros>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
@@ -55,6 +56,7 @@
 #include <memory>
 #include <optional>
 #include <semaphore>
+#include <thread>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -331,6 +333,38 @@ bool eventsReturnAtOnceFor(std::chrono::milliseconds duration) {
   return true;
 }
 
+// The reads of readUntil().
+struct Reads {
+  std::atomic_int all = 0;
+  // With the preview "Locked".
+  std::atomic_int locked = 0;
+};
+
+// Reads `bytes` with PdfFormat, as the second pass does, until `stop`, with a
+// pause of 200 µs after each read.
+void readUntil(const std::atomic_bool &stop, const QByteArray &bytes,
+               Reads &reads) {
+  const PdfFormat format;
+  const std::atomic_bool cancelled = false;
+  while (!stop.load()) {
+    QBuffer file;
+    file.setData(bytes);
+    if (!file.open(QIODevice::ReadOnly)) {
+      return;
+    }
+    const DocumentFacts facts = format.readFacts({.fileName = u"file.pdf"_s,
+                                                  .modified = {},
+                                                  .file = &file,
+                                                  .cancelled = &cancelled},
+                                                 {});
+    if (facts.preview == u"Locked"_s) {
+      ++reads.locked;
+    }
+    ++reads.all;
+    std::this_thread::sleep_for(200us);
+  }
+}
+
 } // namespace
 
 class tst_PdfFile : public QObject {
@@ -359,6 +393,7 @@ private Q_SLOTS:
   void tenThousandMatchesAreNotMore();
   void pagesInViewGoBeforeTheOthers();
   void linksOfAPageThatLeftDoNotCome();
+  void loadsAtOnceKeepTheirErrors();
 };
 
 void tst_PdfFile::init() { QTest::failOnWarning(); }
@@ -1011,6 +1046,50 @@ void tst_PdfFile::linksOfAPageThatLeftDoNotCome() {
                    .value<QList<PdfLinkArea>>()
                    .size(),
                2);
+}
+
+void tst_PdfFile::loadsAtOnceKeepTheirErrors() {
+  const QByteArray locked = resource(u"locked.pdf"_s);
+  const QByteArray whole = grayPdf(3);
+  const QByteArray broken = whole.first(whole.size() / 2);
+  QVERIFY(!locked.isEmpty());
+  std::atomic_bool stop = false;
+  Reads reads;
+  // The second pass reads broken files. Four readers with a pause: with one
+  // reader, none of 13,000 loads of the engine got the error of a read
+  // (2026-12-18).
+  std::array<std::thread, 4> passes;
+  for (std::thread &pass : passes) {
+    pass = std::thread(
+        [&stop, &broken, &reads] { readUntil(stop, broken, reads); });
+  }
+  // A view opens a locked file again and again.
+  const PdfFile view;
+  int loads = 0;
+  int notLocked = 0;
+  QElapsedTimer timer;
+  timer.start();
+  while (timer.durationElapsed() < 1s) {
+    QFuture<PdfOpened> opened = PdfEngine::instance()->load(
+        view.number(), {.bytes = locked, .url = {}, .password = {}});
+    opened.waitForFinished();
+    if (opened.result().status != PdfOpened::Status::NeedsPassword) {
+      ++notLocked;
+    }
+    ++loads;
+  }
+  stop = true;
+  for (std::thread &pass : passes) {
+    pass.join();
+  }
+
+  QVERIFY2(notLocked == 0 && reads.locked == 0,
+           qPrintable(
+               u"%1 of %2 loads of the locked file were not locked, "
+               u"%3 of %4 reads of the broken file were locked"_s.arg(notLocked)
+                   .arg(loads)
+                   .arg(reads.locked.load())
+                   .arg(reads.all.load())));
 }
 
 QTEST_MAIN(tst_PdfFile)

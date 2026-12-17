@@ -1,6 +1,7 @@
 #include "pdfformat.h"
 
 #include "filenames.h"
+#include "pdfengine.h"
 
 #include <QPdfDocument>
 #include <QPdfSelection>
@@ -45,13 +46,7 @@ DocumentFacts PdfFormat::readFacts(const FactsSource &source,
   DocumentFacts facts;
   facts.title = FileNames::stemOf(source.fileName).toString();
   QPdfDocument pdf;
-  pdf.load(source.file);
-  // A load of the engine can give its error to this one: README.md, "Second
-  // pass".
-  if (pdf.status() != QPdfDocument::Status::Ready) {
-    pdf.close();
-    pdf.load(source.file);
-  }
+  PdfEngine::loadAlone(pdf, source.file);
   if (isLocked(pdf.error())) {
     facts.preview = tr("Locked");
     return facts;

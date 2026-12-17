@@ -123,6 +123,9 @@ public:
   }
   // Loads `source` into the document of `file`, which the first load makes.
   [[nodiscard]] QFuture<PdfOpened> load(int file, PdfSource source);
+  // Loads `device` into `pdf` while no other call of it loads. Each load of
+  // the process goes through it: README.md, "PDF".
+  static void loadAlone(QPdfDocument &pdf, QIODevice *device);
   // Removes the document of `file`, after the tasks of the lane Visible that
   // came before.
   void close(int file);

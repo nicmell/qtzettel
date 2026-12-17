@@ -193,6 +193,15 @@ The engine sleeps for 1 ms after each task of a file that has a document before 
 so that another thread also gets the lock. A task of a file with no document calls no function of
 Qt PDF, so it gets no pause.
 
+Qt PDF reads the error of a failed load from a state of the process, after it lets its lock go
+(`updateLastError()` in `qpdfdocument.cpp`). So two loads at once can swap their errors: a locked
+file shows as damaged, or a damaged file asks for a password. `PdfEngine::loadAlone()` holds a
+lock of its own for the time of a load, and each load of the app goes through it, in the engine
+and in the second pass. Measured on 2026-12-18, four threads read damaged files while the engine
+loaded a locked file for 1 s. Without that lock, 1 to 9 of about 680 loads of the engine gave no
+password question, and 1 to 6 of about 11,000 reads gave "Locked", in each of 10 runs. With it,
+none did, and the engine made about 715 loads.
+
 `qAddPostRoutine()` destroys the engine at the end of the `QApplication`, after the QML engine. A
 static object goes after the lock of Qt PDF, which is a static object too. The last `QPdfDocument`
 then uses a lock that is gone.
@@ -249,12 +258,10 @@ destructor of `Workspace` waits for each read that still runs, also for a read t
 stopped. A read uses its format, and `main.cpp` destroys the formats before the end of the global
 thread pool.
 
-`PdfFormat::readFacts()` loads the file in its own `QPdfDocument` on the thread of the pass. It
-pauses for 1 ms after each page, so that the engine also gets the lock of Qt PDF, and it stops
-between two pages when the read is cancelled. Qt PDF reads the error of a load from a state of the
-process after it lets its lock go. So a load in the engine can give its error to a load of the
-pass, and the pass loads a file one more time before it stores it as broken or locked. A file with
-a password gets its name and the preview "Locked", and does not stay pending.
+`PdfFormat::readFacts()` loads the file in its own `QPdfDocument` on the thread of the pass,
+through `PdfEngine::loadAlone()`: "PDF". It pauses for 1 ms after each page, so that the engine
+also gets the lock of Qt PDF, and it stops between two pages when the read is cancelled. A file
+with a password gets its name and the preview "Locked", and does not stay pending.
 
 ## Measures
 
