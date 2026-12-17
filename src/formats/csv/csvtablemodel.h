@@ -101,6 +101,8 @@ public:
 
   // The letters of `column`, from A.
   [[nodiscard]] static QString letters(int column);
+  // The runs of `items`, which are sorted, from the first one.
+  [[nodiscard]] static QList<CsvRange> runsOf(const QList<int> &items);
 
   [[nodiscard]] bool canUndo() const { return !m_undo.isEmpty(); }
   [[nodiscard]] bool canRedo() const { return !m_redo.isEmpty(); }

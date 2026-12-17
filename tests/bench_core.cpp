@@ -625,6 +625,22 @@ bool measureTableView(const BenchData &data) {
   }
   report(u"one edit of a cell with its save, to the file"_s,
          milliseconds(elapsedMs(timer)));
+  timer.start();
+  session->selectAll();
+  if (!waitFrame(window)) {
+    return false;
+  }
+  report(u"Select All, to the next frame"_s, milliseconds(elapsedMs(timer)));
+  timer.start();
+  session->copy();
+  report(u"Copy of all the rows"_s, milliseconds(elapsedMs(timer)));
+  timer.start();
+  session->deleteRows();
+  if (!waitFrame(window)) {
+    return false;
+  }
+  report(u"Delete rows of all the rows, to the next frame"_s,
+         milliseconds(elapsedMs(timer)));
   return true;
 }
 

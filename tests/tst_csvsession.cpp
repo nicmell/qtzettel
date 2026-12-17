@@ -15,6 +15,7 @@
 #include <QDate>
 #include <QDateTime>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFileInfo>
 #include <QFuture>
 #include <QGuiApplication>
@@ -184,6 +185,7 @@ private Q_SLOTS:
   void menuOfAColumnSelectsIt();
   void commandTakesTheRowThatShowsSelected();
   void waitingReadDoesNotHideTheNextFile();
+  void commandsAfterSelectAllAreQuick();
 };
 
 void tst_CsvSession::newTableOpensWithThreeColumns() {
@@ -1036,6 +1038,34 @@ void tst_CsvSession::waitingReadDoesNotHideTheNextFile() {
   QTRY_COMPARE(session.path(), u"b.csv"_s);
   QVERIFY(!session.isReadOnly());
   QCOMPARE(contentOf(data.filePath(*repository, u"a.csv"_s)), "a,b\nx,2\n"_ba);
+}
+
+void tst_CsvSession::commandsAfterSelectAllAreQuick() {
+  constexpr int rowCount = 50'000;
+  constexpr qint64 limit = 3000;
+  QByteArray file = "a,b\n"_ba;
+  file.reserve(qsizetype{rowCount} * 4);
+  for (int row = 0; row < rowCount; ++row) {
+    file += "1,2\n";
+  }
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = withFile(data, u"table.csv"_s, file);
+  QVERIFY2(repository, errorOf(repository).constData());
+  Fixture fixture(data);
+  QVERIFY(fixture.open(u"table.csv"_s));
+  CsvSession &session = fixture.session();
+  QElapsedTimer timer;
+  timer.start();
+
+  session.selectAll();
+  session.copy();
+  session.deleteRows();
+
+  const qint64 elapsed = timer.elapsed();
+  // The header stays.
+  QCOMPARE(fixture.model().rowCount(), 0);
+  QVERIFY2(elapsed < limit, qPrintable(u"%1 ms"_s.arg(elapsed)));
 }
 
 QTEST_MAIN(tst_CsvSession)

@@ -1226,14 +1226,23 @@ void CsvSession::select(const CsvSelection &selection) {
       m_model.rowCount() == 0 || m_model.columnCount() == 0) {
     return;
   }
+  QList<int> items = selection.items;
+  std::ranges::sort(items);
+  const auto [repeated, end] = std::ranges::unique(items);
+  items.erase(repeated, end);
+  // One range for each run: the selection model checks each range for each
+  // row that it gives.
   QItemSelection lines;
-  for (const int item : selection.items) {
+  const QList<CsvRange> runs = CsvTableModel::runsOf(items);
+  for (const CsvRange &run : runs) {
+    const auto first = static_cast<int>(run.first);
+    const auto last = static_cast<int>(run.first + run.count - 1);
     if (rows) {
-      lines.select(m_model.index(item, 0),
-                   m_model.index(item, m_model.columnCount() - 1));
+      lines.select(m_model.index(first, 0),
+                   m_model.index(last, m_model.columnCount() - 1));
     } else {
-      lines.select(m_model.index(0, item),
-                   m_model.index(m_model.rowCount() - 1, item));
+      lines.select(m_model.index(0, first),
+                   m_model.index(m_model.rowCount() - 1, last));
     }
   }
   const QModelIndex current = m_selection.currentIndex();

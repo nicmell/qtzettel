@@ -225,6 +225,9 @@ on 2026-12-17 on the same Mac, release build, offscreen:
 | Open in the main window, to the first frame with cells | 1 s | 124 ms |
 | First scroll to the end of the table, to the next frame | none | 15 ms |
 | One edit of a cell with its save, to the file | none | 21 ms |
+| Select All, to the next frame | none | 41 ms |
+| Copy of all the rows after Select All | none | 119 ms |
+| Delete rows of all the rows, to the next frame | none | 57 ms |
 | Read into the model | part of the 1 s of the open | 20 ms |
 | One edit of a cell in the model | 1 ms | median 0.003 ms |
 | One move of a row in the model | 1 ms | median under 0.001 ms |

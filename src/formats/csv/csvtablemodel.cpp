@@ -32,19 +32,6 @@ QList<int> validItems(QList<int> items, int count) {
   return items;
 }
 
-// The runs of `items`, which are sorted, from the first one.
-QList<CsvRange> runsOf(const QList<int> &items) {
-  QList<CsvRange> runs;
-  for (const int item : items) {
-    if (!runs.isEmpty() && runs.last().first + runs.last().count == item) {
-      ++runs.last().count;
-    } else {
-      runs.append({.first = item, .count = 1});
-    }
-  }
-  return runs;
-}
-
 // Adds the items of `range` to `selection`, or makes them the selection if it
 // has another kind.
 void select(CsvSelection &selection, CsvSelection::Kind kind, CsvRange range) {
@@ -387,6 +374,18 @@ CsvSelection CsvTableModel::redo() {
     Q_EMIT historyChanged();
   }
   return selection;
+}
+
+QList<CsvRange> CsvTableModel::runsOf(const QList<int> &items) {
+  QList<CsvRange> runs;
+  for (const int item : items) {
+    if (!runs.isEmpty() && runs.last().first + runs.last().count == item) {
+      ++runs.last().count;
+    } else {
+      runs.append({.first = item, .count = 1});
+    }
+  }
+  return runs;
 }
 
 bool CsvTableModel::isCell(const QModelIndex &index) const {
