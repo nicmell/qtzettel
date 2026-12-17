@@ -2,6 +2,7 @@
 
 #include "linkresolver.h"
 #include "markdowndocument.h"
+#include "notemetadata.h"
 #include "notevariables.h"
 
 #include <QColor>
@@ -81,9 +82,6 @@ QString plainAnchor(const QString &href, const QColor &color,
 // The URL that loads the image `source` of a note, or an empty URL. D8: a map
 // source such as `latlong:` has none.
 QUrl imageUrlOf(const QString &source, const RichTextContext &context);
-
-// The text of `nodes` with no marks.
-QString plainTextOf(const QList<InlineNode> &nodes);
 
 // The count of the spoilers of `nodes` and inside them.
 int spoilersIn(const QList<InlineNode> &nodes);

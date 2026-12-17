@@ -33,3 +33,6 @@ NoteMetadata readMetadata(const NoteSource &note,
 
 // The headings of `document`, in their order. NAV-28: a code block holds none.
 QList<NoteHeading> headingsOf(const MarkdownDocument &document);
+
+// The text of `nodes` with no marks. A footnote reference adds no text.
+QString plainTextOf(const QList<InlineNode> &nodes);

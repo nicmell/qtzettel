@@ -76,54 +76,8 @@ QList<const InlineNode *> nodesOf(const QList<const MarkdownBlock *> &blocks) {
   return nodes;
 }
 
-QString plainTextOf(const QList<InlineNode> &nodes) {
-  QString text;
-  const QList<const InlineNode *> tree = treeOf(nodes);
-  for (const InlineNode *node : tree) {
-    switch (node->type) {
-    case InlineType::Text:
-    case InlineType::Math:
-    case InlineType::ColorSample:
-      text += node->text;
-      break;
-    case InlineType::Tag:
-      text += u'#' + node->text;
-      break;
-    case InlineType::Author:
-      text += u'@' + node->text;
-      break;
-    case InlineType::Variable:
-      text += u"${"_s + node->text + u"}$"_s;
-      break;
-    case InlineType::SoftBreak:
-      text += u' ';
-      break;
-    case InlineType::HardBreak:
-      text += u'\n';
-      break;
-    // The walk reads the content of these in their children. A footnote
-    // reference has none.
-    case InlineType::Strong:
-    case InlineType::Emphasis:
-    case InlineType::Underline:
-    case InlineType::Strike:
-    case InlineType::Superscript:
-    case InlineType::Subscript:
-    case InlineType::Mark:
-    case InlineType::Spoiler:
-    case InlineType::Code:
-    case InlineType::Link:
-    case InlineType::WikiLink:
-    case InlineType::Image:
-    case InlineType::FootnoteReference:
-      break;
-    }
-  }
-  return text;
-}
-
 // One line for each row, with a space between two cells.
-QString plainTextOf(const QList<QList<TableCell>> &rows) {
+QString tableTextOf(const QList<QList<TableCell>> &rows) {
   QString text;
   for (const QList<TableCell> &row : rows) {
     if (!text.isEmpty()) {
@@ -147,7 +101,7 @@ QString bodyTextOf(const QList<const MarkdownBlock *> &blocks) {
         block->type == BlockType::MathBlock) {
       lines.append(block->text);
     } else if (block->type == BlockType::Table) {
-      lines.append(plainTextOf(block->rows));
+      lines.append(tableTextOf(block->rows));
     } else if (!block->inlines.isEmpty()) {
       lines.append(plainTextOf(block->inlines));
     }
@@ -446,6 +400,52 @@ QString titleOf(const NoteSource &note, const MarkdownDocument &document,
 }
 
 } // namespace
+
+QString plainTextOf(const QList<InlineNode> &nodes) {
+  QString text;
+  const QList<const InlineNode *> tree = treeOf(nodes);
+  for (const InlineNode *node : tree) {
+    switch (node->type) {
+    case InlineType::Text:
+    case InlineType::Math:
+    case InlineType::ColorSample:
+      text += node->text;
+      break;
+    case InlineType::Tag:
+      text += u'#' + node->text;
+      break;
+    case InlineType::Author:
+      text += u'@' + node->text;
+      break;
+    case InlineType::Variable:
+      text += u"${"_s + node->text + u"}$"_s;
+      break;
+    case InlineType::SoftBreak:
+      text += u' ';
+      break;
+    case InlineType::HardBreak:
+      text += u'\n';
+      break;
+    // The walk reads the content of these in their children. A footnote
+    // reference has none.
+    case InlineType::Strong:
+    case InlineType::Emphasis:
+    case InlineType::Underline:
+    case InlineType::Strike:
+    case InlineType::Superscript:
+    case InlineType::Subscript:
+    case InlineType::Mark:
+    case InlineType::Spoiler:
+    case InlineType::Code:
+    case InlineType::Link:
+    case InlineType::WikiLink:
+    case InlineType::Image:
+    case InlineType::FootnoteReference:
+      break;
+    }
+  }
+  return text;
+}
 
 NoteMetadata readMetadata(const NoteSource &note,
                           const RepositoryConfig &config,

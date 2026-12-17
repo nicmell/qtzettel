@@ -28,43 +28,6 @@ bool isLoadableScheme(const QString &scheme) {
          scheme == u"data";
 }
 
-// The text of a node with no children, or none for a node whose text is in its
-// children.
-std::optional<QString> ownTextOf(const InlineNode &node) {
-  switch (node.type) {
-  case InlineType::Text:
-  case InlineType::Math:
-  case InlineType::ColorSample:
-    return node.text;
-  case InlineType::Tag:
-    return u'#' + node.text;
-  case InlineType::Author:
-    return u'@' + node.text;
-  case InlineType::SoftBreak:
-    return u" "_s;
-  case InlineType::HardBreak:
-    return u"\n"_s;
-  case InlineType::FootnoteReference:
-    return QString::number(node.number);
-  case InlineType::Variable:
-    return u"${"_s + node.text + u"}$"_s;
-  case InlineType::Strong:
-  case InlineType::Emphasis:
-  case InlineType::Underline:
-  case InlineType::Strike:
-  case InlineType::Superscript:
-  case InlineType::Subscript:
-  case InlineType::Mark:
-  case InlineType::Spoiler:
-  case InlineType::Code:
-  case InlineType::Link:
-  case InlineType::WikiLink:
-  case InlineType::Image:
-    return std::nullopt;
-  }
-  return std::nullopt;
-}
-
 } // namespace
 
 QString cssColorOf(const QColor &color) {
@@ -139,27 +102,6 @@ QUrl imageUrlOf(const QString &source, const RichTextContext &context) {
   }
   const QUrl url(source);
   return isLoadableScheme(url.scheme()) ? url : QUrl();
-}
-
-QString plainTextOf(const QList<InlineNode> &nodes) {
-  QString text;
-  std::vector<const InlineNode *> pending;
-  pending.reserve(static_cast<std::size_t>(nodes.size()));
-  for (const InlineNode &node : std::views::reverse(nodes)) {
-    pending.push_back(&node);
-  }
-  while (!pending.empty()) {
-    const InlineNode *node = pending.back();
-    pending.pop_back();
-    if (const std::optional<QString> own = ownTextOf(*node)) {
-      text += *own;
-      continue;
-    }
-    for (const InlineNode &child : std::views::reverse(node->children)) {
-      pending.push_back(&child);
-    }
-  }
-  return text;
 }
 
 int spoilersIn(const QList<InlineNode> &nodes) {
