@@ -17,6 +17,7 @@ private Q_SLOTS:
   void initTestCase();
   void factsDescribeTheTable_data();
   void factsDescribeTheTable();
+  void previewOfOneRowSaysRow();
 };
 
 void tst_CsvDocumentFormat::initTestCase() {
@@ -56,6 +57,17 @@ void tst_CsvDocumentFormat::factsDescribeTheTable() {
   QCOMPARE(facts.title, title);
   QCOMPARE(facts.preview, preview);
   QCOMPARE(facts.text, text);
+}
+
+void tst_CsvDocumentFormat::previewOfOneRowSaysRow() {
+  QByteArray bytes = "1\n"_ba;
+  QBuffer file(&bytes);
+  QVERIFY(file.open(QIODevice::ReadOnly));
+
+  const DocumentFacts facts = CsvDocumentFormat().readFacts(
+      {.fileName = u"one.csv"_s, .modified = {}, .file = &file}, {});
+
+  QCOMPARE(facts.preview, u"1 column, 1 row"_s);
 }
 
 QTEST_GUILESS_MAIN(tst_CsvDocumentFormat)

@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <map>
 #include <optional>
 
 // A cell of a CsvTable, from 0. With "Header" on, record 0 holds the titles.
@@ -42,21 +43,21 @@ struct CsvRefusal {
 
 enum class CsvLineEnd : std::uint8_t { None, Lf, Cr, CrLf };
 
-// A record of a CsvTable, as a place in the text of the file or in the text
-// of the edits.
+// A record of a CsvTable, as a place in a text that it shares: the text of the
+// file, or the text of the command that wrote it.
 struct CsvTableRecord {
+  QString text;
   qsizetype start = 0;
   // With no line end.
   qsizetype length = 0;
   qint32 fieldCount = 1;
   CsvLineEnd lineEnd = CsvLineEnd::None;
-  // In the text of the edits.
-  bool edited = false;
 };
+Q_DECLARE_TYPEINFO(CsvTableRecord, Q_RELOCATABLE_TYPE);
 
-// A change of a CsvTable. Each command of the table gives the change that
-// undoes it, and CsvTable::apply() gives the change that undoes the one that
-// it makes.
+// A change of a CsvTable. Each command of the table gives the change that it
+// makes, for CsvTable::apply(), which gives the change that undoes it. A
+// change fits only the table that gave it, in the state that it had then.
 class CsvChange {
 public:
   enum class Kind {
@@ -76,6 +77,13 @@ public:
   // For a move, the place of the first record or column of range() after it.
   // 0 for the other kinds.
   [[nodiscard]] qsizetype destination() const { return m_destination; }
+  // For the kind of values, the columns whose cells change.
+  [[nodiscard]] CsvRange columns() const { return m_columns; }
+  // The bytes of the text that the command that gave this change wrote. 0 for
+  // a change that apply() gave.
+  [[nodiscard]] qsizetype textSize() const { return m_textSize; }
+  // The records that the change holds.
+  [[nodiscard]] qsizetype recordCount() const { return m_records.size(); }
 
   CsvChange() = default;
 
@@ -88,6 +96,8 @@ private:
   Kind m_kind = Kind::Values;
   CsvRange m_range;
   qsizetype m_destination = 0;
+  CsvRange m_columns;
+  qsizetype m_textSize = 0;
   // m_records take the place of m_replaced records from m_at.
   qsizetype m_at = 0;
   qsizetype m_replaced = 0;
@@ -124,10 +134,17 @@ public:
   [[nodiscard]] std::expected<QByteArray, CsvRefusal>
   converted(const CsvFormat &format) const;
 
-  // Each command gives the change that undoes it, and an empty change if it
-  // changes nothing.
+  // The most records and columns that a command can make.
+  static constexpr qsizetype maxRecords = 1'048'576;
+  static constexpr qsizetype maxColumns = 16'384;
+
+  // Each command gives the change that it makes, and an empty change if it
+  // changes nothing. It changes nothing in the table.
   std::expected<CsvChange, CsvRefusal> setValue(CsvCell cell,
                                                 QStringView value);
+  // Empties the cells of `columns` in `records`. Both are in order.
+  std::expected<CsvChange, CsvRefusal> clear(const QList<qsizetype> &records,
+                                             const QList<qsizetype> &columns);
   std::expected<CsvChange, CsvRefusal> insertRows(CsvRange rows);
   // New records from `place`, with the values of `rows` and a field for each
   // column at least.
@@ -142,56 +159,60 @@ public:
   // Moves `columns` so that the first of them is at `destination`.
   std::expected<CsvChange, CsvRefusal> moveColumns(CsvRange columns,
                                                    qsizetype destination);
-  // Makes `change`, which this table gave, in the order of the undo, and
-  // gives the change that undoes it.
+  // Makes `change`, which this table gave, and gives the change that undoes
+  // it.
   CsvChange apply(const CsvChange &change);
 
 private:
   struct CachedFields {
-    // The text whose fields these are, as in CsvTableRecord.
-    qsizetype start = -1;
-    qsizetype length = 0;
-    bool edited = false;
+    // The record and the value of m_changes for these fields.
+    qsizetype record = -1;
+    quint64 changes = 0;
     QList<CsvField> fields;
   };
 
   static constexpr std::size_t cachedRecords = 256;
 
-  void readRecords();
-  void updateColumnCount();
-  [[nodiscard]] QStringView textOf(const CsvTableRecord &record) const;
+  void readRecords(const QString &source);
+  void countFields(const CsvTableRecord &record, qsizetype step);
+  [[nodiscard]] static QStringView textOf(const CsvTableRecord &record);
   [[nodiscard]] QList<CsvField> fieldsOf(qsizetype index) const;
   // Views into the text of the table, until the next command.
   [[nodiscard]] QList<QStringView> cellsOf(qsizetype index) const;
   [[nodiscard]] QString textWithValue(CsvCell cell, QStringView value) const;
+  // The text of record `index` with the cells of `columns` empty. None if
+  // they are empty already.
+  [[nodiscard]] std::optional<QString>
+  clearedText(qsizetype index, const QList<qsizetype> &columns) const;
   // A field for each value and for each column at least.
   [[nodiscard]] QString pastedText(const QStringList &values) const;
   [[nodiscard]] QString convertedNumber(const QString &value,
                                         CsvDecimal decimal) const;
   [[nodiscard]] std::expected<QString, CsvRefusal>
   convertedRecord(qsizetype index, const CsvFormat &format) const;
-  // `record` with `text` as its text, which goes to the end of m_edits.
-  CsvTableRecord addText(CsvTableRecord record, const QString &text,
-                         qsizetype fieldCount);
-  CsvChange insertRecords(qsizetype place, QList<CsvTableRecord> records);
-  CsvChange editColumns(CsvChange change);
+  // Rule 6 of the contract, for a record with no line end at `place` of
+  // `order`, which takes the place of the records from `first`.
+  [[nodiscard]] CsvLineEnd lineEndAt(const QList<CsvTableRecord> &order,
+                                     qsizetype first, qsizetype place) const;
+  [[nodiscard]] CsvChange insertRecords(qsizetype place,
+                                        QList<CsvTableRecord> records,
+                                        qsizetype textSize) const;
+  [[nodiscard]] CsvChange editColumns(CsvChange change) const;
   // Gives the records of `change`, and the one after them, the line ends that
   // keep each record of text() a record of its own.
   void keepRecordsApart(CsvChange &change) const;
-  CsvChange applyCommand(CsvChange change);
   void replaceRecords(const CsvChange &change);
 
   CsvFormat m_format;
   std::optional<CsvError> m_error;
   bool m_byteOrderMark = false;
   bool m_givesBytesBack = true;
-  // The decoded file, with no byte order mark.
-  QString m_source;
-  // The text of each record that a command wrote. It only grows, so each
-  // CsvTableRecord in a CsvChange stays valid.
-  QString m_edits;
   QList<CsvTableRecord> m_records;
+  // The number of records for each number of fields.
+  std::map<qint32, qsizetype> m_fieldCounts;
   qsizetype m_columnCount = 0;
+  // The number of changes that apply() made.
+  quint64 m_changes = 0;
   // value() writes it, so a table is for one thread at a time.
   mutable std::array<CachedFields, cachedRecords> m_fieldCache;
 };

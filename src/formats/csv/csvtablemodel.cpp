@@ -31,19 +31,6 @@ QList<int> validItems(QList<int> items, int count) {
   return items;
 }
 
-// The runs of `items`, which are sorted, from the first one.
-QList<CsvRange> runsOf(const QList<int> &items) {
-  QList<CsvRange> runs;
-  for (const int item : items) {
-    if (!runs.isEmpty() && runs.last().first + runs.last().count == item) {
-      ++runs.last().count;
-    } else {
-      runs.append({.first = item, .count = 1});
-    }
-  }
-  return runs;
-}
-
 // Adds the items of `range` to `selection`, or makes them the selection if it
 // has another kind.
 void select(CsvSelection &selection, CsvSelection::Kind kind, CsvRange range) {
@@ -103,12 +90,17 @@ CsvTableModel::CsvTableModel(QObject *parent)
       m_columnCount(static_cast<int>(m_table.columnCount())) {}
 
 void CsvTableModel::read(QByteArrayView bytes, const CsvFormat &format) {
+  setTable(CsvTable(bytes, format));
+}
+
+void CsvTableModel::setTable(CsvTable table) {
   beginResetModel();
-  m_table = CsvTable(bytes, format);
+  m_table = std::move(table);
   m_columnCount = static_cast<int>(m_table.columnCount());
   m_undo.clear();
   m_redo.clear();
   endResetModel();
+  Q_EMIT historyChanged();
 }
 
 int CsvTableModel::rowCount(const QModelIndex &parent) const {
@@ -178,7 +170,7 @@ bool CsvTableModel::setData(const QModelIndex &index, const QVariant &value,
       !checkIndex(index, CheckIndexOption::IndexIsValid)) {
     return false;
   }
-  QList<CsvChange> entry;
+  HistoryEntry entry;
   CsvSelection selection;
   const bool made =
       take(m_table.setValue({.record = index.row() + titleRecords(),
@@ -195,7 +187,7 @@ bool CsvTableModel::setHeaderData(int section, Qt::Orientation orientation,
       titleRecords() == 0 || section < 0 || section >= m_columnCount) {
     return false;
   }
-  QList<CsvChange> entry;
+  HistoryEntry entry;
   CsvSelection selection;
   const bool made =
       take(m_table.setValue({.record = 0, .column = section}, value.toString()),
@@ -218,7 +210,7 @@ CsvSelection CsvTableModel::addRowBelow(const CsvSelection &selection,
 
 CsvSelection CsvTableModel::deleteRows(const CsvSelection &selection,
                                        const QModelIndex &current) {
-  QList<CsvChange> entry;
+  HistoryEntry entry;
   CsvSelection after;
   QList<CsvRange> runs = runsOf(rowsOf(selection, current));
   std::ranges::reverse(runs);
@@ -256,7 +248,7 @@ CsvSelection CsvTableModel::addColumnRight(const CsvSelection &selection,
 
 CsvSelection CsvTableModel::deleteColumns(const CsvSelection &selection,
                                           const QModelIndex &current) {
-  QList<CsvChange> entry;
+  HistoryEntry entry;
   CsvSelection after;
   QList<CsvRange> runs = runsOf(columnsOf(selection, current));
   std::ranges::reverse(runs);
@@ -280,30 +272,37 @@ CsvSelection CsvTableModel::moveColumnsRight(const CsvSelection &selection,
 
 CsvSelection CsvTableModel::clear(const CsvSelection &selection,
                                   const QModelIndex &current) {
-  QList<CsvCell> cells;
+  QList<qsizetype> records;
+  QList<qsizetype> columns;
   const int titles = titleRecords();
   if (selection.kind == CsvSelection::Kind::Rows) {
     const QList<int> rows = rowsOf(selection, current);
-    cells.reserve(rows.size() * m_columnCount);
+    records.reserve(rows.size());
     for (const int row : rows) {
-      for (int column = 0; column < m_table.fieldCount(row + titles);
-           ++column) {
-        cells.append({.record = row + titles, .column = column});
-      }
+      records.append(row + titles);
     }
+    columns.resize(m_columnCount);
+    std::ranges::copy(std::views::iota(qsizetype{0}, qsizetype{m_columnCount}),
+                      columns.begin());
   } else if (selection.kind == CsvSelection::Kind::Columns) {
-    const QList<int> columns = columnsOf(selection, current);
-    cells.reserve(qsizetype{rowCount()} * columns.size());
-    for (int row = 0; row < rowCount(); ++row) {
-      for (const int column : columns) {
-        cells.append({.record = row + titles, .column = column});
-      }
-    }
-  } else if (checkIndex(current, CheckIndexOption::IndexIsValid)) {
-    cells.append(
-        {.record = current.row() + titles, .column = current.column()});
+    records.resize(rowCount());
+    std::ranges::copy(
+        std::views::iota(qsizetype{titles}, qsizetype{titles} + rowCount()),
+        records.begin());
+    const QList<int> selected = columnsOf(selection, current);
+    columns.assign(selected.cbegin(), selected.cend());
+  } else if (isCell(current)) {
+    records = {current.row() + titles};
+    columns = {current.column()};
   }
-  return setValues(cells, QString());
+  if (records.isEmpty() || columns.isEmpty()) {
+    return {};
+  }
+  HistoryEntry entry;
+  CsvSelection after;
+  take(m_table.clear(records, columns), entry, after);
+  commit(std::move(entry), after);
+  return {};
 }
 
 QString CsvTableModel::copy(const CsvSelection &selection,
@@ -323,7 +322,7 @@ QString CsvTableModel::copy(const CsvSelection &selection,
     for (int row = 0; row < rowCount(); ++row) {
       lines.append(copiedRow(row, columns));
     }
-  } else if (checkIndex(current, CheckIndexOption::IndexIsValid)) {
+  } else if (isCell(current)) {
     lines.append(copiedRow(current.row(), {current.column()}));
   }
   return lines.join(u'\n');
@@ -336,12 +335,17 @@ CsvSelection CsvTableModel::paste(const QString &text,
     return {};
   }
   const QList<QStringList> rows = pastedRows(text);
-  const bool currentCell = checkIndex(current, CheckIndexOption::IndexIsValid);
+  const bool currentCell = isCell(current);
   if (rows.size() == 1 && rows.first().size() == 1 &&
       selection.kind == CsvSelection::Kind::None && currentCell) {
-    return setValues({{.record = current.row() + titleRecords(),
-                       .column = current.column()}},
-                     rows.first().first());
+    HistoryEntry entry;
+    CsvSelection after;
+    take(m_table.setValue({.record = current.row() + titleRecords(),
+                           .column = current.column()},
+                          rows.first().first()),
+         entry, after);
+    commit(std::move(entry), after);
+    return {};
   }
   const QList<int> selected = rowsOf(selection, QModelIndex());
   int place = rowCount();
@@ -350,7 +354,7 @@ CsvSelection CsvTableModel::paste(const QString &text,
   } else if (currentCell) {
     place = current.row() + 1;
   }
-  QList<CsvChange> entry;
+  HistoryEntry entry;
   CsvSelection after;
   take(m_table.paste(place + titleRecords(), rows), entry, after);
   return commit(std::move(entry), after);
@@ -360,6 +364,7 @@ CsvSelection CsvTableModel::undo() {
   CsvSelection selection;
   if (!m_undo.isEmpty()) {
     m_redo.append(replay(m_undo.takeLast(), selection));
+    Q_EMIT historyChanged();
   }
   return selection;
 }
@@ -368,9 +373,28 @@ CsvSelection CsvTableModel::redo() {
   CsvSelection selection;
   if (!m_redo.isEmpty()) {
     m_undo.append(replay(m_redo.takeLast(), selection));
+    Q_EMIT historyChanged();
   }
   return selection;
 }
+
+QList<CsvRange> CsvTableModel::runsOf(const QList<int> &items) {
+  QList<CsvRange> runs;
+  for (const int item : items) {
+    if (!runs.isEmpty() && runs.last().first + runs.last().count == item) {
+      ++runs.last().count;
+    } else {
+      runs.append({.first = item, .count = 1});
+    }
+  }
+  return runs;
+}
+
+bool CsvTableModel::isCell(const QModelIndex &index) const {
+  return index.isValid() && checkIndex(index, CheckIndexOption::IndexIsValid);
+}
+
+QString CsvTableModel::letters(int column) { return columnLetters(column); }
 
 int CsvTableModel::titleRecords() const {
   return m_table.format().header == CsvHeader::On && m_table.recordCount() > 0
@@ -383,7 +407,7 @@ QList<int> CsvTableModel::rowsOf(const CsvSelection &selection,
   if (selection.kind == CsvSelection::Kind::Rows) {
     return validItems(selection.items, rowCount());
   }
-  if (checkIndex(current, CheckIndexOption::IndexIsValid)) {
+  if (isCell(current)) {
     return {current.row()};
   }
   return {};
@@ -394,7 +418,7 @@ QList<int> CsvTableModel::columnsOf(const CsvSelection &selection,
   if (selection.kind == CsvSelection::Kind::Columns) {
     return validItems(selection.items, m_columnCount);
   }
-  if (checkIndex(current, CheckIndexOption::IndexIsValid)) {
+  if (isCell(current)) {
     return {current.column()};
   }
   return {};
@@ -410,28 +434,47 @@ QString CsvTableModel::copiedRow(int row, const QList<int> &columns) const {
   return values.join(u'\t');
 }
 
-bool CsvTableModel::take(const std::expected<CsvChange, CsvRefusal> &made,
-                         QList<CsvChange> &entry, CsvSelection &selection) {
-  if (!made) {
-    Q_EMIT refused(made.error().message);
+bool CsvTableModel::take(const std::expected<CsvChange, CsvRefusal> &change,
+                         HistoryEntry &entry, CsvSelection &selection) {
+  if (!change) {
+    Q_EMIT refused(change.error().message);
     return false;
   }
-  if (made->range().count > 0) {
-    // The table made the command with no signal: undo it, and make it again.
-    const CsvChange again = m_table.apply(*made);
-    entry.append(applyWithSignals(again, selection));
+  if (change->range().count > 0) {
+    entry.changes.append(applyWithSignals(*change, selection));
+    entry.textSize += change->textSize();
   }
   return true;
 }
 
-CsvSelection CsvTableModel::commit(QList<CsvChange> entry,
+CsvSelection CsvTableModel::commit(HistoryEntry entry,
                                    const CsvSelection &selection) {
-  if (entry.isEmpty()) {
+  if (entry.changes.isEmpty()) {
     return {};
   }
   m_undo.append(std::move(entry));
   m_redo.clear();
+  qsizetype bytes = 0;
+  for (const HistoryEntry &kept : std::as_const(m_undo)) {
+    bytes += bytesOf(kept);
+  }
+  qsizetype dropped = 0;
+  while (m_undo.size() - dropped > 1 &&
+         (m_undo.size() - dropped > maxHistory || bytes > maxHistoryBytes)) {
+    bytes -= bytesOf(m_undo.at(dropped));
+    ++dropped;
+  }
+  m_undo.remove(0, dropped);
+  Q_EMIT historyChanged();
   return selection;
+}
+
+qsizetype CsvTableModel::bytesOf(const HistoryEntry &entry) {
+  qsizetype records = 0;
+  for (const CsvChange &change : entry.changes) {
+    records += change.recordCount();
+  }
+  return entry.textSize + (records * qsizetype{sizeof(CsvTableRecord)});
 }
 
 CsvChange CsvTableModel::applyWithSignals(const CsvChange &change,
@@ -439,7 +482,7 @@ CsvChange CsvTableModel::applyWithSignals(const CsvChange &change,
   switch (change.kind()) {
   case CsvChange::Kind::Values: {
     CsvChange inverse = m_table.apply(change);
-    emitValuesChanged(change.range());
+    emitValuesChanged(change.range(), change.columns());
     updateColumnCount();
     return inverse;
   }
@@ -524,17 +567,23 @@ CsvChange CsvTableModel::applyToColumns(const CsvChange &change,
   return inverse;
 }
 
-void CsvTableModel::emitValuesChanged(CsvRange records) {
+void CsvTableModel::emitValuesChanged(CsvRange records, CsvRange columns) {
   const int titles = titleRecords();
+  const auto firstColumn = static_cast<int>(columns.first);
+  const auto lastColumn = static_cast<int>(
+      qMin(columns.first + columns.count, qsizetype{m_columnCount}) - 1);
+  if (firstColumn > lastColumn) {
+    return;
+  }
   if (titles == 1 && records.first == 0) {
-    Q_EMIT headerDataChanged(Qt::Horizontal, 0, m_columnCount - 1);
+    Q_EMIT headerDataChanged(Qt::Horizontal, firstColumn, lastColumn);
   }
   const auto first =
       static_cast<int>(qMax(records.first, qsizetype{titles})) - titles;
   const auto last =
       static_cast<int>(records.first + records.count) - titles - 1;
-  if (first <= last && m_columnCount > 0) {
-    Q_EMIT dataChanged(index(first, 0), index(last, m_columnCount - 1));
+  if (first <= last) {
+    Q_EMIT dataChanged(index(first, firstColumn), index(last, lastColumn));
   }
 }
 
@@ -552,7 +601,7 @@ void CsvTableModel::updateColumnCount() {
 }
 
 CsvSelection CsvTableModel::insertRow(int row) {
-  QList<CsvChange> entry;
+  HistoryEntry entry;
   CsvSelection after;
   take(m_table.insertRows({.first = row + titleRecords(), .count = 1}), entry,
        after);
@@ -560,7 +609,7 @@ CsvSelection CsvTableModel::insertRow(int row) {
 }
 
 CsvSelection CsvTableModel::insertColumn(int column) {
-  QList<CsvChange> entry;
+  HistoryEntry entry;
   CsvSelection after;
   take(m_table.insertColumns({.first = column, .count = 1}), entry, after);
   return commit(std::move(entry), after);
@@ -575,7 +624,7 @@ CsvSelection CsvTableModel::moveRowsBy(const QList<int> &rows, int step) {
   if (step > 0) {
     std::ranges::reverse(runs);
   }
-  QList<CsvChange> entry;
+  HistoryEntry entry;
   CsvSelection after;
   for (const CsvRange run : std::as_const(runs)) {
     const qsizetype first = run.first + titleRecords();
@@ -597,7 +646,7 @@ CsvSelection CsvTableModel::moveColumnsBy(const QList<int> &columns, int step) {
   if (step > 0) {
     std::ranges::reverse(runs);
   }
-  QList<CsvChange> entry;
+  HistoryEntry entry;
   CsvSelection after;
   for (const CsvRange run : std::as_const(runs)) {
     if (!take(m_table.moveColumns(run, run.first + step), entry, after)) {
@@ -607,25 +656,12 @@ CsvSelection CsvTableModel::moveColumnsBy(const QList<int> &columns, int step) {
   return commit(std::move(entry), after);
 }
 
-CsvSelection CsvTableModel::setValues(const QList<CsvCell> &cells,
-                                      const QString &value) {
-  QList<CsvChange> entry;
-  CsvSelection after;
-  for (const CsvCell &cell : cells) {
-    if (!take(m_table.setValue(cell, value), entry, after)) {
-      break;
-    }
+CsvTableModel::HistoryEntry CsvTableModel::replay(const HistoryEntry &entry,
+                                                  CsvSelection &selection) {
+  HistoryEntry inverse{.changes = {}, .textSize = entry.textSize};
+  inverse.changes.reserve(entry.changes.size());
+  for (const CsvChange &change : std::views::reverse(entry.changes)) {
+    inverse.changes.append(applyWithSignals(change, selection));
   }
-  commit(std::move(entry), after);
-  return {};
-}
-
-QList<CsvChange> CsvTableModel::replay(const QList<CsvChange> &entry,
-                                       CsvSelection &selection) {
-  QList<CsvChange> inverses;
-  inverses.reserve(entry.size());
-  for (const CsvChange &change : std::views::reverse(entry)) {
-    inverses.append(applyWithSignals(change, selection));
-  }
-  return inverses;
+  return inverse;
 }

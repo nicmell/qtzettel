@@ -12,6 +12,11 @@ DocumentView {
             name: "fakeButton"
             text: qsTr("Fake")
             staysOnBar: true
+        },
+        DocumentAction {
+            name: "fakeMenuAction"
+            text: qsTr("Fake command")
+            staysInMenu: true
         }
     ]
 
