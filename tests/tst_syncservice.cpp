@@ -387,7 +387,7 @@ QStringList titlesAtTheRoot(Workspace &workspace) {
   }
   QStringList titles;
   titles.reserve(content->notes.size());
-  for (const IndexedNote &note : content->notes) {
+  for (const IndexedDocument &note : content->notes) {
     titles.append(note.title);
   }
   titles.sort();

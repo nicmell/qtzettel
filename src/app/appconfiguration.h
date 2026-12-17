@@ -1,8 +1,8 @@
 #pragma once
 
+#include "documentindex.h"
 #include "githubclient.h"
 #include "linkformatter.h"
-#include "noteindex.h"
 
 #include <QObject>
 #include <QSettings>
@@ -130,7 +130,7 @@ public:
   void setLinksFromRoot(bool fromRoot);
   [[nodiscard]] LinkFormat linkFormat() const;
 
-  [[nodiscard]] NoteOrder noteOrder() const;
+  [[nodiscard]] DocumentOrder noteOrder() const;
 
   // GH-02: the account of the GitHub token. An empty login: no account.
   [[nodiscard]] GitHubAccount gitHubAccount() const;

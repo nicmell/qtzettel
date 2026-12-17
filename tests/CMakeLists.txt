@@ -104,6 +104,7 @@ set_tests_properties(tst_editorcontroller tst_markdownhighlighter tst_notedocume
     PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_LOGGING_RULES=qt.qpa.fonts.warning=false")
 
+qtzettel_core_test(tst_documentindex)
 qtzettel_core_test(tst_filenames)
 qtzettel_core_test(tst_filestore)
 qtzettel_core_test(tst_formatregistry)
@@ -112,7 +113,6 @@ qtzettel_core_test(tst_keymanager)
 qtzettel_core_test(tst_linkformatter)
 qtzettel_core_test(tst_linkresolver)
 qtzettel_core_test(tst_markdownparser)
-qtzettel_core_test(tst_noteindex)
 qtzettel_core_test(tst_notemetadata)
 qtzettel_core_test(tst_recyclebin)
 qtzettel_core_test(tst_repositoryconfig)

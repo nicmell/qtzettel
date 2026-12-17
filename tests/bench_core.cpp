@@ -6,10 +6,10 @@
 #include "apppaths.h"
 #include "appwindow.h"
 #include "benchrepository.h"
+#include "documentindex.h"
 #include "gitlibrary.h"
 #include "notedocumentmodel.h"
 #include "noteformats.h"
-#include "noteindex.h"
 #include "repository.h"
 #include "repositoryregistry.h"
 #include "searchquery.h"
@@ -92,10 +92,10 @@ public:
     return QDir(m_data.path()).filePath(AppPaths::repository(m_repository->id));
   }
 
-  [[nodiscard]] std::expected<NoteIndex, QString> openIndex() const {
-    return NoteIndex::open(AppPaths(m_data.path()), *m_repository,
-                           noteFormats(),
-                           [] { return QDateTime::currentDateTime(); });
+  [[nodiscard]] std::expected<DocumentIndex, QString> openIndex() const {
+    return DocumentIndex::open(AppPaths(m_data.path()), *m_repository,
+                               noteFormats(),
+                               [] { return QDateTime::currentDateTime(); });
   }
 
 private:
@@ -103,7 +103,7 @@ private:
   std::optional<Repository> m_repository;
 };
 
-bool timedScan(NoteIndex &index, const QString &measure) {
+bool timedScan(DocumentIndex &index, const QString &measure) {
   QElapsedTimer timer;
   timer.start();
   const auto scanned = index.scan();
@@ -132,7 +132,7 @@ bool changeTenNotes(const QString &root) {
   return true;
 }
 
-void measureSearch(const NoteIndex &index, const BenchWords &words) {
+void measureSearch(const DocumentIndex &index, const BenchWords &words) {
   const QString common = QString::fromLatin1(words.word(0));
   const QString second = QString::fromLatin1(words.word(1));
   const QString rare = QString::fromLatin1(words.word(2500));
@@ -167,7 +167,7 @@ void measureSearch(const NoteIndex &index, const BenchWords &words) {
   }
 }
 
-void measureList(const NoteIndex &index) {
+void measureList(const DocumentIndex &index) {
   constexpr std::array keys{
       std::pair(SortKey::Title, "title"),
       std::pair(SortKey::Modified, "modified"),
@@ -183,7 +183,7 @@ void measureList(const NoteIndex &index) {
     for (int run = 0; run < runs; ++run) {
       QElapsedTimer timer;
       timer.start();
-      std::ignore = index.notesIn(u"f3"_s, {.key = key}, {});
+      std::ignore = index.documentsIn(u"f3"_s, {.key = key}, {});
       times.append(elapsedMs(timer));
     }
     report(u"list of a folder of 1,000 notes, by %1"_s.arg(

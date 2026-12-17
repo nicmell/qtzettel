@@ -34,13 +34,13 @@ enum class SortKey {
   OpenCount,
 };
 
-struct NoteOrder {
+struct DocumentOrder {
   SortKey key = SortKey::Modified;
   Qt::SortOrder direction = Qt::DescendingOrder;
 };
 
-// A note, as the index holds it.
-struct IndexedNote {
+// A document, as the index holds it.
+struct IndexedDocument {
   QString path;
   QString fileName;
   QString title;
@@ -70,43 +70,43 @@ inline constexpr QChar snippetMatchEnd = u'\u0003';
 inline constexpr qsizetype searchSnippetRows = 200;
 
 struct SearchResult {
-  IndexedNote note;
-  // A part of the text of the note with a match, from the FTS5 function
+  IndexedDocument document;
+  // A part of the text of the document with a match, from the FTS5 function
   // snippet(). Empty for a search with no word.
   QString snippet;
 };
 
-// D5: the SQLite index of the notes of a repository, in AppPaths::index() of
-// the data folder. The notes are the source of truth (GEN-09), so a delete of
-// the file loses nothing. The index works on the thread that opens it.
-class NoteIndex {
-  Q_DECLARE_TR_FUNCTIONS(NoteIndex)
+// D5: the SQLite index of the documents of a repository, in AppPaths::index()
+// of the data folder. The files are the source of truth (GEN-09), so a delete
+// of the index loses nothing. The index works on the thread that opens it.
+class DocumentIndex {
+  Q_DECLARE_TR_FUNCTIONS(DocumentIndex)
 
 public:
   // Makes the file when it is missing. FMT-04: the index holds the files of
-  // `formats`. `clock` gives the time to the store of the notes.
-  static std::expected<NoteIndex, QString> open(const AppPaths &paths,
-                                                const Repository &repository,
-                                                const FormatRegistry &formats,
-                                                Clock clock);
+  // `formats`. `clock` gives the time to the store of the files.
+  static std::expected<DocumentIndex, QString>
+  open(const AppPaths &paths, const Repository &repository,
+       const FormatRegistry &formats, Clock clock);
 
-  // Reads each note that is new or changed since the last scan, and removes
-  // the notes that are gone or excluded. A failure keeps the index as it was.
-  // Returns the paths of the notes that it could not read.
+  // Reads each document that is new or changed since the last scan, and
+  // removes the documents that are gone or excluded. A failure keeps the index
+  // as it was. Returns the paths of the documents that it could not read.
   std::expected<QStringList, QString> scan();
-  // SRCH-08: reads the note at `path` again after a save, or removes it when it
-  // is gone or excluded.
-  std::expected<void, QString> updateNote(const QString &path);
+  // SRCH-08: reads the document at `path` again after a save, or removes it
+  // when it is gone or excluded.
+  std::expected<void, QString> updateDocument(const QString &path);
 
-  // The notes of `folder`, not of its subfolders. Pinned notes come first
+  // The documents of `folder`, not of its subfolders. Pinned notes come first
   // (NAV-16).
-  [[nodiscard]] std::expected<QList<IndexedNote>, QString>
-  notesIn(const QString &folder, NoteOrder order,
-          const OpenCounts &openCounts) const;
-  // Each note of the repository.
-  [[nodiscard]] std::expected<QList<IndexedNote>, QString> allNotes() const;
+  [[nodiscard]] std::expected<QList<IndexedDocument>, QString>
+  documentsIn(const QString &folder, DocumentOrder order,
+              const OpenCounts &openCounts) const;
+  // Each document of the repository.
+  [[nodiscard]] std::expected<QList<IndexedDocument>, QString>
+  allDocuments() const;
   // Q-14: the notes with `bookmark: true` or `star: true`.
-  [[nodiscard]] std::expected<QList<IndexedNote>, QString>
+  [[nodiscard]] std::expected<QList<IndexedDocument>, QString>
   bookmarkedNotes() const;
   [[nodiscard]] std::expected<QList<TagCount>, QString> tags() const;
   [[nodiscard]] std::expected<QList<NoteName>, QString> authors() const;
@@ -114,32 +114,32 @@ public:
   attributeValues(const QString &key) const;
   [[nodiscard]] std::expected<QList<NoteHeading>, QString>
   headings(const QString &path) const;
-  [[nodiscard]] std::expected<std::optional<IndexedNote>, QString>
-  noteAt(const QString &path) const;
-  [[nodiscard]] std::expected<std::optional<IndexedNote>, QString>
+  [[nodiscard]] std::expected<std::optional<IndexedDocument>, QString>
+  documentAt(const QString &path) const;
+  [[nodiscard]] std::expected<std::optional<IndexedDocument>, QString>
   noteWithId(const QString &noteId) const;
   // LINK-14: the other notes with a link that resolves to the note at `path`.
-  [[nodiscard]] std::expected<QList<IndexedNote>, QString>
+  [[nodiscard]] std::expected<QList<IndexedDocument>, QString>
   backlinks(const QString &path) const;
-  // SRCH-06 and SRCH-07: the notes of `folder` and of its subfolders that meet
-  // `query`.
+  // SRCH-06 and SRCH-07: the documents of `folder` and of its subfolders that
+  // meet `query`.
   [[nodiscard]] std::expected<QList<SearchResult>, QString>
-  search(const SearchQuery &query, const QString &folder, NoteOrder order,
+  search(const SearchQuery &query, const QString &folder, DocumentOrder order,
          const OpenCounts &openCounts) const;
   // A resolver for the notes of the index. LINK-11 and REPO-18: an excluded
   // note is not in the index, so a link to it is invalid.
   [[nodiscard]] std::expected<LinkResolver, QString> linkResolver() const;
 
 private:
-  NoteIndex(SqlConnection connection, FileStore store, QUrl root,
-            TitleSource titleSource);
+  DocumentIndex(SqlConnection connection, FileStore store, QUrl root,
+                TitleSource titleSource);
 
   std::expected<QStringList, QString> scanIn(const RepositoryConfig &config);
   std::expected<void, QString> updateIn(const QString &path,
                                         const RepositoryConfig &config);
-  std::expected<void, QString> writeNote(const QString &path,
-                                         const FileContent &content,
-                                         const RepositoryConfig &config);
+  std::expected<void, QString> writeDocument(const QString &path,
+                                             const FileContent &content,
+                                             const RepositoryConfig &config);
   std::expected<void, QString> finishScan(const QString &fingerprint);
   [[nodiscard]] std::expected<void, QString>
   addSnippets(const SearchQuery &query, QList<SearchResult> &results) const;

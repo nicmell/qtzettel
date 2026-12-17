@@ -3,6 +3,7 @@ qt_add_library(qtzettel_core STATIC
     clock.h
     documentfacts.h
     documentformat.cpp documentformat.h
+    documentindex.cpp documentindex.h
     fileoperations.cpp fileoperations.h
     filenames.cpp filenames.h
     filestore.cpp filestore.h
@@ -21,7 +22,6 @@ qt_add_library(qtzettel_core STATIC
     markdowndocument.h
     markdownformat.cpp markdownformat.h
     markdownparser.cpp markdownparser.h
-    noteindex.cpp noteindex.h
     notemetadata.cpp notemetadata.h
     notevariables.cpp notevariables.h
     recyclebin.cpp recyclebin.h

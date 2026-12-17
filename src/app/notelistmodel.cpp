@@ -279,7 +279,7 @@ void NoteListModel::show(const FolderContent &content) {
                    .pinned = false,
                    .bookmarked = false});
   }
-  for (const IndexedNote &note : content.notes) {
+  for (const IndexedDocument &note : content.notes) {
     m_rows.append({.kind = Kind::Note,
                    .path = note.path,
                    .name = note.fileName,

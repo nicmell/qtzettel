@@ -1,6 +1,6 @@
 #pragma once
 
-#include "noteindex.h"
+#include "documentindex.h"
 #include "workspacemodel.h"
 
 #include <QByteArray>
@@ -42,13 +42,13 @@ Q_SIGNALS:
 protected:
   explicit NoteLinkModel(QObject *parent);
 
-  [[nodiscard]] virtual QFuture<std::expected<QList<IndexedNote>, QString>>
+  [[nodiscard]] virtual QFuture<std::expected<QList<IndexedDocument>, QString>>
   fetch(Workspace &workspace) = 0;
 
 private:
   void load() override;
 
-  QList<IndexedNote> m_notes;
+  QList<IndexedDocument> m_notes;
 };
 
 // REPO-06: the notes that the user opened last, from the local state.
@@ -62,7 +62,7 @@ public:
   explicit RecentNotesModel(QObject *parent = nullptr);
 
 protected:
-  QFuture<std::expected<QList<IndexedNote>, QString>>
+  QFuture<std::expected<QList<IndexedDocument>, QString>>
   fetch(Workspace &workspace) override;
 };
 
@@ -75,7 +75,7 @@ public:
   explicit BookmarkModel(QObject *parent = nullptr);
 
 protected:
-  QFuture<std::expected<QList<IndexedNote>, QString>>
+  QFuture<std::expected<QList<IndexedDocument>, QString>>
   fetch(Workspace &workspace) override;
 };
 
@@ -88,6 +88,6 @@ public:
   explicit BacklinkModel(QObject *parent = nullptr);
 
 protected:
-  QFuture<std::expected<QList<IndexedNote>, QString>>
+  QFuture<std::expected<QList<IndexedDocument>, QString>>
   fetch(Workspace &workspace) override;
 };

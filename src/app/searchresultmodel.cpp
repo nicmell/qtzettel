@@ -10,7 +10,7 @@ namespace {
 
 QString richSnippetOf(const SearchResult &result) {
   const QString text =
-      result.snippet.isEmpty() ? result.note.preview : result.snippet;
+      result.snippet.isEmpty() ? result.document.preview : result.snippet;
   QString rich = text.simplified().toHtmlEscaped();
   rich.replace(snippetMatchStart, u"<b>"_s);
   rich.replace(snippetMatchEnd, u"</b>"_s);
@@ -36,7 +36,7 @@ void SearchResultModel::setSearch(const std::optional<NoteSearch> &search) {
 }
 
 QString SearchResultModel::pathAt(int row) const {
-  return row >= 0 && row < m_results.size() ? m_results.at(row).note.path
+  return row >= 0 && row < m_results.size() ? m_results.at(row).document.path
                                             : QString();
 }
 
@@ -52,14 +52,14 @@ QVariant SearchResultModel::data(const QModelIndex &index, int role) const {
   const SearchResult &result = m_results.at(index.row());
   switch (role) {
   case PathRole:
-    return result.note.path;
+    return result.document.path;
   case Qt::DisplayRole:
   case TitleRole:
-    return result.note.title;
+    return result.document.title;
   case SnippetRole:
     return richSnippetOf(result);
   case DateRole:
-    return QLocale().toString(result.note.modified, u"d MMM yyyy");
+    return QLocale().toString(result.document.modified, u"d MMM yyyy");
   default:
     return {};
   }

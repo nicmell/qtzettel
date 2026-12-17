@@ -1,6 +1,6 @@
+#include "documentindex.h"
 #include "indexfixture.h"
 #include "localstate.h"
-#include "noteindex.h"
 #include "testhelpers.h"
 
 #include <QDate>
@@ -19,7 +19,7 @@ QDateTime dayOf2026(int day) { return {QDate(2026, 1, day), QTime(12, 0)}; }
 
 } // namespace
 
-class tst_NoteIndex : public QObject {
+class tst_DocumentIndex : public QObject {
   Q_OBJECT
 
 private Q_SLOTS:
@@ -43,9 +43,9 @@ private Q_SLOTS:
   void renameMovesTheStateOfTheNote();
 };
 
-void tst_NoteIndex::init() { QTest::failOnWarning(); }
+void tst_DocumentIndex::init() { QTest::failOnWarning(); }
 
-void tst_NoteIndex::deletedDatabaseIsBuiltAgain() {
+void tst_DocumentIndex::deletedDatabaseIsBuiltAgain() {
   const IndexFixture data;
   QVERIFY(data.isValid());
   QVERIFY(data.put(u"Budget.md"_s, "# Budget\n"));
@@ -62,12 +62,12 @@ void tst_NoteIndex::deletedDatabaseIsBuiltAgain() {
   const auto scanned = index->scan();
   QVERIFY2(scanned, errorOf(scanned).constData());
 
-  const auto notes = index->notesIn({}, {}, {});
+  const auto notes = index->documentsIn({}, {}, {});
   QVERIFY2(notes, errorOf(notes).constData());
   QCOMPARE(pathsOf(*notes), QStringList{u"Budget.md"_s});
 }
 
-void tst_NoteIndex::tagsThatDifferInCaseOrFormAreOneTag() {
+void tst_DocumentIndex::tagsThatDifferInCaseOrFormAreOneTag() {
   const IndexFixture data;
   QVERIFY(data.isValid());
   QVERIFY(data.put(u"a.md"_s, u"#Travel #caf\u00e9\n"_s.toUtf8()));
@@ -85,7 +85,7 @@ void tst_NoteIndex::tagsThatDifferInCaseOrFormAreOneTag() {
   QCOMPARE(tags->at(1).notes, 2);
 }
 
-void tst_NoteIndex::tagShowsInItsFirstForm() {
+void tst_DocumentIndex::tagShowsInItsFirstForm() {
   const IndexFixture data;
   QVERIFY(data.isValid());
   QVERIFY(data.put(u"a.md"_s, "#Travel\n"));
@@ -103,7 +103,7 @@ void tst_NoteIndex::tagShowsInItsFirstForm() {
   QCOMPARE(tags->value(0).display, u"Travel"_s);
 }
 
-void tst_NoteIndex::excludedFileHasNoRows() {
+void tst_DocumentIndex::excludedFileHasNoRows() {
   const IndexFixture data;
   QVERIFY(data.isValid());
   QVERIFY(data.put(u"archive/Old.md"_s, "#secret\n"));
@@ -122,12 +122,12 @@ void tst_NoteIndex::excludedFileHasNoRows() {
   QVERIFY2(tags, errorOf(tags).constData());
   QCOMPARE(tags->size(), 1);
   QCOMPARE(tags->value(0).display, u"plan"_s);
-  const auto archived = index->notesIn(u"archive"_s, {}, {});
+  const auto archived = index->documentsIn(u"archive"_s, {}, {});
   QVERIFY2(archived, errorOf(archived).constData());
   QCOMPARE(pathsOf(*archived), QStringList());
 }
 
-void tst_NoteIndex::failedConfigurationLoadKeepsTheIndex() {
+void tst_DocumentIndex::failedConfigurationLoadKeepsTheIndex() {
   const IndexFixture data;
   QVERIFY(data.isValid());
   QVERIFY(data.put(u"Plan.md"_s, "# Plan\n"));
@@ -139,12 +139,12 @@ void tst_NoteIndex::failedConfigurationLoadKeepsTheIndex() {
 
   QVERIFY(!index->scan());
 
-  const auto notes = index->notesIn({}, {}, {});
+  const auto notes = index->documentsIn({}, {}, {});
   QVERIFY2(notes, errorOf(notes).constData());
   QCOMPARE(pathsOf(*notes), QStringList{u"Plan.md"_s});
 }
 
-void tst_NoteIndex::outsideChangeUpdatesTheTitle() {
+void tst_DocumentIndex::outsideChangeUpdatesTheTitle() {
   const IndexFixture data;
   QVERIFY(data.isValid());
   QVERIFY(data.put(u"Plan.md"_s, "# Old\n", dayOf2026(1)));
@@ -157,13 +157,13 @@ void tst_NoteIndex::outsideChangeUpdatesTheTitle() {
   const auto second = index->scan();
 
   QVERIFY2(second, errorOf(second).constData());
-  const auto note = index->noteAt(u"Plan.md"_s);
+  const auto note = index->documentAt(u"Plan.md"_s);
   QVERIFY2(note, errorOf(note).constData());
   QVERIFY(note->has_value());
   QCOMPARE(note->value().title, u"New"_s);
 }
 
-void tst_NoteIndex::deletedFileLeavesTheIndex() {
+void tst_DocumentIndex::deletedFileLeavesTheIndex() {
   const IndexFixture data;
   QVERIFY(data.isValid());
   QVERIFY(data.put(u"a.md"_s, "A\n"));
@@ -177,12 +177,12 @@ void tst_NoteIndex::deletedFileLeavesTheIndex() {
   const auto second = index->scan();
 
   QVERIFY2(second, errorOf(second).constData());
-  const auto notes = index->notesIn({}, {}, {});
+  const auto notes = index->documentsIn({}, {}, {});
   QVERIFY2(notes, errorOf(notes).constData());
   QCOMPARE(pathsOf(*notes), QStringList{u"a.md"_s});
 }
 
-void tst_NoteIndex::openCountsSurviveARebuild() {
+void tst_DocumentIndex::openCountsSurviveARebuild() {
   const IndexFixture data;
   QVERIFY(data.isValid());
   QVERIFY(data.put(u"a.md"_s, "A\n"));
@@ -211,14 +211,14 @@ void tst_NoteIndex::openCountsSurviveARebuild() {
   const auto counts = state->openCounts();
   QVERIFY2(counts, errorOf(counts).constData());
 
-  const auto notes = index->notesIn(
+  const auto notes = index->documentsIn(
       {}, {.key = SortKey::OpenCount, .direction = Qt::DescendingOrder},
       *counts);
   QVERIFY2(notes, errorOf(notes).constData());
   QCOMPARE(pathsOf(*notes), (QStringList{u"b.md"_s, u"a.md"_s}));
 }
 
-void tst_NoteIndex::noteOpenedLastComesFirstInTheRecentNotes() {
+void tst_DocumentIndex::noteOpenedLastComesFirstInTheRecentNotes() {
   const IndexFixture data;
   QVERIFY(data.isValid());
   QDateTime now = thursdayMorning();
@@ -235,7 +235,7 @@ void tst_NoteIndex::noteOpenedLastComesFirstInTheRecentNotes() {
   QCOMPARE(*recent, (QStringList{u"a.md"_s, u"c.md"_s, u"b.md"_s}));
 }
 
-void tst_NoteIndex::pinnedNotesComeFirstInEachSort() {
+void tst_DocumentIndex::pinnedNotesComeFirstInEachSort() {
   const IndexFixture data;
   QVERIFY(data.isValid());
   // By each key, the pinned note stands between the two other notes.
@@ -259,7 +259,7 @@ void tst_NoteIndex::pinnedNotesComeFirstInEachSort() {
     for (const Qt::SortOrder direction :
          {Qt::AscendingOrder, Qt::DescendingOrder}) {
       const auto notes =
-          index->notesIn({}, {.key = key, .direction = direction}, counts);
+          index->documentsIn({}, {.key = key, .direction = direction}, counts);
       QVERIFY2(notes, errorOf(notes).constData());
       QVERIFY2(notes->value(0).path == u"m.md",
                qPrintable(u"key %1, direction %2: %3"_s.arg(
@@ -270,7 +270,7 @@ void tst_NoteIndex::pinnedNotesComeFirstInEachSort() {
   }
 }
 
-void tst_NoteIndex::accentedTitleSortsWithItsLetter() {
+void tst_DocumentIndex::accentedTitleSortsWithItsLetter() {
   const IndexFixture data;
   QVERIFY(data.isValid());
   QVERIFY(data.put(u"1.md"_s, "# Zoe\n"));
@@ -281,7 +281,7 @@ void tst_NoteIndex::accentedTitleSortsWithItsLetter() {
   const auto scanned = index->scan();
   QVERIFY2(scanned, errorOf(scanned).constData());
 
-  const auto notes = index->notesIn(
+  const auto notes = index->documentsIn(
       {}, {.key = SortKey::Title, .direction = Qt::AscendingOrder}, {});
 
   QVERIFY2(notes, errorOf(notes).constData());
@@ -295,7 +295,7 @@ void tst_NoteIndex::accentedTitleSortsWithItsLetter() {
   QCOMPARE(pathsOf(*notes), (QStringList{u"3.md"_s, u"2.md"_s, u"1.md"_s}));
 }
 
-void tst_NoteIndex::configurationChangeRereadsEachNote() {
+void tst_DocumentIndex::configurationChangeRereadsEachNote() {
   const IndexFixture data;
   QVERIFY(data.isValid());
   QVERIFY(data.put(u"20260305 Plan.md"_s, "# Budget\n#draft #idea\n"));
@@ -325,12 +325,12 @@ void tst_NoteIndex::configurationChangeRereadsEachNote() {
   const auto third = index->scan();
 
   QVERIFY2(third, errorOf(third).constData());
-  const auto note = index->noteAt(u"20260305 Plan.md"_s);
+  const auto note = index->documentAt(u"20260305 Plan.md"_s);
   QVERIFY2(note, errorOf(note).constData());
-  QCOMPARE(note->value_or(IndexedNote()).title, u"20260305 Plan"_s);
+  QCOMPARE(note->value_or(IndexedDocument()).title, u"20260305 Plan"_s);
 }
 
-void tst_NoteIndex::corruptIndexIsBuiltAgain() {
+void tst_DocumentIndex::corruptIndexIsBuiltAgain() {
   const IndexFixture data;
   QVERIFY(data.isValid());
   QVERIFY(data.put(u"Plan.md"_s, "# Plan\n"));
@@ -342,12 +342,12 @@ void tst_NoteIndex::corruptIndexIsBuiltAgain() {
   QVERIFY2(index, errorOf(index).constData());
   const auto scanned = index->scan();
   QVERIFY2(scanned, errorOf(scanned).constData());
-  const auto notes = index->notesIn({}, {}, {});
+  const auto notes = index->documentsIn({}, {}, {});
   QVERIFY2(notes, errorOf(notes).constData());
   QCOMPARE(pathsOf(*notes), QStringList{u"Plan.md"_s});
 }
 
-void tst_NoteIndex::unreadableNoteDoesNotStopTheScan() {
+void tst_DocumentIndex::unreadableNoteDoesNotStopTheScan() {
   const IndexFixture data;
   QVERIFY(data.isValid());
   QVERIFY(data.put(u"a.md"_s, "# A\n", dayOf2026(1)));
@@ -365,14 +365,14 @@ void tst_NoteIndex::unreadableNoteDoesNotStopTheScan() {
 
   QVERIFY2(second, errorOf(second).constData());
   QCOMPARE(*second, QStringList{u"b.md"_s});
-  const auto notes = index->notesIn(
+  const auto notes = index->documentsIn(
       {}, {.key = SortKey::FileName, .direction = Qt::AscendingOrder}, {});
   QVERIFY2(notes, errorOf(notes).constData());
   QCOMPARE(pathsOf(*notes), (QStringList{u"a.md"_s, u"b.md"_s, u"c.md"_s}));
   QCOMPARE(notes->value(1).title, u"Old"_s);
 }
 
-void tst_NoteIndex::scanSkipsASymbolicLinkToAFolder() {
+void tst_DocumentIndex::scanSkipsASymbolicLinkToAFolder() {
   const IndexFixture data;
   QVERIFY(data.isValid());
   QVERIFY(data.put(u"a.md"_s, "# A\n"));
@@ -381,12 +381,12 @@ void tst_NoteIndex::scanSkipsASymbolicLinkToAFolder() {
   const auto index = data.scannedIndex();
   QVERIFY2(index, errorOf(index).constData());
 
-  const auto notes = index->allNotes();
+  const auto notes = index->allDocuments();
   QVERIFY2(notes, errorOf(notes).constData());
   QCOMPARE(pathsOf(*notes), QStringList{u"a.md"_s});
 }
 
-void tst_NoteIndex::renameMovesTheStateOfTheNote_data() {
+void tst_DocumentIndex::renameMovesTheStateOfTheNote_data() {
   QTest::addColumn<QString>("opened");
   QTest::addColumn<QString>("from");
   QTest::addColumn<QString>("target");
@@ -397,7 +397,7 @@ void tst_NoteIndex::renameMovesTheStateOfTheNote_data() {
                           << u"Done/a.md"_s;
 }
 
-void tst_NoteIndex::renameMovesTheStateOfTheNote() {
+void tst_DocumentIndex::renameMovesTheStateOfTheNote() {
   QFETCH(QString, opened);
   QFETCH(QString, from);
   QFETCH(QString, target);
@@ -423,5 +423,5 @@ void tst_NoteIndex::renameMovesTheStateOfTheNote() {
   QVERIFY(editor->locked);
 }
 
-QTEST_GUILESS_MAIN(tst_NoteIndex)
-#include "tst_noteindex.moc"
+QTEST_GUILESS_MAIN(tst_DocumentIndex)
+#include "tst_documentindex.moc"

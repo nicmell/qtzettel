@@ -2,6 +2,7 @@
 
 #include "apppaths.h"
 #include "clock.h"
+#include "documentindex.h"
 #include "filestore.h"
 #include "formatregistry.h"
 #include "frontmatter.h"
@@ -10,7 +11,6 @@
 #include "linkresolver.h"
 #include "localstate.h"
 #include "markdownformat.h"
-#include "noteindex.h"
 #include "notemetadata.h"
 #include "recyclebin.h"
 #include "repository.h"
@@ -49,7 +49,7 @@ struct FolderEntry {
 // the order of the notes list.
 struct FolderContent {
   QList<FolderEntry> folders;
-  QList<IndexedNote> notes;
+  QList<IndexedDocument> notes;
   QList<FolderEntry> files;
 };
 
@@ -163,7 +163,7 @@ struct NoteSearch {
   // SRCH-06: the folder whose notes and subfolders the search reads. Empty:
   // the whole repository.
   QString folder;
-  NoteOrder order;
+  DocumentOrder order;
 };
 
 // The open repository with its current folder, and the open note. All file and
@@ -308,23 +308,24 @@ public:
   void afterSync(QUuid repository, const QStringList &changed) override;
 
   [[nodiscard]] QFuture<std::expected<FolderContent, QString>>
-  listFolder(const QString &folder, NoteOrder order);
+  listFolder(const QString &folder, DocumentOrder order);
   [[nodiscard]] QFuture<std::expected<RepositorySettings, QString>>
   repositorySettings(QUuid id);
   // The tags, the authors and the values of `keys` in the open repository.
   [[nodiscard]] QFuture<std::expected<AttributeContent, QString>>
   attributes(const QStringList &keys);
   // At most `count` notes, the note opened last first.
-  [[nodiscard]] QFuture<std::expected<QList<IndexedNote>, QString>>
+  [[nodiscard]] QFuture<std::expected<QList<IndexedDocument>, QString>>
   recentNotes(int count);
-  [[nodiscard]] QFuture<std::expected<QList<IndexedNote>, QString>>
+  [[nodiscard]] QFuture<std::expected<QList<IndexedDocument>, QString>>
   bookmarkedNotes();
   // LINK-14: the other notes with a link to the note at `path`.
-  [[nodiscard]] QFuture<std::expected<QList<IndexedNote>, QString>>
+  [[nodiscard]] QFuture<std::expected<QList<IndexedDocument>, QString>>
   backlinks(const QString &path);
   [[nodiscard]] QFuture<std::expected<QList<BinItem>, QString>> binItems();
   // Each note of the open repository.
-  [[nodiscard]] QFuture<std::expected<QList<IndexedNote>, QString>> allNotes();
+  [[nodiscard]] QFuture<std::expected<QList<IndexedDocument>, QString>>
+  allNotes();
   // SNIP-01
   [[nodiscard]] QFuture<std::expected<QList<Snippet>, QString>> snippets();
   // SNIP-03

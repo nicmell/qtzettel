@@ -38,7 +38,7 @@ struct OpenRepository {
   Repository repository;
   QUrl root;
   FileStore store;
-  NoteIndex index;
+  DocumentIndex index;
   LocalState state;
   RecycleBin bin;
 };
@@ -97,7 +97,7 @@ QString noRepository() { return Workspace::tr("No repository is open"); }
 std::expected<OpenRepository, QString>
 openRepository(const WorkerState &state, const Repository &repository) {
   auto index =
-      NoteIndex::open(state.paths, repository, *state.formats, state.clock);
+      DocumentIndex::open(state.paths, repository, *state.formats, state.clock);
   if (!index) {
     return std::unexpected(index.error());
   }
@@ -239,7 +239,7 @@ WorkerView startOn(WorkerState &state) {
           : startChoiceOf(state, registry);
   WorkerView view = switchOn(state, choice.repository);
   if (state.open && !choice.note.isEmpty()) {
-    const auto indexed = state.open->index.noteAt(choice.note);
+    const auto indexed = state.open->index.documentAt(choice.note);
     view.note = indexed && *indexed ? choice.note : QString();
   }
   return view;
@@ -342,7 +342,7 @@ std::expected<AttributeContent, QString> attributesOn(const WorkerState &state,
   if (!state.open) {
     return std::unexpected(noRepository());
   }
-  const NoteIndex &index = state.open->index;
+  const DocumentIndex &index = state.open->index;
   auto tags = index.tags();
   if (!tags) {
     return std::unexpected(tags.error());
@@ -364,8 +364,8 @@ std::expected<AttributeContent, QString> attributesOn(const WorkerState &state,
   return content;
 }
 
-std::expected<QList<IndexedNote>, QString> recentOn(const WorkerState &state,
-                                                    int count) {
+std::expected<QList<IndexedDocument>, QString>
+recentOn(const WorkerState &state, int count) {
   if (!state.open) {
     return std::unexpected(noRepository());
   }
@@ -373,10 +373,10 @@ std::expected<QList<IndexedNote>, QString> recentOn(const WorkerState &state,
   if (!paths) {
     return std::unexpected(paths.error());
   }
-  QList<IndexedNote> notes;
+  QList<IndexedDocument> notes;
   notes.reserve(paths->size());
   for (const QString &path : *paths) {
-    const auto note = state.open->index.noteAt(path);
+    const auto note = state.open->index.documentAt(path);
     if (!note) {
       return std::unexpected(note.error());
     }
@@ -397,7 +397,7 @@ void sortByName(QList<FolderEntry> &entries) {
 }
 
 std::expected<FolderContent, QString>
-listOn(const WorkerState &state, const QString &folder, NoteOrder order) {
+listOn(const WorkerState &state, const QString &folder, DocumentOrder order) {
   if (!state.open) {
     return std::unexpected(noRepository());
   }
@@ -414,7 +414,7 @@ listOn(const WorkerState &state, const QString &folder, NoteOrder order) {
   if (!openCounts) {
     return std::unexpected(openCounts.error());
   }
-  auto notes = open.index.notesIn(folder, order, *openCounts);
+  auto notes = open.index.documentsIn(folder, order, *openCounts);
   if (!notes) {
     return std::unexpected(notes.error());
   }
@@ -608,12 +608,12 @@ std::expected<NoteContent, QString> toggleOn(WorkerState &state,
   }
   if (const auto *copy = std::get_if<ConflictCopy>(&*saved)) {
     // Best effort: the next scan finds the copy too.
-    std::ignore = open.index.updateNote(copy->path);
+    std::ignore = open.index.updateDocument(copy->path);
     return std::unexpected(
         Workspace::tr("%1 changed outside the app, so the tap went to %2")
             .arg(path, copy->path));
   }
-  if (const auto updated = open.index.updateNote(path); !updated) {
+  if (const auto updated = open.index.updateDocument(path); !updated) {
     return std::unexpected(updated.error());
   }
   QList<FileStamp> earlier = std::move(base.earlier);
@@ -692,7 +692,7 @@ EditorSaveDone saveOn(WorkerState &state, const NoteEdit &edit) {
     changed.append(copy->path);
   }
   for (const QString &path : std::as_const(changed)) {
-    if (const auto updated = open.index.updateNote(path);
+    if (const auto updated = open.index.updateDocument(path);
         !updated && done.error.isEmpty()) {
       done.error = updated.error();
     }
@@ -718,7 +718,7 @@ std::expected<NotesChange, QString> createOn(WorkerState &state,
   if (!path) {
     return std::unexpected(path.error());
   }
-  if (const auto updated = state.open->index.updateNote(*path); !updated) {
+  if (const auto updated = state.open->index.updateDocument(*path); !updated) {
     return std::unexpected(updated.error());
   }
   return NotesChange{
@@ -747,7 +747,7 @@ std::expected<NotesChange, QString> renameOn(WorkerState &state,
     }
   } else {
     for (const QString &path : {change.from, change.to}) {
-      if (const auto updated = open.index.updateNote(path); !updated) {
+      if (const auto updated = open.index.updateDocument(path); !updated) {
         return std::unexpected(updated.error());
       }
     }
@@ -803,7 +803,7 @@ std::expected<void, QString> changeOn(OpenRepository &open, const QString &path,
         Workspace::tr("%1 changed during the change, which went to %2")
             .arg(path, copy->path));
   }
-  return open.index.updateNote(path);
+  return open.index.updateDocument(path);
 }
 
 std::expected<NotesChange, QString>
@@ -967,7 +967,7 @@ std::expected<NotesChange, QString> indexAfterSync(WorkerState &state,
   if (!state.open || state.open->repository.id != repository) {
     return NotesChange{};
   }
-  NoteIndex &index = state.open->index;
+  DocumentIndex &index = state.open->index;
   // A new configuration changes what the index holds of each note.
   if (changed.contains(RepositoryConfig::filePath())) {
     if (const auto scanned = index.scan(); !scanned) {
@@ -976,7 +976,7 @@ std::expected<NotesChange, QString> indexAfterSync(WorkerState &state,
     return NotesChange{};
   }
   for (const QString &path : changed) {
-    if (const auto updated = index.updateNote(path); !updated) {
+    if (const auto updated = index.updateDocument(path); !updated) {
       return std::unexpected(updated.error());
     }
   }
@@ -1364,7 +1364,7 @@ Workspace::addNote(const NewNote &note, const std::optional<QString> &text) {
                if (!path) {
                  return std::unexpected(path.error());
                }
-               if (const auto updated = state.open->index.updateNote(*path);
+               if (const auto updated = state.open->index.updateDocument(*path);
                    !updated) {
                  return std::unexpected(updated.error());
                }
@@ -1470,7 +1470,7 @@ void Workspace::deleteForever(QUuid item) {
 }
 
 QFuture<std::expected<FolderContent, QString>>
-Workspace::listFolder(const QString &folder, NoteOrder order) {
+Workspace::listFolder(const QString &folder, DocumentOrder order) {
   return onWorker(m_pool, *m_state, [folder, order](WorkerState &state) {
     return listOn(state, folder, order);
   });
@@ -1490,18 +1490,18 @@ Workspace::attributes(const QStringList &keys) {
   });
 }
 
-QFuture<std::expected<QList<IndexedNote>, QString>>
+QFuture<std::expected<QList<IndexedDocument>, QString>>
 Workspace::recentNotes(int count) {
   return onWorker(m_pool, *m_state, [count](const WorkerState &state) {
     return recentOn(state, count);
   });
 }
 
-QFuture<std::expected<QList<IndexedNote>, QString>>
+QFuture<std::expected<QList<IndexedDocument>, QString>>
 Workspace::bookmarkedNotes() {
   return onWorker(m_pool, *m_state,
                   [](const WorkerState &state)
-                      -> std::expected<QList<IndexedNote>, QString> {
+                      -> std::expected<QList<IndexedDocument>, QString> {
                     if (!state.open) {
                       return std::unexpected(noRepository());
                     }
@@ -1509,16 +1509,16 @@ Workspace::bookmarkedNotes() {
                   });
 }
 
-QFuture<std::expected<QList<IndexedNote>, QString>>
+QFuture<std::expected<QList<IndexedDocument>, QString>>
 Workspace::backlinks(const QString &path) {
   return onWorker(m_pool, *m_state,
                   [path](const WorkerState &state)
-                      -> std::expected<QList<IndexedNote>, QString> {
+                      -> std::expected<QList<IndexedDocument>, QString> {
                     if (!state.open) {
                       return std::unexpected(noRepository());
                     }
                     if (path.isEmpty()) {
-                      return QList<IndexedNote>();
+                      return QList<IndexedDocument>();
                     }
                     return state.open->index.backlinks(path);
                   });
@@ -1535,14 +1535,14 @@ QFuture<std::expected<QList<BinItem>, QString>> Workspace::binItems() {
       });
 }
 
-QFuture<std::expected<QList<IndexedNote>, QString>> Workspace::allNotes() {
+QFuture<std::expected<QList<IndexedDocument>, QString>> Workspace::allNotes() {
   return onWorker(m_pool, *m_state,
                   [](const WorkerState &state)
-                      -> std::expected<QList<IndexedNote>, QString> {
+                      -> std::expected<QList<IndexedDocument>, QString> {
                     if (!state.open) {
                       return std::unexpected(noRepository());
                     }
-                    return state.open->index.allNotes();
+                    return state.open->index.allDocuments();
                   });
 }
 
