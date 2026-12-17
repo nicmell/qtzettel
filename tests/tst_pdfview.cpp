@@ -265,6 +265,7 @@ private Q_SLOTS:
   void placeOnATurnedPageShowsItsPage();
   void reopenedFindKeepsItsTerm();
   void linkFromAnotherPdfShowsItsPage();
+  void linkToABrokenPdfLeavesTheNextOne();
 };
 
 void tst_PdfView::initTestCase() { QQuickStyle::setStyle(u"QtUiLib"_s); }
@@ -709,6 +710,30 @@ void tst_PdfView::linkFromAnotherPdfShowsItsPage() {
   QTRY_COMPARE(currentPageOf(window), 7);
   QVERIFY(settled(window));
   QCOMPARE(currentPageOf(window), 7);
+}
+
+void tst_PdfView::linkToABrokenPdfLeavesTheNextOne() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Papers"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"short.pdf"_s, filledPdf(3, Qt::gray)));
+  QVERIFY(data.put(*repository, u"broken.pdf"_s, "not a PDF file"));
+  QVERIFY(data.put(*repository, u"book.pdf"_s, filledPdf(10, Qt::gray)));
+  App app(data);
+  QQuickWindow *window = openPdf(app, u"short.pdf"_s);
+  QVERIFY(window);
+  app.workspace().openDocument(u"broken.pdf"_s, u"page=8"_s);
+  QTRY_VERIFY(window->findChild<QQuickItem *>(u"pdfProblem"_s)->isVisible());
+
+  app.workspace().setDocumentPath(u"book.pdf"_s);
+
+  const auto *list = window->findChild<QQuickItem *>(u"pdfPageList"_s);
+  QTRY_COMPARE(list->property("count").toInt(), 10);
+  auto *view = window->findChild<QQuickItem *>(u"pdfView"_s);
+  QTRY_VERIFY(view->property("restored").toBool());
+  QVERIFY(settled(window));
+  QCOMPARE(currentPageOf(window), 0);
 }
 
 int main(int argc, char *argv[]) {

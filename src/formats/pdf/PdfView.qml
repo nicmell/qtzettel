@@ -286,6 +286,10 @@ DocumentView {
             if (!lastPlace.known) {
                 view.restored = false;
                 view.placeRevision = document.revision;
+                // A request for a file that did not load is not for this one.
+                view.place = -1;
+                view.placeTop = -1;
+                view.findTerm = "";
             }
         }
         onRestored: view.restorePlace()
