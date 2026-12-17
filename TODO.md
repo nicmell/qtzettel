@@ -73,7 +73,7 @@ starts.
   - [ ] Step 38: `Workspace` without the note
   - [ ] Step 39: modules and shell
 - [ ] Phase 13: CSV data (`plans/phase-13-csv-data.md`)
-  - [ ] Step 40: reader and detector
+  - [x] Step 40: reader and detector
   - [ ] Step 41: table and writer
   - [ ] Step 42: model
   - [ ] Step 42a: merge in a sync
