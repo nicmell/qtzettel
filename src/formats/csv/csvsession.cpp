@@ -504,6 +504,9 @@ void CsvSession::selectForMenu(int row, int column) {
 }
 
 void CsvSession::openCurrent() {
+  if (!readyForCommand()) {
+    return;
+  }
   const QModelIndex current = m_selection.currentIndex();
   if (m_lineKind == CsvSelection::Kind::Columns && hasHeader()) {
     const QModelIndexList columns = m_selection.selectedColumns();
@@ -585,7 +588,7 @@ void CsvSession::selectAll() {
 
 void CsvSession::renameColumn() {
   const QModelIndex current = m_selection.currentIndex();
-  if (hasHeader() && current.isValid()) {
+  if (hasHeader() && current.isValid() && readyForCommand()) {
     openCell(-1, current.column());
   }
 }

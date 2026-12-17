@@ -187,6 +187,7 @@ private Q_SLOTS:
   void waitingReadDoesNotHideTheNextFile();
   void commandsAfterSelectAllAreQuick();
   void refusedTextAtASwitchSaysSo();
+  void renameAfterARefusedTextDoesNothing();
 };
 
 void tst_CsvSession::newTableOpensWithThreeColumns() {
@@ -1090,6 +1091,28 @@ void tst_CsvSession::refusedTextAtASwitchSaysSo() {
   QVERIFY(fixture.settle());
   QCOMPARE(contentOf(data.filePath(*repository, u"a.csv"_s)),
            "a,b\n\xe8,2\n"_ba);
+}
+
+void tst_CsvSession::renameAfterARefusedTextDoesNothing() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  // C12: the style none, with the separator `,`.
+  const auto repository = withFile(data, u"table.csv"_s, "x,y\n\"abc,1\n");
+  QVERIFY2(repository, errorOf(repository).constData());
+  Fixture fixture(data);
+  QVERIFY(fixture.open(u"table.csv"_s));
+  CsvSession &session = fixture.session();
+  session.openCell(0, 1);
+  session.setTyped(u"a,b"_s);
+  // The column of the open cell: its current cell stays.
+  session.selectLine(Qt::Horizontal, 1, Qt::NoModifier);
+
+  session.renameColumn();
+  session.openCurrent();
+
+  QVERIFY(session.isCellOpen());
+  QCOMPARE(session.openRow(), 0);
+  QCOMPARE(session.typed(), u"a,b"_s);
 }
 
 QTEST_MAIN(tst_CsvSession)
