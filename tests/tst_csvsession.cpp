@@ -186,6 +186,7 @@ private Q_SLOTS:
   void commandTakesTheRowThatShowsSelected();
   void waitingReadDoesNotHideTheNextFile();
   void commandsAfterSelectAllAreQuick();
+  void refusedTextAtASwitchSaysSo();
 };
 
 void tst_CsvSession::newTableOpensWithThreeColumns() {
@@ -1066,6 +1067,29 @@ void tst_CsvSession::commandsAfterSelectAllAreQuick() {
   // The header stays.
   QCOMPARE(fixture.model().rowCount(), 0);
   QVERIFY2(elapsed < limit, qPrintable(u"%1 ms"_s.arg(elapsed)));
+}
+
+void tst_CsvSession::refusedTextAtASwitchSaysSo() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  // E8 is no UTF-8: the file is Windows-1252, which has no 中.
+  const auto repository = withFile(data, u"a.csv"_s, "a,b\n\xe8,2\n");
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"b.csv"_s, "x,y\n3,4\n"));
+  Fixture fixture(data);
+  QVERIFY(fixture.open(u"a.csv"_s));
+  CsvSession &session = fixture.session();
+  QSignalSpy notified(&session, &CsvSession::notified);
+  session.openCell(0, 0);
+  session.setTyped(u"中"_s);
+
+  QVERIFY(fixture.open(u"b.csv"_s));
+
+  QCOMPARE(notified.size(), 1);
+  QVERIFY(!notified.constFirst().constFirst().toString().isEmpty());
+  QVERIFY(fixture.settle());
+  QCOMPARE(contentOf(data.filePath(*repository, u"a.csv"_s)),
+           "a,b\n\xe8,2\n"_ba);
 }
 
 QTEST_MAIN(tst_CsvSession)

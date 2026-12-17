@@ -868,8 +868,9 @@ void CsvSession::documentChanged() {
 void CsvSession::read(int load, const QString &path) {
   const bool again = load == m_load && !m_tooLarge && !m_path.isEmpty();
   if (load != m_load && !m_opening) {
-    // The save of the workspace put the text of the open cell into the table.
-    closeCell();
+    // The save of the workspace put the text of the open cell into the table,
+    // or the table refused it: the cell keeps its value, with a message.
+    putOrDropCell();
     m_opening = true;
     Q_EMIT readOnlyChanged();
   }
@@ -944,6 +945,9 @@ void CsvSession::answer(const ReadRequest &request,
 void CsvSession::take(int load, QUuid repository, const QString &path,
                       const std::shared_ptr<CsvRead> &read) {
   // The saver put the text of the open cell into the table that it saved.
+  if (load != m_load) {
+    putOrDropCell();
+  }
   closeCell();
   m_newFormat.reset();
   m_formatSaving = false;
@@ -1120,13 +1124,19 @@ void CsvSession::emitFormatChanged() {
 }
 
 void CsvSession::leaveCell() {
+  if (!putOrDropCell()) {
+    readAgainIfWaiting();
+  }
+}
+
+bool CsvSession::putOrDropCell() {
   if (!m_cellOpen || commitCell()) {
-    return;
+    return true;
   }
   const QString message = m_cellError;
   closeCell();
   Q_EMIT notified(message);
-  readAgainIfWaiting();
+  return false;
 }
 
 void CsvSession::closeCell() {
