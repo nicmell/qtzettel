@@ -10,12 +10,14 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QMetaObject>
 #include <QObject>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickItem>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QString>
 #include <QStringList>
@@ -128,6 +130,7 @@ private Q_SLOTS:
   void conflictCopyOfALeftNoteShowsAMessage();
   void keyTypedDuringTheReadStaysOutOfTheNewNote();
   void saveWithABrokenConfigurationWritesTheNote();
+  void failedReadOfTheNextNoteStaysOnTheNote();
   void largeNoteDrawsOnlyTheLinesThatShow();
 };
 
@@ -553,6 +556,32 @@ void tst_EditorController::saveWithABrokenConfigurationWritesTheNote() {
                "typed first\n"_ba);
   QTRY_VERIFY(!failures.isEmpty());
   QCOMPARE(failures.first().first().toString(), config.error());
+}
+
+void tst_EditorController::failedReadOfTheNextNoteStaysOnTheNote() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "first\n"));
+  QVERIFY(data.put(*repository, u"b.md"_s, "second\n"));
+  Editing editing(data);
+  QVERIFY(editing.open(u"a.md"_s));
+  QTRY_COMPARE(editing.shown(), u"first\n"_s);
+  const QString title = editing.workspace().documentTitle();
+  const QString unreadable = data.filePath(*repository, u"b.md"_s);
+  QVERIFY(QFile::setPermissions(unreadable, {}));
+  const auto readable = qScopeGuard([&unreadable] {
+    QFile::setPermissions(unreadable, QFile::ReadOwner | QFile::WriteOwner);
+  });
+  QSignalSpy failures(&editing.workspace(), &Workspace::failed);
+
+  editing.workspace().setDocumentPath(u"b.md"_s);
+
+  QTRY_COMPARE(failures.count(), 1);
+  QTRY_COMPARE(editing.workspace().documentPath(), u"a.md"_s);
+  QCOMPARE(editing.workspace().documentTitle(), title);
+  QVERIFY(!editing.controller().isReadOnly());
 }
 
 void tst_EditorController::largeNoteDrawsOnlyTheLinesThatShow() {

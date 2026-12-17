@@ -217,6 +217,9 @@ public:
   // close gives a new number. A read again, a save, a rename or a move keeps
   // it.
   [[nodiscard]] int documentLoad() const;
+  // The view did not read the document of the open `load`: the document
+  // before that open comes back, with its number.
+  void cancelOpen(int load);
 
   // The time of the clock of the workspace.
   [[nodiscard]] QDateTime now() const;
@@ -408,4 +411,7 @@ private:
   int m_documentRequest = 0;
   // The number of the open or the close that m_documentPath comes from.
   int m_documentLoad = 0;
+  // The document before the last open, for cancelOpen().
+  QString m_pathBeforeOpen;
+  int m_loadBeforeOpen = 0;
 };

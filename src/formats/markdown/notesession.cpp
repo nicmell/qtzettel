@@ -328,6 +328,10 @@ void NoteSession::read(int load, const QString &path) {
             }
             if (!note) {
               fail(note.error());
+              // The views keep the note that they show.
+              if (load != m_load && m_workspace) {
+                m_workspace->cancelOpen(load);
+              }
               return;
             }
             if (!*note) {

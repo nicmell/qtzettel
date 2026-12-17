@@ -1107,6 +1107,8 @@ void Workspace::setDocumentPath(const QString &path) {
           Q_EMIT failed(row.error());
           return;
         }
+        m_pathBeforeOpen = m_documentPath;
+        m_loadBeforeOpen = m_documentLoad;
         m_documentLoad = request;
         m_documentPath = path;
         m_documentTitle = row->title;
@@ -1120,6 +1122,43 @@ QString Workspace::documentTitle() const { return m_documentTitle; }
 QString Workspace::documentFormat() const { return m_documentFormat; }
 
 int Workspace::documentLoad() const { return m_documentLoad; }
+
+void Workspace::cancelOpen(int load) {
+  if (load != m_documentLoad) {
+    return;
+  }
+  const QString path = m_pathBeforeOpen;
+  if (path.isEmpty()) {
+    closeDocument();
+    return;
+  }
+  onWorker(m_pool, *m_state,
+           [path](WorkerState &state)
+               -> std::expected<std::optional<DocumentRow>, QString> {
+             if (!state.open) {
+               return std::unexpected(noRepository());
+             }
+             return documentRowOn(*state.open, path);
+           })
+      .then(this,
+            [this, path, load, before = m_loadBeforeOpen,
+             request = m_documentRequest](
+                const std::expected<std::optional<DocumentRow>, QString> &row) {
+              // Another open or a close came meanwhile.
+              if (request != m_documentRequest || load != m_documentLoad) {
+                return;
+              }
+              if (!row || !*row) {
+                closeDocument();
+                return;
+              }
+              m_documentLoad = before;
+              m_documentPath = path;
+              m_documentTitle = (*row)->title;
+              m_documentFormat = (*row)->formatId;
+              Q_EMIT documentChanged();
+            });
+}
 
 QDateTime Workspace::now() const { return m_clock(); }
 
