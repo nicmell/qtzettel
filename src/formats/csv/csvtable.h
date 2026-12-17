@@ -82,6 +82,8 @@ public:
   // The bytes of the text that the command that gave this change wrote. 0 for
   // a change that apply() gave.
   [[nodiscard]] qsizetype textSize() const { return m_textSize; }
+  // The records that the change holds.
+  [[nodiscard]] qsizetype recordCount() const { return m_records.size(); }
 
   CsvChange() = default;
 

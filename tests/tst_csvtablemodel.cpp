@@ -18,6 +18,7 @@
 #include <QVariant>
 
 #include <algorithm>
+#include <numeric>
 
 using namespace Qt::StringLiterals;
 
@@ -197,6 +198,7 @@ private Q_SLOTS:
   void undoAfterEachCommandGivesTheFileBack();
   void historyKeepsTheLast100Steps();
   void largeCommandsDropTheOldestSteps();
+  void movesOfManyRowsDropTheOldestSteps();
   void clearOfALongColumnIsQuick();
   void clearOfAColumnSignalsOnce();
   void undoFollowsTheHistory();
@@ -477,6 +479,40 @@ void tst_CsvTableModel::largeCommandsDropTheOldestSteps() {
   }
 
   QCOMPARE(commands - step, 6);
+}
+
+void tst_CsvTableModel::movesOfManyRowsDropTheOldestSteps() {
+  // Each move of 299,999 rows writes no text, and its inverse holds a record
+  // of 48 bytes for each of the 300,000 records of its span: 14.4 MB, so 4 of
+  // them fit in the 64 MiB of the history.
+  constexpr int records = 300'000;
+  constexpr int commands = 6;
+  QByteArray file;
+  file.reserve(qsizetype{records} * 2);
+  for (int record = 0; record < records; ++record) {
+    file += "1\n";
+  }
+  CsvTableModel model;
+  model.read(file, CsvFormat());
+  QList<int> top(records - 1);
+  std::ranges::iota(top, 0);
+  QList<int> bottom(records - 1);
+  std::ranges::iota(bottom, 1);
+
+  for (int command = 0; command < commands; ++command) {
+    if (command % 2 == 0) {
+      QCOMPARE(model.moveRowsDown(rows(top), {}), rows(bottom));
+    } else {
+      QCOMPARE(model.moveRowsUp(rows(bottom), {}), rows(top));
+    }
+  }
+
+  int undone = 0;
+  while (model.canUndo()) {
+    model.undo();
+    ++undone;
+  }
+  QCOMPARE(undone, 4);
 }
 
 void tst_CsvTableModel::clearOfALongColumnIsQuick() {

@@ -447,19 +447,27 @@ CsvSelection CsvTableModel::commit(HistoryEntry entry,
   }
   m_undo.append(std::move(entry));
   m_redo.clear();
-  qsizetype textSize = 0;
+  qsizetype bytes = 0;
   for (const HistoryEntry &kept : std::as_const(m_undo)) {
-    textSize += kept.textSize;
+    bytes += bytesOf(kept);
   }
   qsizetype dropped = 0;
   while (m_undo.size() - dropped > 1 &&
-         (m_undo.size() - dropped > maxHistory || textSize > maxHistoryText)) {
-    textSize -= m_undo.at(dropped).textSize;
+         (m_undo.size() - dropped > maxHistory || bytes > maxHistoryBytes)) {
+    bytes -= bytesOf(m_undo.at(dropped));
     ++dropped;
   }
   m_undo.remove(0, dropped);
   Q_EMIT historyChanged();
   return selection;
+}
+
+qsizetype CsvTableModel::bytesOf(const HistoryEntry &entry) {
+  qsizetype records = 0;
+  for (const CsvChange &change : entry.changes) {
+    records += change.recordCount();
+  }
+  return entry.textSize + (records * qsizetype{sizeof(CsvTableRecord)});
 }
 
 CsvChange CsvTableModel::applyWithSignals(const CsvChange &change,

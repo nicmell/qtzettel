@@ -26,7 +26,8 @@ struct CsvSelection {
 // A CsvTable for a view, with undo and redo. With "Header" on, the first
 // record gives the titles and is no row. The history keeps the last
 // maxHistory commands. It drops the oldest ones while the text that they wrote
-// passes maxHistoryText, but never the last one.
+// and the records that their changes hold pass maxHistoryBytes, but never the
+// last one.
 //
 // A command takes the selection of the view and its current cell, and gives
 // the selection that follows it. A selection of kind None keeps the one of the
@@ -47,7 +48,7 @@ public:
   explicit CsvTableModel(QObject *parent = nullptr);
 
   static constexpr qsizetype maxHistory = 100;
-  static constexpr qsizetype maxHistoryText = qsizetype{64} * 1024 * 1024;
+  static constexpr qsizetype maxHistoryBytes = qsizetype{64} * 1024 * 1024;
 
   // Reads `bytes` in `format`, and ends the history.
   void read(QByteArrayView bytes, const CsvFormat &format);
@@ -115,6 +116,9 @@ private:
     // The bytes of the text that the command wrote.
     qsizetype textSize = 0;
   };
+
+  // The text of `entry`, and the records of its changes.
+  [[nodiscard]] static qsizetype bytesOf(const HistoryEntry &entry);
 
   [[nodiscard]] int titleRecords() const;
   [[nodiscard]] QList<int> rowsOf(const CsvSelection &selection,
