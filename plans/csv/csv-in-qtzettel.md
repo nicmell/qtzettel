@@ -105,8 +105,18 @@ The score of a candidate is 0 if these records give an error. Else it is the sum
 - 5, if all the records have the same number of fields, and that number is 2 or more
 - the number of values that are numbers, at most 5
 
-The candidates read the first 1,048,576 characters at most. A record that this limit cuts does not count,
-and gives no error. The encoding looks at the whole file.
+If a candidate with the style `""` or `\"` reads these records with no error, and one of its quoted fields
+holds the separator or a line end, each candidate with the style `none` and the same separator gets 0. Else a
+file as Excel writes it, with a comma inside quotes in each row, opens with the style `none` and its cells
+split: the fields that `none` adds are more than the 5 for equal records. C12 still gives `none`, because
+`""` has an error there.
+
+Decided by the lead on 2026-12-17.
+
+The candidates read the first 1,048,576 UTF-16 units of the decoded text at most. A record that this limit
+cuts does not count. In that record, only an error at the end of the cut text gives no error, such as a quote
+that is not closed: after an error, a reader cannot tell where the record ends. The encoding looks at the
+whole file.
 
 The app never detects `|`. The user sets it.
 
