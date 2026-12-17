@@ -1,17 +1,9 @@
 #pragma once
 
+#include "linkformat.h"
+
 #include <QString>
 #include <QStringView>
-
-// LINK-12: the formats of the note links that edit mode inserts.
-enum class LinkFormat {
-  // `[[filename]]`
-  WikiName,
-  // `[[filename|title]]`
-  WikiNameAndTitle,
-  // `[title](filename.md)`
-  Markdown,
-};
 
 // A note that a link names.
 struct LinkedNote {

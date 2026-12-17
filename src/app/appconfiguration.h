@@ -2,7 +2,7 @@
 
 #include "documentindex.h"
 #include "githubclient.h"
-#include "linkformatter.h"
+#include "linkformat.h"
 
 #include <QObject>
 #include <QSettings>

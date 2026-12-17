@@ -15,6 +15,7 @@ qt_add_library(qtzettel_core STATIC
     htmlentities.cpp htmlentities.h
     keymanager.cpp keymanager.h
     knownhosts.cpp knownhosts.h
+    linkformat.h
     linkresolver.cpp linkresolver.h
     localstate.cpp localstate.h
     recyclebin.cpp recyclebin.h
