@@ -2,6 +2,7 @@
 
 #include "apppaths.h"
 #include "clock.h"
+#include "formatregistry.h"
 #include "frontmatter.h"
 #include "keymanager.h"
 #include "knownhosts.h"
@@ -185,9 +186,14 @@ class Workspace : public QObject, public SyncHost {
 public:
   // Opens a repository of `dataFolder`: the start repository, or else the
   // first one. Makes the first repository when the folder has none.
-  Workspace(const QString &dataFolder, Clock clock, QObject *parent = nullptr);
+  // `formats` outlives the workspace.
+  Workspace(const QString &dataFolder, const FormatRegistry &formats,
+            Clock clock, QObject *parent = nullptr);
   ~Workspace() override;
   Q_DISABLE_COPY_MOVE(Workspace)
+
+  // The formats of the app.
+  [[nodiscard]] const FormatRegistry &formats() const;
 
   // Empty while no repository is open. A new ID opens that repository at its
   // root, with no note open.
@@ -362,6 +368,7 @@ private:
   std::expected<void, QString> showAndReport(const WorkerView &shown);
 
   AppPaths m_paths;
+  const FormatRegistry *m_formats;
   Clock m_clock;
   // Only the tasks of m_pool use it.
   std::unique_ptr<WorkerState> m_state;

@@ -311,9 +311,11 @@ std::expected<void, QString> checkTarget(const QStringList &paths,
 } // namespace
 
 NoteStore::NoteStore(const QUrl &root, RepositoryProperties properties,
-                     Clock clock)
-    : m_root(root), m_properties(std::move(properties)),
+                     const FormatRegistry &formats, Clock clock)
+    : m_root(root), m_properties(std::move(properties)), m_formats(&formats),
       m_clock(std::move(clock)) {}
+
+const FormatRegistry &NoteStore::formats() const { return *m_formats; }
 
 std::expected<StorageKit::FileInfoList, QString>
 NoteStore::list(const QString &folder) const {
@@ -413,7 +415,8 @@ std::expected<QString, QString> NoteStore::rename(const Renaming &renaming) {
     return std::unexpected(
         tr("The new name of %1 is empty").arg(renaming.path));
   }
-  const QString newName = FileNames::typedName(entry, renaming.newName);
+  const QString newName =
+      FileNames::typedName(entry, renaming.newName, *m_formats);
   const QString folder = parentOf(renaming.path);
   const auto names = FileNames::inFolder(m_root, folder);
   if (!names) {

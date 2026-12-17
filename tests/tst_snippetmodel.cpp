@@ -1,4 +1,5 @@
 #include "appdata.h"
+#include "noteformats.h"
 #include "snippetmodel.h"
 #include "testhelpers.h"
 #include "workspace.h"
@@ -54,7 +55,7 @@ void tst_SnippetModel::failedLoadKeepsTheFile() {
   QVERIFY(data.isValid());
   const QString file = QDir(data.path()).filePath(u"snippets.json"_s);
   QVERIFY(writeFile(file, bytes));
-  Workspace workspace(data.path(), thursdayMorning);
+  Workspace workspace(data.path(), noteFormats(), thursdayMorning);
   SnippetModel snippets;
   QSignalSpy failures(&snippets, &SnippetModel::failed);
   snippets.setWorkspace(&workspace);

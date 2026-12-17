@@ -1,5 +1,6 @@
 #include "appconfiguration.h"
 #include "appdata.h"
+#include "noteformats.h"
 #include "searchcontroller.h"
 #include "searchresultmodel.h"
 #include "testhelpers.h"
@@ -28,7 +29,7 @@ QStringList pathsOf(const SearchResultModel &results) {
 class Session {
 public:
   explicit Session(const AppData &data)
-      : m_workspace(data.path(), thursdayMorning),
+      : m_workspace(data.path(), noteFormats(), thursdayMorning),
         m_configuration(data.configurationPath()) {
     m_search.setConfiguration(&m_configuration);
     m_search.setWorkspace(&m_workspace);

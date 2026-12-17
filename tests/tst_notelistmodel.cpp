@@ -1,5 +1,6 @@
 #include "appconfiguration.h"
 #include "appdata.h"
+#include "noteformats.h"
 #include "notelistmodel.h"
 #include "testhelpers.h"
 #include "workspace.h"
@@ -40,7 +41,7 @@ void tst_NoteListModel::folderChangeDuringALoadShowsTheNewFolder() {
   QVERIFY2(repository, errorOf(repository).constData());
   QVERIFY(data.put(*repository, u"Old/a.md"_s, "# A"));
   QVERIFY(data.put(*repository, u"New/b.md"_s, "# B"));
-  Workspace workspace(data.path(), thursdayMorning);
+  Workspace workspace(data.path(), noteFormats(), thursdayMorning);
   AppConfiguration configuration(data.configurationPath());
   NoteListModel model;
   const QAbstractItemModelTester tester(&model);
@@ -70,7 +71,7 @@ void tst_NoteListModel::pinnedNoteStaysFirstAfterASortChange() {
   QVERIFY(data.put(*repository, u"apple.md"_s, "# Apple\n", start.addDays(1)));
   QVERIFY(data.put(*repository, u"mango.md"_s, "# Mango\n", start.addDays(2)));
   QVERIFY(data.put(*repository, u"Folder/inner.md"_s, "# Inner\n"));
-  Workspace workspace(data.path(), thursdayMorning);
+  Workspace workspace(data.path(), noteFormats(), thursdayMorning);
   AppConfiguration configuration(data.configurationPath());
   NoteListModel model;
   const QAbstractItemModelTester tester(&model);
@@ -93,7 +94,7 @@ void tst_NoteListModel::otherExtensionsShowOnlyWithTheItemOn() {
   QVERIFY2(repository, errorOf(repository).constData());
   QVERIFY(data.put(*repository, u"note.md"_s, "# Note\n"));
   QVERIFY(data.put(*repository, u"paper.pdf"_s, "%PDF-1.7\n"));
-  Workspace workspace(data.path(), thursdayMorning);
+  Workspace workspace(data.path(), noteFormats(), thursdayMorning);
   AppConfiguration configuration(data.configurationPath());
   NoteListModel model;
   const QAbstractItemModelTester tester(&model);
@@ -113,7 +114,7 @@ void tst_NoteListModel::refreshFindsAFileFromOutside() {
   QVERIFY2(repository, errorOf(repository).constData());
   const QDateTime start = thursdayMorning();
   QVERIFY(data.put(*repository, u"first.md"_s, "# First\n", start));
-  Workspace workspace(data.path(), thursdayMorning);
+  Workspace workspace(data.path(), noteFormats(), thursdayMorning);
   AppConfiguration configuration(data.configurationPath());
   NoteListModel model;
   const QAbstractItemModelTester tester(&model);
@@ -136,7 +137,7 @@ void tst_NoteListModel::listIsEmptyWithoutARepository() {
   const auto archive = data.addRepository(u"Archive"_s);
   QVERIFY2(archive, errorOf(archive).constData());
   QVERIFY(data.put(*notes, u"a.md"_s, "# A\n"));
-  Workspace workspace(data.path(), thursdayMorning);
+  Workspace workspace(data.path(), noteFormats(), thursdayMorning);
   AppConfiguration configuration(data.configurationPath());
   NoteListModel model;
   const QAbstractItemModelTester tester(&model);

@@ -1,4 +1,5 @@
 #include "appdata.h"
+#include "noteformats.h"
 #include "pickermodel.h"
 #include "testhelpers.h"
 #include "workspace.h"
@@ -60,7 +61,7 @@ void tst_PickerModel::reloadTellsTheViewThatTheCreateRowGoes() {
   const auto repository = data.addRepository(u"Notes"_s);
   QVERIFY2(repository, errorOf(repository).constData());
   QVERIFY(data.put(*repository, u"Plan.md"_s, "# Plan\n"));
-  Workspace workspace(data.path(), thursdayMorning);
+  Workspace workspace(data.path(), noteFormats(), thursdayMorning);
   QTRY_VERIFY(!workspace.repositoryId().isEmpty());
   PickerModel model;
   model.setWorkspace(&workspace);

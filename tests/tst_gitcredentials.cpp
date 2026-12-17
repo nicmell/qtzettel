@@ -2,6 +2,7 @@
 #include "gitlibrary.h"
 #include "gitrepository.h"
 #include "gittesting.h"
+#include "noteformats.h"
 #include "repository.h"
 #include "repositoryregistry.h"
 #include "secretstore.h"
@@ -168,7 +169,8 @@ void tst_GitCredentials::tokenIsInNoFileOfTheApp() {
   QVERIFY(remote.isListening());
   const QTemporaryDir data;
   QVERIFY(data.isValid());
-  auto registry = RepositoryRegistry::load(AppPaths(data.path()));
+  auto registry =
+      RepositoryRegistry::load(AppPaths(data.path()), noteFormats());
   QVERIFY2(registry, errorOf(registry).constData());
   const auto repository = registry->create(u"Notes"_s);
   QVERIFY2(repository, errorOf(repository).constData());
@@ -240,7 +242,8 @@ void tst_GitCredentials::urlWithAPasswordIsRefused_data() {
 void tst_GitCredentials::urlWithAPasswordIsRefused() {
   const QTemporaryDir data;
   QVERIFY(data.isValid());
-  auto registry = RepositoryRegistry::load(AppPaths(data.path()));
+  auto registry =
+      RepositoryRegistry::load(AppPaths(data.path()), noteFormats());
   QVERIFY2(registry, errorOf(registry).constData());
   const auto repository = registry->create(u"Notes"_s);
   QVERIFY2(repository, errorOf(repository).constData());

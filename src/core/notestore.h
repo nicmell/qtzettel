@@ -1,6 +1,7 @@
 #pragma once
 
 #include "clock.h"
+#include "formatregistry.h"
 #include "repository.h"
 
 #include <StorageKit/Dir.h>
@@ -89,7 +90,11 @@ class NoteStore {
   Q_DECLARE_TR_FUNCTIONS(NoteStore)
 
 public:
-  NoteStore(const QUrl &root, RepositoryProperties properties, Clock clock);
+  NoteStore(const QUrl &root, RepositoryProperties properties,
+            const FormatRegistry &formats, Clock clock);
+
+  // The formats of the app.
+  [[nodiscard]] const FormatRegistry &formats() const;
 
   // The folders and files of `folder`, with no name that starts with a dot.
   [[nodiscard]] std::expected<StorageKit::FileInfoList, QString>
@@ -124,5 +129,6 @@ public:
 private:
   StorageKit::Dir m_root;
   RepositoryProperties m_properties;
+  const FormatRegistry *m_formats;
   Clock m_clock;
 };

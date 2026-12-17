@@ -1,6 +1,6 @@
 #pragma once
 
-#include "notemetadata.h"
+#include "documentfacts.h"
 
 #include <QHash>
 #include <QList>
@@ -69,3 +69,6 @@ private:
 // its slug.
 std::optional<NoteHeading> findHeading(const QList<NoteHeading> &headings,
                                        QStringView reference);
+
+// LINK-10: true for a target such as `https://x` or `obsidian:open`.
+bool hasUriScheme(QStringView target);

@@ -4,6 +4,7 @@
 #include "binmodel.h"
 #include "clock.h"
 #include "destinationmodel.h"
+#include "noteformats.h"
 #include "notelistmodel.h"
 #include "testhelpers.h"
 #include "workspace.h"
@@ -55,7 +56,7 @@ private:
 class Session {
 public:
   explicit Session(const AppData &data, Clock clock = thursdayMorning)
-      : m_workspace(data.path(), std::move(clock)),
+      : m_workspace(data.path(), noteFormats(), std::move(clock)),
         m_configuration(data.configurationPath()) {
     m_notes.setConfiguration(&m_configuration);
     m_notes.setWorkspace(&m_workspace);
@@ -419,7 +420,8 @@ void tst_Workspace::quitDuringWorkClosesTheConnectionsOnTheWorker() {
   QVERIFY(data.isValid());
   const auto repository = data.addRepository(u"Notes"_s);
   QVERIFY2(repository, errorOf(repository).constData());
-  auto workspace = std::make_unique<Workspace>(data.path(), thursdayMorning);
+  auto workspace =
+      std::make_unique<Workspace>(data.path(), noteFormats(), thursdayMorning);
   QTRY_VERIFY(!workspace->repositoryId().isEmpty());
   QSemaphore started;
   std::atomic<bool> closedDuringTask = false;
@@ -552,7 +554,7 @@ void tst_Workspace::failedStartStillListsTheRepositories() {
   QVERIFY2(notes, errorOf(notes).constData());
   QVERIFY(data.addRepository(u"Archive"_s));
   QVERIFY(QDir(data.filePath(*notes, QString())).removeRecursively());
-  Workspace workspace(data.path(), thursdayMorning);
+  Workspace workspace(data.path(), noteFormats(), thursdayMorning);
   QSignalSpy failures(&workspace, &Workspace::failed);
 
   QTRY_COMPARE(failures.count(), 1);
@@ -569,7 +571,7 @@ void tst_Workspace::startSkipsARepositoryWhoseStateCannotOpen() {
   // A folder where the file of the local state should be.
   QVERIFY(QDir(data.path()).mkpath(AppPaths::state(archive->id)));
 
-  Workspace workspace(data.path(), thursdayMorning);
+  Workspace workspace(data.path(), noteFormats(), thursdayMorning);
 
   QTRY_COMPARE(workspace.repositoryId(),
                notes->id.toString(QUuid::WithoutBraces));
@@ -580,7 +582,7 @@ void tst_Workspace::failedSaveShowsWhatTheListHolds() {
   QVERIFY(data.isValid());
   const auto notes = data.addRepository(u"Notes"_s);
   QVERIFY2(notes, errorOf(notes).constData());
-  Workspace workspace(data.path(), thursdayMorning);
+  Workspace workspace(data.path(), noteFormats(), thursdayMorning);
   QTRY_VERIFY(!workspace.repositoryId().isEmpty());
   RepositorySettings settings{.id = notes->id,
                               .title = u"Diary"_s,
@@ -646,14 +648,14 @@ void tst_Workspace::startWithTheLastNoteGoneShowsNoError() {
   QVERIFY(data.put(*repository, u"a.md"_s, "# A\n"));
   QVERIFY(data.put(*repository, u"b.md"_s, "# B\n"));
   {
-    Workspace earlier(data.path(), thursdayMorning);
+    Workspace earlier(data.path(), noteFormats(), thursdayMorning);
     QTRY_VERIFY(!earlier.repositoryId().isEmpty());
     earlier.setNotePath(u"a.md"_s);
     QTRY_COMPARE(earlier.notePath(), u"a.md"_s);
   }
   QVERIFY(QFile::remove(data.filePath(*repository, u"a.md"_s)));
 
-  Workspace workspace(data.path(), thursdayMorning);
+  Workspace workspace(data.path(), noteFormats(), thursdayMorning);
   QSignalSpy failures(&workspace, &Workspace::failed);
 
   QTRY_VERIFY(!workspace.repositoryId().isEmpty());

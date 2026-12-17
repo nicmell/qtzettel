@@ -5,6 +5,7 @@
 #include "gitlibrary.h"
 #include "gitrepository.h"
 #include "gittesting.h"
+#include "noteformats.h"
 #include "secretstore.h"
 #include "synccontroller.h"
 #include "syncservice.h"
@@ -478,7 +479,7 @@ void tst_SyncService::downloadedNoteUpdatesTheIndex() {
   QVERIFY(remote.isValid());
   const auto made = remote.make({u"note.md"_s});
   QVERIFY2(made, errorOf(made).constData());
-  Workspace workspace(remote.data().path(), thursdayMorning);
+  Workspace workspace(remote.data().path(), noteFormats(), thursdayMorning);
   QTRY_VERIFY(!workspace.repositoryId().isEmpty());
   QCOMPARE(titlesAtTheRoot(workspace), QStringList{u"note.md"_s});
   auto other = remote.device(u"other"_s);
@@ -502,7 +503,7 @@ void tst_SyncService::changedEditorIsSavedBeforeTheCommit() {
   QVERIFY(remote.isValid());
   const auto made = remote.make({u"note.md"_s});
   QVERIFY2(made, errorOf(made).constData());
-  Workspace workspace(remote.data().path(), thursdayMorning);
+  Workspace workspace(remote.data().path(), noteFormats(), thursdayMorning);
   QTRY_VERIFY(!workspace.repositoryId().isEmpty());
   Editing editing(workspace, remote.data());
   workspace.setNotePath(u"note.md"_s);
@@ -687,7 +688,7 @@ void tst_SyncService::quitDuringACloneLeavesNoRepository() {
   QVERIFY(remote.isValid());
   const auto made = remote.make(numberedNotes(20));
   QVERIFY2(made, errorOf(made).constData());
-  Workspace workspace(remote.data().path(), thursdayMorning);
+  Workspace workspace(remote.data().path(), noteFormats(), thursdayMorning);
   QTRY_VERIFY(!workspace.repositoryId().isEmpty());
   MemoryStore secrets;
   QSemaphore cloning;

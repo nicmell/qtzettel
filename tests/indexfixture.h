@@ -3,6 +3,7 @@
 #include "apppaths.h"
 #include "clock.h"
 #include "localstate.h"
+#include "noteformats.h"
 #include "noteindex.h"
 #include "notestore.h"
 #include "repository.h"
@@ -66,7 +67,7 @@ public:
                             .hidden = false,
                             .properties = properties,
                             .sync = {}},
-                           [] { return thursdayMorning(); });
+                           noteFormats(), [] { return thursdayMorning(); });
   }
 
   // The index after one scan.
@@ -92,6 +93,7 @@ public:
     return {QUrl::fromLocalFile(
                 m_data.filePath(AppPaths::repository(m_repository))),
             {},
+            noteFormats(),
             [] { return thursdayMorning(); }};
   }
 

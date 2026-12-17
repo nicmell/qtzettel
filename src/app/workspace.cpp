@@ -64,6 +64,7 @@ struct EditorSave {
 
 struct WorkerState {
   AppPaths paths;
+  const FormatRegistry *formats;
   Clock clock;
   std::optional<RepositoryRegistry> registry;
   std::optional<OpenRepository> open;
@@ -93,7 +94,8 @@ QString noRepository() { return Workspace::tr("No repository is open"); }
 
 std::expected<OpenRepository, QString>
 openRepository(const WorkerState &state, const Repository &repository) {
-  auto index = NoteIndex::open(state.paths, repository, state.clock);
+  auto index =
+      NoteIndex::open(state.paths, repository, *state.formats, state.clock);
   if (!index) {
     return std::unexpected(index.error());
   }
@@ -115,7 +117,8 @@ openRepository(const WorkerState &state, const Repository &repository) {
   return OpenRepository{
       .repository = repository,
       .root = root,
-      .store = NoteStore(root, repository.properties, state.clock),
+      .store =
+          NoteStore(root, repository.properties, *state.formats, state.clock),
       .index = std::move(*index),
       .state = std::move(*local),
       .bin = std::move(bin),
@@ -214,7 +217,7 @@ WorkerView startOn(WorkerState &state) {
     return viewOf(state, Workspace::tr("Could not make the data folder %1")
                              .arg(state.paths.baseUrl().toLocalFile()));
   }
-  auto loaded = RepositoryRegistry::load(state.paths);
+  auto loaded = RepositoryRegistry::load(state.paths, *state.formats);
   if (!loaded) {
     return viewOf(state, loaded.error());
   }
@@ -425,7 +428,7 @@ listOn(const WorkerState &state, const QString &folder, NoteOrder order) {
     }
     if (entry.isDir()) {
       content.folders.append(std::move(item));
-    } else if (!FileNames::isNoteName(item.name)) {
+    } else if (open.store.formats().formatOf(item.name) == nullptr) {
       content.files.append(std::move(item));
     }
   }
@@ -648,7 +651,7 @@ EditorSaveDone saveOn(WorkerState &state, const NoteEdit &edit) {
               .error = {}};
     }
     NoteStore store(rootOf(state.paths, repository->id), repository->properties,
-                    state.clock);
+                    *state.formats, state.clock);
     return {
         .saved = saveIn(state, store, edit), .note = std::nullopt, .error = {}};
   }
@@ -751,7 +754,8 @@ std::expected<NotesChange, QString> binOn(WorkerState &state,
 
 std::expected<void, QString> changeOn(OpenRepository &open, const QString &path,
                                       const FrontmatterChange &change) {
-  if (!FileNames::isNoteName(nameOf(path))) {
+  const DocumentFormat *format = open.store.formats().formatOf(nameOf(path));
+  if (format == nullptr || !format->isNote()) {
     return std::unexpected(
         Workspace::tr("%1 is not a note, so it has no frontmatter").arg(path));
   }
@@ -814,7 +818,7 @@ std::expected<QStringList, QString> transferInto(const WorkerState &state,
     return std::unexpected(target.error());
   }
   NoteStore store(rootOf(state.paths, target->id), target->properties,
-                  state.clock);
+                  *state.formats, state.clock);
   return transfer.mode == Transfer::Mode::Copy
              ? source.copy(transfer.paths, store, transfer.folder)
              : source.move(transfer.paths, store, transfer.folder);
@@ -896,7 +900,8 @@ std::expected<QStringList, QString> foldersOn(const WorkerState &state,
   if (!config) {
     return std::unexpected(config.error());
   }
-  const NoteStore store(root, repository->properties, state.clock);
+  const NoteStore store(root, repository->properties, *state.formats,
+                        state.clock);
   QStringList folders{QString()};
   for (qsizetype next = 0; next < folders.size(); ++next) {
     const auto entries = store.list(folders.at(next));
@@ -958,10 +963,12 @@ std::expected<NotesChange, QString> indexAfterSync(WorkerState &state,
 
 } // namespace
 
-Workspace::Workspace(const QString &dataFolder, Clock clock, QObject *parent)
-    : QObject(parent), m_paths(dataFolder), m_clock(clock),
+Workspace::Workspace(const QString &dataFolder, const FormatRegistry &formats,
+                     Clock clock, QObject *parent)
+    : QObject(parent), m_paths(dataFolder), m_formats(&formats), m_clock(clock),
       m_state(std::make_unique<WorkerState>(
           WorkerState{.paths = m_paths,
+                      .formats = &formats,
                       .clock = std::move(clock),
                       .registry = std::nullopt,
                       .open = std::nullopt,
@@ -980,6 +987,8 @@ Workspace::~Workspace() {
   });
   m_pool.waitForDone();
 }
+
+const FormatRegistry &Workspace::formats() const { return *m_formats; }
 
 QString Workspace::repositoryId() const {
   return m_repository.id.isNull() ? QString() : idText(m_repository.id);

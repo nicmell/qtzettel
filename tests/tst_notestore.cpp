@@ -1,4 +1,5 @@
 #include "clock.h"
+#include "noteformats.h"
 #include "notestore.h"
 #include "repository.h"
 #include "testhelpers.h"
@@ -20,7 +21,7 @@ namespace {
 
 NoteStore storeAt(const QTemporaryDir &root,
                   const RepositoryProperties &properties = {}) {
-  return {QUrl::fromLocalFile(root.path()), properties,
+  return {QUrl::fromLocalFile(root.path()), properties, noteFormats(),
           [] { return thursdayMorning(); }};
 }
 

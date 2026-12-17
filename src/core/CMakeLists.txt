@@ -1,8 +1,11 @@
 qt_add_library(qtzettel_core STATIC
     apppaths.cpp apppaths.h
     clock.h
+    documentfacts.h
+    documentformat.cpp documentformat.h
     fileoperations.cpp fileoperations.h
     filenames.cpp filenames.h
+    formatregistry.cpp formatregistry.h
     frontmatter.cpp frontmatter.h
     gitcredentials.cpp gitcredentials.h
     githubclient.cpp githubclient.h
@@ -15,6 +18,7 @@ qt_add_library(qtzettel_core STATIC
     linkresolver.cpp linkresolver.h
     localstate.cpp localstate.h
     markdowndocument.h
+    markdownformat.cpp markdownformat.h
     markdownparser.cpp markdownparser.h
     noteindex.cpp noteindex.h
     notemetadata.cpp notemetadata.h

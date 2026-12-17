@@ -2,6 +2,7 @@
 
 #include "apppaths.h"
 #include "clock.h"
+#include "formatregistry.h"
 #include "linkresolver.h"
 #include "localstate.h"
 #include "notemetadata.h"
@@ -82,10 +83,12 @@ class NoteIndex {
   Q_DECLARE_TR_FUNCTIONS(NoteIndex)
 
 public:
-  // Makes the file when it is missing. `clock` gives the time to the store of
-  // the notes.
-  static std::expected<NoteIndex, QString>
-  open(const AppPaths &paths, const Repository &repository, Clock clock);
+  // Makes the file when it is missing. FMT-04: the index holds the files of
+  // `formats`. `clock` gives the time to the store of the notes.
+  static std::expected<NoteIndex, QString> open(const AppPaths &paths,
+                                                const Repository &repository,
+                                                const FormatRegistry &formats,
+                                                Clock clock);
 
   // Reads each note that is new or changed since the last scan, and removes
   // the notes that are gone or excluded. A failure keeps the index as it was.

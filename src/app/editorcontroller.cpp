@@ -3,7 +3,7 @@
 #include "codefont.h"
 #include "fileoperations.h"
 #include "linkformatter.h"
-#include "notemetadata.h"
+#include "linkresolver.h"
 #include "pickermodel.h"
 #include "richtextwriter.h"
 #include "triggerdetector.h"

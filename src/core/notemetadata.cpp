@@ -2,6 +2,7 @@
 
 #include "filenames.h"
 #include "frontmatter.h"
+#include "linkresolver.h"
 #include "markdowndocument.h"
 #include "markdownparser.h"
 #include "textkey.h"
@@ -466,39 +467,16 @@ NoteMetadata readMetadata(const NoteSource &note,
       isTrue(frontmatter, u"bookmark") || isTrue(frontmatter, u"star");
   metadata.links = linksOf(nodes);
   metadata.images = imagesOf(nodes);
-  metadata.plainText = bodyTextOf(blocks);
-  const QList<qsizetype> wordEnds = wordEndsOf(metadata.plainText);
+  metadata.text = bodyTextOf(blocks);
+  const QList<qsizetype> wordEnds = wordEndsOf(metadata.text);
   metadata.words = static_cast<int>(wordEnds.size());
-  metadata.characters = graphemesOf(metadata.plainText);
+  metadata.characters = graphemesOf(metadata.text);
   metadata.readingMinutes =
       (metadata.words + wordsPerMinute - 1) / wordsPerMinute;
-  metadata.preview = previewOf(metadata.plainText, wordEnds, metadata.title);
+  metadata.preview = previewOf(metadata.text, wordEnds, metadata.title);
   return metadata;
 }
 
 QList<NoteHeading> headingsOf(const MarkdownDocument &document) {
   return headingsIn(blocksOf(document));
-}
-
-bool hasUriScheme(QStringView target) {
-  const auto isAsciiLetter = [](QChar character) {
-    return (character >= u'a' && character <= u'z') ||
-           (character >= u'A' && character <= u'Z');
-  };
-  if (target.isEmpty() || !isAsciiLetter(target.front())) {
-    return false;
-  }
-  // RFC 3986: a letter, then letters, digits, +, - and ., then a colon.
-  for (const QChar character : target.sliced(1)) {
-    if (character == u':') {
-      return true;
-    }
-    const bool schemeCharacter =
-        isAsciiLetter(character) || (character >= u'0' && character <= u'9') ||
-        character == u'+' || character == u'-' || character == u'.';
-    if (!schemeCharacter) {
-      return false;
-    }
-  }
-  return false;
 }

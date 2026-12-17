@@ -4,6 +4,7 @@
 #include "gittesting.h"
 #include "keymanager.h"
 #include "knownhosts.h"
+#include "noteformats.h"
 #include "remoteurl.h"
 #include "repository.h"
 #include "repositoryregistry.h"
@@ -208,7 +209,8 @@ private:
     if (!m_data.isValid()) {
       return u"No data folder"_s;
     }
-    auto registry = RepositoryRegistry::load(AppPaths(m_data.path()));
+    auto registry =
+        RepositoryRegistry::load(AppPaths(m_data.path()), noteFormats());
     if (!registry) {
       return registry.error();
     }

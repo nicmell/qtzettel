@@ -8,6 +8,7 @@
 #include "benchrepository.h"
 #include "gitlibrary.h"
 #include "notedocumentmodel.h"
+#include "noteformats.h"
 #include "noteindex.h"
 #include "repository.h"
 #include "repositoryregistry.h"
@@ -93,6 +94,7 @@ public:
 
   [[nodiscard]] std::expected<NoteIndex, QString> openIndex() const {
     return NoteIndex::open(AppPaths(m_data.path()), *m_repository,
+                           noteFormats(),
                            [] { return QDateTime::currentDateTime(); });
   }
 
@@ -217,7 +219,7 @@ bool waitFrame(QQuickWindow *window) {
 // window, and types keys there.
 bool measureLargeNote(const BenchData &data) {
   {
-    Workspace workspace(data.path(),
+    Workspace workspace(data.path(), noteFormats(),
                         [] { return QDateTime::currentDateTime(); });
     NoteDocumentModel model;
     model.setWorkspace(&workspace);

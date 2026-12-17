@@ -1,6 +1,5 @@
 #include "noteindex.h"
 
-#include "filenames.h"
 #include "fileoperations.h"
 
 #include <StorageKit/Dir.h>
@@ -179,7 +178,7 @@ listNotes(const NoteStore &store, const QUrl &root,
       }
       if (entry.isDir()) {
         folders.append(path);
-      } else if (FileNames::isNoteName(entry.fileName())) {
+      } else if (store.formats().formatOf(entry.fileName()) != nullptr) {
         notes.append({.path = path,
                       .size = entry.size(),
                       .modified = entry.lastModified()});
@@ -330,7 +329,7 @@ std::expected<void, QString> writeDetails(const SqlConnection &connection,
   // The search reads text in Unicode form C.
   const QVariantList text{
       id, metadata.title.normalized(QString::NormalizationForm_C),
-      metadata.plainText.normalized(QString::NormalizationForm_C)};
+      metadata.text.normalized(QString::NormalizationForm_C)};
   statements.run(
       u"INSERT INTO notes_fts (rowid, title, body) VALUES (?, ?, ?)"_s, text);
   statements.run(
@@ -629,6 +628,7 @@ QString snippetMatchOf(const SearchQuery &query) {
 
 std::expected<NoteIndex, QString> NoteIndex::open(const AppPaths &paths,
                                                   const Repository &repository,
+                                                  const FormatRegistry &formats,
                                                   Clock clock) {
   const QString base = paths.baseUrl().toLocalFile() + u'/';
   const QString path = base + AppPaths::index(repository.id);
@@ -646,9 +646,10 @@ std::expected<NoteIndex, QString> NoteIndex::open(const AppPaths &paths,
   }
   const QUrl root =
       QUrl::fromLocalFile(base + AppPaths::repository(repository.id));
-  return NoteIndex(std::move(*connection),
-                   NoteStore(root, repository.properties, std::move(clock)),
-                   root, repository.properties.titleSource);
+  return NoteIndex(
+      std::move(*connection),
+      NoteStore(root, repository.properties, formats, std::move(clock)), root,
+      repository.properties.titleSource);
 }
 
 NoteIndex::NoteIndex(SqlConnection connection, NoteStore store, QUrl root,
@@ -863,7 +864,8 @@ NoteIndex::writeNote(const QString &path, const Note &note,
 std::expected<void, QString>
 NoteIndex::updateIn(const QString &path, const RepositoryConfig &config) {
   const bool isNote =
-      !config.isExcluded(path) && FileNames::isNoteName(nameOf(path)) &&
+      !config.isExcluded(path) &&
+      m_store.formats().formatOf(nameOf(path)) != nullptr &&
       StorageKit::File(StorageKit::Dir(m_root), path).fileInfo().isFile();
   if (isNote) {
     const auto note = m_store.read(path);

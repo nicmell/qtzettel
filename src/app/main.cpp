@@ -1,7 +1,9 @@
 #include "appconfiguration.h"
+#include "formatregistry.h"
 #include "githubclient.h"
 #include "githubcontroller.h"
 #include "gitlibrary.h"
+#include "markdownformat.h"
 #include "secretstore.h"
 #include "synccontroller.h"
 #include "syncservice.h"
@@ -16,6 +18,9 @@
 #include <QQuickStyle>
 #include <QStandardPaths>
 #include <QVariant>
+#include <QtLogging>
+
+#include <memory>
 
 using namespace Qt::StringLiterals;
 
@@ -29,7 +34,13 @@ int main(int argc, char *argv[]) {
   const QString dataFolder =
       QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
   const Clock clock = [] { return QDateTime::currentDateTime(); };
-  Workspace workspace(dataFolder, clock);
+  FormatRegistry formats;
+  if (const auto added = formats.add(std::make_unique<MarkdownFormat>());
+      !added) {
+    qCritical().noquote() << added.error();
+    return 1;
+  }
+  Workspace workspace(dataFolder, formats, clock);
   KeychainStore secrets(u"QtZettel"_s);
   SyncService service({.dataFolder = dataFolder,
                        .host = &workspace,
