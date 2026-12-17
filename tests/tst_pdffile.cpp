@@ -394,6 +394,8 @@ private Q_SLOTS:
   void tenThousandAndOneMatchesAreMore();
   void pagesInViewGoBeforeTheOthers();
   void linksOfAPageThatLeftDoNotCome();
+  void marksOutOfViewGoAfterThePagesInView();
+  void marksOfAPageThatLeftDoNotCome();
   void loadsAtOnceKeepTheirErrors();
 };
 
@@ -1109,6 +1111,86 @@ void tst_PdfFile::tenThousandAndOneMatchesAreMore() {
   QTRY_VERIFY(!finder.running());
   QCOMPARE(finder.count(), PdfFinder::maxMatches);
   QVERIFY(finder.limited());
+}
+
+void tst_PdfFile::marksOutOfViewGoAfterThePagesInView() {
+  Papers papers;
+  QVERIFY(papers.isValid());
+  QVERIFY(papers.put(u"outline.pdf"_s, resource(u"outline.pdf"_s)));
+  QVERIFY(papers.open(u"outline.pdf"_s));
+  PdfFile file;
+  file.setWorkspace(&papers.workspace());
+  QTRY_COMPARE(file.state(), PdfFile::State::Ready);
+  PdfFinder finder;
+  finder.setFile(&file);
+  // Three matches on page 3.
+  finder.setTerm(u"third"_s);
+  QTRY_VERIFY(!finder.running());
+  QVERIFY(engineIsIdle());
+  const PdfPageModel &pages = *file.pages();
+  PdfImageProvider provider;
+  QStringList done;
+  connect(&pages, &PdfPageModel::dataChanged, &pages,
+          [&done](const QModelIndex &first, const QModelIndex &,
+                  const QList<int> &roles) {
+            if (first.row() == 2 && roles.contains(PdfPageModel::MarksRole)) {
+              done.append(u"marks of 2"_s);
+            }
+          });
+  std::unique_ptr<QQuickImageResponse> shown;
+  file.setShownPages(0, 0);
+  {
+    const EngineHold hold;
+    std::ignore = pages.data(pages.index(2), PdfPageModel::MarksRole);
+    QCoreApplication::processEvents();
+    shown.reset(provider.requestImageResponse(
+        idOf(file.imageSource(0, {}, false)), QSize(60, 80)));
+    QVERIFY(shown);
+    connect(shown.get(), &QQuickImageResponse::finished, shown.get(),
+            [&done] { done.append(u"image of 0"_s); });
+  }
+
+  QTRY_COMPARE(done.size(), 2);
+  QCOMPARE(done.constFirst(), u"image of 0"_s);
+}
+
+void tst_PdfFile::marksOfAPageThatLeftDoNotCome() {
+  Papers papers;
+  QVERIFY(papers.isValid());
+  QVERIFY(papers.put(u"outline.pdf"_s, resource(u"outline.pdf"_s)));
+  QVERIFY(papers.open(u"outline.pdf"_s));
+  PdfFile file;
+  file.setWorkspace(&papers.workspace());
+  QTRY_COMPARE(file.state(), PdfFile::State::Ready);
+  PdfFinder finder;
+  finder.setFile(&file);
+  finder.setTerm(u"third"_s);
+  QTRY_VERIFY(!finder.running());
+  QVERIFY(engineIsIdle());
+  const PdfPageModel &pages = *file.pages();
+  int marksCame = 0;
+  connect(&pages, &PdfPageModel::dataChanged, &pages,
+          [&marksCame](const QModelIndex &first, const QModelIndex &,
+                       const QList<int> &roles) {
+            if (first.row() == 2 && roles.contains(PdfPageModel::MarksRole)) {
+              ++marksCame;
+            }
+          });
+  {
+    const EngineHold hold;
+    std::ignore = pages.data(pages.index(2), PdfPageModel::MarksRole);
+    QCoreApplication::processEvents();
+
+    file.dropPage(2);
+  }
+
+  QVERIFY(engineIsIdle());
+  QCOMPARE(marksCame, 0);
+  // A new view of the page asks again.
+  QTRY_COMPARE(pages.data(pages.index(2), PdfPageModel::MarksRole)
+                   .value<QList<PdfMark>>()
+                   .size(),
+               3);
 }
 
 QTEST_MAIN(tst_PdfFile)
