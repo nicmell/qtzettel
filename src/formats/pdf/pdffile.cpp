@@ -106,6 +106,13 @@ void PdfFile::unlock(const QString &password) {
   load(false);
 }
 
+bool PdfFile::isOverLimit(QSizeF pixels) {
+  const QSize size = pixels.toSize();
+  return PageImageRequest::limited(size) != size;
+}
+
+int PdfFile::number() const { return m_number; }
+
 void PdfFile::classBegin() {}
 
 void PdfFile::componentComplete() {

@@ -7,6 +7,8 @@
 #include <QStringList>
 #include <QStringView>
 
+#include <optional>
+
 // The ID of PdfFormat.
 inline constexpr QStringView pdfFormatId = u"pdf";
 
@@ -21,4 +23,7 @@ public:
   [[nodiscard]] DocumentFacts
   readFacts(const FactsSource &source,
             const FactsContext &context) const override;
+  // The local file, with the other one as a conflict copy.
+  [[nodiscard]] std::optional<MergedFile>
+  merged(const FileVersions &versions) const override;
 };

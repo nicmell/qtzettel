@@ -1,0 +1,494 @@
+#include "appdata.h"
+#include "appwindow.h"
+#include "pdfengine.h"
+#include "testhelpers.h"
+#include "workspace.h"
+
+#include <QApplication>
+#include <QBuffer>
+#include <QByteArray>
+#include <QClipboard>
+#include <QColor>
+#include <QCoreApplication>
+#include <QDesktopServices>
+#include <QFile>
+#include <QGuiApplication>
+#include <QIODevice>
+#include <QImage>
+#include <QKeySequence>
+#include <QList>
+#include <QMarginsF>
+#include <QMetaObject>
+#include <QObject>
+#include <QPageSize>
+#include <QPainter>
+#include <QPdfDocument>
+#include <QPdfSelection>
+#include <QPdfWriter>
+#include <QPointF>
+#include <QPointingDevice>
+#include <QQuickItem>
+#include <QQuickStyle>
+#include <QQuickWindow>
+#include <QRect>
+#include <QRectF>
+#include <QScopeGuard>
+#include <QSizeF>
+#include <QString>
+#include <QTest>
+#include <QUrl>
+#include <QtQuickTest/quicktest.h>
+
+#include <cmath>
+#include <memory>
+#include <optional>
+#include <tuple>
+
+using namespace Qt::StringLiterals;
+
+namespace {
+
+// A PDF of `pages` pages of A4, each one filled with `color`.
+QByteArray filledPdf(int pages, const QColor &color) {
+  QByteArray bytes;
+  QBuffer buffer(&bytes);
+  if (!buffer.open(QIODevice::WriteOnly)) {
+    return {};
+  }
+  QPdfWriter writer(&buffer);
+  if (!writer.setPageSize(QPageSize(QPageSize::A4)) ||
+      !writer.setPageMargins(QMarginsF())) {
+    return {};
+  }
+  QPainter painter(&writer);
+  for (int page = 0; page < pages; ++page) {
+    if (page > 0 && !writer.newPage()) {
+      return {};
+    }
+    painter.fillRect(QRect(0, 0, writer.width(), writer.height()), color);
+  }
+  return painter.end() ? bytes : QByteArray();
+}
+
+// A file of tests/data/pdf.
+QByteArray resource(const QString &name) {
+  QFile file(u":/data/pdf/"_s + name);
+  return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+
+// True when the channels of `color` are within 8 of `expected`.
+bool isNear(const QColor &color, const QColor &expected) {
+  return qAbs(color.red() - expected.red()) <= 8 &&
+         qAbs(color.green() - expected.green()) <= 8 &&
+         qAbs(color.blue() - expected.blue()) <= 8;
+}
+
+// Waits until the engine ran each task before this call, and the main thread
+// took their answers.
+bool engineIsIdle() {
+  const auto done = std::make_shared<bool>(false);
+  std::ignore =
+      PdfEngine::instance()
+          ->run<void>(0, PdfEngine::Lane::Thumbnail,
+                      [](PdfEngine::Document *) {})
+          .then(QCoreApplication::instance(), [done] { *done = true; });
+  return QTest::qWaitFor([&done] { return *done; });
+}
+
+// Waits until the sizes of the pages came, and the window shows them.
+bool settled(QQuickWindow *window) {
+  for (int round = 0; round < 2; ++round) {
+    if (!engineIsIdle() || !QQuickTest::qWaitForPolish(window)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// The window of `app` at `size`, with `path` open in the PDF view and its
+// pages in the column.
+QQuickWindow *openPdf(App &app, const QString &path,
+                      QSize size = QSize(1000, 720)) {
+  QQuickWindow *window = app.load(size);
+  if (window == nullptr || !QTest::qWaitForWindowExposed(window) ||
+      !QTest::qWaitFor(
+          [&app] { return !app.workspace().repositoryId().isEmpty(); })) {
+    return nullptr;
+  }
+  app.workspace().setDocumentPath(path);
+  const bool shown = QTest::qWaitFor([window] {
+    const auto *list = window->findChild<QQuickItem *>(u"pdfPageList"_s);
+    return list != nullptr && list->isVisible() &&
+           list->property("count").toInt() > 0;
+  });
+  return shown && settled(window) ? window : nullptr;
+}
+
+QObject *viewStateOf(const QQuickWindow *window) {
+  return window->findChild<QObject *>(u"pdfViewState"_s);
+}
+
+// The page `index` of the column, while the column has it.
+QQuickItem *pageAt(const QQuickWindow *window, int index) {
+  auto *list = window->findChild<QQuickItem *>(u"pdfPageList"_s);
+  QQuickItem *page = nullptr;
+  if (list != nullptr) {
+    QMetaObject::invokeMethod(list, "itemAtIndex",
+                              Q_RETURN_ARG(QQuickItem *, page),
+                              Q_ARG(int, index));
+  }
+  return page;
+}
+
+// The item of `page` that turns with the view, in pixels of the page.
+QQuickItem *contentOf(const QQuickItem *page) {
+  return page == nullptr ? nullptr
+                         : page->findChild<QQuickItem *>(u"pdfPageContent"_s);
+}
+
+// Pixels of the view for each point of `page`.
+qreal scaleOf(const QQuickItem *page) {
+  const QSizeF points = page->property("pointSize").toSizeF();
+  const QQuickItem *content = contentOf(page);
+  return content == nullptr || points.isEmpty()
+             ? 0
+             : content->width() / points.width();
+}
+
+// The scene position of `point`, in points of `page`.
+QPointF scenePoint(const QQuickItem *page, QPointF point) {
+  const qreal scale = scaleOf(page);
+  return contentOf(page)->mapToScene(point * scale);
+}
+
+// The place under `scenePoint`, in points of `page`.
+QPointF pagePoint(const QQuickItem *page, QPointF scenePoint) {
+  return contentOf(page)->mapFromScene(scenePoint) / scaleOf(page);
+}
+
+// Shows `place` of the view, a page from 0.
+bool showPlace(QQuickWindow *window, int place) {
+  auto *view = window->findChild<QQuickItem *>(u"pdfView"_s);
+  if (view == nullptr || !view->setProperty("place", place)) {
+    return false;
+  }
+  return QTest::qWaitFor([window, place] {
+           return viewStateOf(window)->property("currentPage").toInt() ==
+                      place &&
+                  pageAt(window, place) != nullptr;
+         }) &&
+         settled(window);
+}
+
+// Scrolls the column so that `point` of `page`, in points, is in the middle
+// of the column. Gives its scene position then.
+std::optional<QPointF> scrollTo(QQuickWindow *window, int page, QPointF point) {
+  auto *list = window->findChild<QQuickItem *>(u"pdfPageList"_s);
+  const QQuickItem *item = pageAt(window, page);
+  if (list == nullptr || item == nullptr) {
+    return std::nullopt;
+  }
+  const QPointF middle = sceneRect(list).center();
+  const QPointF scene = scenePoint(item, point);
+  list->setProperty("contentY", list->property("contentY").toReal() +
+                                    scene.y() - middle.y());
+  list->setProperty("contentX", list->property("contentX").toReal() +
+                                    scene.x() - middle.x());
+  item = pageAt(window, page);
+  if (item == nullptr || !settled(window)) {
+    return std::nullopt;
+  }
+  const QPointF shown = scenePoint(item, point);
+  return sceneRect(list).contains(shown) ? std::optional(shown) : std::nullopt;
+}
+
+// The rectangle of the character `index` of `page` of `pdf`, in points.
+QRectF characterRect(QPdfDocument &pdf, int page, int index) {
+  return pdf.getSelectionAtIndex(page, index, 1)
+      .boundingRectangle()
+      .normalized();
+}
+
+// The color of `window` at `scenePoint`.
+QColor colorAt(QQuickWindow *window, QPointF scenePoint) {
+  const QImage shot = window->grabWindow();
+  return shot.pixelColor((scenePoint * window->devicePixelRatio()).toPoint());
+}
+
+// A touch screen of the tests.
+QPointingDevice *touchScreen() {
+  static QPointingDevice *const device = QTest::createTouchDevice();
+  return device;
+}
+
+} // namespace
+
+// The URLs that QDesktopServices opened.
+class UrlCatcher : public QObject {
+  Q_OBJECT
+
+public:
+  [[nodiscard]] const QList<QUrl> &urls() const { return m_urls; }
+
+public Q_SLOTS:
+  void open(const QUrl &url) { m_urls.append(url); }
+
+private:
+  QList<QUrl> m_urls;
+};
+
+class tst_PdfView : public QObject {
+  Q_OBJECT
+
+private Q_SLOTS:
+  void initTestCase();
+  void init();
+  void pinchKeepsThePointUnderTheFingers();
+  void rotationKeepsThePage();
+  void fitWidthFollowsTheWindow();
+  void selectionCopiesItsText();
+  void dragScrollsOnATouchScreen();
+  void webLinkAsksFirst();
+  void darkPagesInvertTheImage();
+};
+
+void tst_PdfView::initTestCase() { QQuickStyle::setStyle(u"QtUiLib"_s); }
+
+void tst_PdfView::init() { failOnUnexpectedWarnings(); }
+
+void tst_PdfView::pinchKeepsThePointUnderTheFingers() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Papers"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"outline.pdf"_s, resource(u"outline.pdf"_s)));
+  App app(data);
+  QQuickWindow *window = openPdf(app, u"outline.pdf"_s);
+  QVERIFY(window);
+  const auto *list = window->findChild<QQuickItem *>(u"pdfPageList"_s);
+  QVERIFY(list);
+  const QQuickItem *page = pageAt(window, 0);
+  QVERIFY(page);
+  const QRectF shown = sceneRect(list);
+  const QPointF center(shown.left() + (shown.width() * 0.4),
+                       shown.top() + (shown.height() * 0.5));
+  const QPointF before = pagePoint(page, center);
+  const qreal scaleBefore = scaleOf(page);
+
+  QTest::touchEvent(window, touchScreen())
+      .press(0, (center - QPointF(40, 0)).toPoint(), window)
+      .press(1, (center + QPointF(40, 0)).toPoint(), window);
+  for (int step = 1; step <= 10; ++step) {
+    const QPointF spread(40 + (step * 10), 0);
+    QTest::touchEvent(window, touchScreen())
+        .move(0, (center - spread).toPoint(), window)
+        .move(1, (center + spread).toPoint(), window);
+  }
+  QTest::touchEvent(window, touchScreen())
+      .release(0, (center - QPointF(140, 0)).toPoint(), window)
+      .release(1, (center + QPointF(140, 0)).toPoint(), window);
+
+  page = pageAt(window, 0);
+  QVERIFY(page);
+  QVERIFY(scaleOf(page) > scaleBefore * 1.5);
+  const QPointF after = pagePoint(page, center);
+  QVERIFY2(qAbs(after.x() - before.x()) < 2 && qAbs(after.y() - before.y()) < 2,
+           qPrintable(u"(%1, %2) went to (%3, %4)"_s.arg(before.x())
+                          .arg(before.y())
+                          .arg(after.x())
+                          .arg(after.y())));
+}
+
+void tst_PdfView::rotationKeepsThePage() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Papers"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"book.pdf"_s, filledPdf(10, Qt::gray)));
+  App app(data);
+  QQuickWindow *window = openPdf(app, u"book.pdf"_s);
+  QVERIFY(window);
+  QVERIFY(showPlace(window, 5));
+  auto *view = window->findChild<QQuickItem *>(u"pdfView"_s);
+  QVERIFY(view);
+
+  QVERIFY(QMetaObject::invokeMethod(view, "rotate"));
+
+  QCOMPARE(viewStateOf(window)->property("pageRotation").toInt(), 90);
+  QCOMPARE(viewStateOf(window)->property("currentPage").toInt(), 5);
+  const auto *list = window->findChild<QQuickItem *>(u"pdfPageList"_s);
+  const QQuickItem *page = pageAt(window, 5);
+  QVERIFY(page);
+  QVERIFY(sceneRect(page).contains(sceneRect(list).center()));
+}
+
+void tst_PdfView::fitWidthFollowsTheWindow() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Papers"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"book.pdf"_s, filledPdf(3, Qt::gray)));
+  App app(data);
+  QQuickWindow *window = openPdf(app, u"book.pdf"_s);
+  QVERIFY(window);
+  const auto *list = window->findChild<QQuickItem *>(u"pdfPageList"_s);
+  QVERIFY(list);
+  const qreal listBefore = list->width();
+  QVERIFY(sceneRect(contentOf(pageAt(window, 0))).width() > listBefore * 0.8);
+
+  // Under 1200 px, the right panel is no column.
+  window->setWidth(1180);
+
+  QTRY_VERIFY(list->width() > listBefore + 100);
+  QTRY_VERIFY(sceneRect(contentOf(pageAt(window, 0))).width() >
+              list->width() * 0.8);
+  QVERIFY(sceneRect(contentOf(pageAt(window, 0))).width() <= list->width());
+}
+
+void tst_PdfView::selectionCopiesItsText() {
+  const QByteArray bytes = resource(u"outline.pdf"_s);
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Papers"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"outline.pdf"_s, bytes));
+  QBuffer buffer;
+  buffer.setData(bytes);
+  QVERIFY(buffer.open(QIODevice::ReadOnly));
+  QPdfDocument pdf;
+  pdf.load(&buffer);
+  // The second page has /Rotate 90 in the file.
+  const QString line = u"Second page"_s;
+  const auto first = static_cast<int>(pdf.getAllText(1).text().indexOf(line));
+  QVERIFY(first >= 0);
+  const QRectF start = characterRect(pdf, 1, first);
+  const QRectF end =
+      characterRect(pdf, 1, first + static_cast<int>(line.size()) - 1);
+  QGuiApplication::clipboard()->clear();
+  App app(data);
+  QQuickWindow *window = openPdf(app, u"outline.pdf"_s);
+  QVERIFY(window);
+  auto *view = window->findChild<QQuickItem *>(u"pdfView"_s);
+  QVERIFY(view);
+  QVERIFY(QMetaObject::invokeMethod(view, "zoomTo", Q_ARG(double, 2.0)));
+  QVERIFY(QMetaObject::invokeMethod(view, "rotate"));
+  QVERIFY(settled(window));
+  QVERIFY(showPlace(window, 1));
+  // From the outer edge of the first character to the outer edge of the
+  // last one, along the line.
+  const QPointF along = end.center() - start.center();
+  const QPointF unit = along / qMax(1.0, std::hypot(along.x(), along.y()));
+  const qreal half = qMax(start.width(), start.height()) / 2;
+  const QPointF lineStart = start.center() - unit * half;
+  const QPointF lineEnd = end.center() + unit * half;
+  const auto from = scrollTo(window, 1, lineStart);
+  QVERIFY(from);
+  const QQuickItem *page = pageAt(window, 1);
+  QVERIFY(page);
+  QCOMPARE(scaleOf(page), 2.0);
+  const QPointF until = scenePoint(page, lineEnd);
+
+  QTest::mousePress(window, Qt::LeftButton, {}, from->toPoint());
+  for (int step = 1; step <= 8; ++step) {
+    QTest::mouseMove(window,
+                     (*from + ((until - *from) * step / 8.0)).toPoint());
+  }
+  QTest::mouseRelease(window, Qt::LeftButton, {}, until.toPoint());
+  const auto *selection = window->findChild<QObject *>(u"pdfSelection"_s);
+  QVERIFY(selection);
+  QTRY_VERIFY(!selection->property("text").toString().isEmpty());
+  QTest::keySequence(window, QKeySequence::Copy);
+
+  QCOMPARE(QGuiApplication::clipboard()->text().trimmed(), line);
+}
+
+void tst_PdfView::dragScrollsOnATouchScreen() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Papers"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"outline.pdf"_s, resource(u"outline.pdf"_s)));
+  App app(data);
+  QQuickWindow *window = openPdf(app, u"outline.pdf"_s);
+  QVERIFY(window);
+  const auto *list = window->findChild<QQuickItem *>(u"pdfPageList"_s);
+  QVERIFY(list);
+  const QQuickItem *page = pageAt(window, 0);
+  QVERIFY(page);
+  // The line "Go to the third page" of the first page.
+  const QPoint start = scenePoint(page, QPointF(60, 105)).toPoint();
+  QVERIFY(sceneRect(list).contains(start));
+  const qreal before = list->property("contentY").toReal();
+
+  QTest::touchEvent(window, touchScreen()).press(0, start, window);
+  for (int step = 1; step <= 10; ++step) {
+    QTest::touchEvent(window, touchScreen())
+        .move(0, start - QPoint(0, step * 30), window);
+  }
+  QTest::touchEvent(window, touchScreen())
+      .release(0, start - QPoint(0, 300), window);
+
+  QTRY_VERIFY(list->property("contentY").toReal() > before + 100);
+  const auto *selection = window->findChild<QObject *>(u"pdfSelection"_s);
+  QVERIFY(selection);
+  QTest::qWait(100);
+  QCOMPARE(selection->property("text").toString(), QString());
+}
+
+void tst_PdfView::webLinkAsksFirst() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Papers"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"outline.pdf"_s, resource(u"outline.pdf"_s)));
+  UrlCatcher catcher;
+  QDesktopServices::setUrlHandler(u"https"_s, &catcher, "open");
+  const auto unset =
+      qScopeGuard([] { QDesktopServices::unsetUrlHandler(u"https"_s); });
+  App app(data);
+  QQuickWindow *window = openPdf(app, u"outline.pdf"_s);
+  QVERIFY(window);
+  const QQuickItem *page = pageAt(window, 0);
+  QVERIFY(page);
+  // The link of make-pdfs.py, /Rect [36 254 200 278] from the bottom of a
+  // page of 400 points.
+  const QPointF link = scenePoint(page, QPointF(118, 134));
+  QTRY_VERIFY(!page->property("links").toList().isEmpty());
+
+  QTest::mouseClick(window, Qt::LeftButton, {}, link.toPoint());
+
+  auto *dialog = window->findChild<QQuickItem *>(u"pdfLinkDialog"_s);
+  QVERIFY(dialog);
+  QTRY_VERIFY(dialog->property("opened").toBool());
+  QCOMPARE(dialog->property("address").toString(), u"https://example.com/"_s);
+  QVERIFY(catcher.urls().isEmpty());
+  QVERIFY(QMetaObject::invokeMethod(dialog, "accept"));
+  QCOMPARE(catcher.urls(), QList<QUrl>{QUrl(u"https://example.com/"_s)});
+}
+
+void tst_PdfView::darkPagesInvertTheImage() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Papers"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"red.pdf"_s, filledPdf(1, Qt::red)));
+  App app(data);
+  QQuickWindow *window = openPdf(app, u"red.pdf"_s);
+  QVERIFY(window);
+  const QQuickItem *page = pageAt(window, 0);
+  QVERIFY(page);
+  const QPointF middle = scenePoint(page, QPointF(100, 100));
+  QTRY_VERIFY(isNear(colorAt(window, middle), Qt::red));
+
+  QVERIFY(viewStateOf(window)->setProperty("dark", true));
+
+  QTRY_VERIFY(isNear(colorAt(window, middle), Qt::cyan));
+}
+
+int main(int argc, char *argv[]) {
+  const QApplication app(argc, argv);
+  tst_PdfView test;
+  return QTest::qExec(&test, argc, argv);
+}
+
+#include "tst_pdfview.moc"

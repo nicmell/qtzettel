@@ -196,6 +196,22 @@ if(TARGET qtzettel_pdf)
     qtzettel_checks(tst_pdffile)
     qtzettel_add_test(tst_pdffile)
     set_tests_properties(tst_pdffile PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+
+    target_link_libraries(tst_gitrepository PRIVATE qtzettel_pdf)
+    target_compile_definitions(tst_gitrepository PRIVATE QTZETTEL_FORMAT_PDF)
+
+    qt_add_executable(tst_pdfview tst_pdfview.cpp)
+    set_target_properties(tst_pdfview PROPERTIES MACOSX_BUNDLE FALSE)
+    target_link_libraries(tst_pdfview PRIVATE
+        qtzettel_formats qtzettel_ui qtzettel_uiplugin
+        QtUiLibplugin StorageKit::StorageKit StorageKitplugin
+        Qt6::QuickControls2 Qt6::QuickTest Qt6::Sql Qt6::Widgets Qt6::Test git2
+    )
+    target_link_libraries(tst_pdfview PRIVATE qtzettel_pdf)
+    qt_add_resources(tst_pdfview pdfviewdata PREFIX / FILES data/pdf/outline.pdf data/pdf/locked.pdf)
+    qtzettel_checks(tst_pdfview)
+    qtzettel_add_test(tst_pdfview)
+    set_tests_properties(tst_pdfview PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 endif()
 
 # The project of tests/cmake/formatlinks has a format that links another one through a library.
@@ -225,6 +241,11 @@ if(ANDROID)
         add_test(NAME app-apk-has-image-plugins COMMAND ${CMAKE_COMMAND}
             -DAPK=${app_apk}
             -DFILES=${abi_libs}/libplugins_imageformats_qwebp_${CMAKE_ANDROID_ARCH_ABI}.so,${abi_libs}/libplugins_imageformats_qtiff_${CMAKE_ANDROID_ARCH_ABI}.so
+            -P ${PROJECT_SOURCE_DIR}/cmake/ApkContentsCheck.cmake)
+    endif()
+    if(TARGET qtzettel_pdf)
+        add_test(NAME app-apk-has-qt-pdf COMMAND ${CMAKE_COMMAND}
+            -DAPK=${app_apk} -DFILES=${abi_libs}/libQt6Pdf_${CMAKE_ANDROID_ARCH_ABI}.so
             -P ${PROJECT_SOURCE_DIR}/cmake/ApkContentsCheck.cmake)
     endif()
 

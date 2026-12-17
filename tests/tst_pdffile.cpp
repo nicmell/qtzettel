@@ -6,6 +6,7 @@
 #include "pdfformat.h"
 #include "pdfimageprovider.h"
 #include "pdfpagemodel.h"
+#include "pdfselection.h"
 #include "repository.h"
 #include "testhelpers.h"
 #include "workspace.h"
@@ -326,6 +327,8 @@ void tst_PdfFile::windowStaysFreeDuringARender() {
   const PdfPageModel &pages = *file.pages();
   PdfImageProvider provider;
   std::unique_ptr<QQuickImageResponse> response;
+  PdfSelection selection;
+  selection.setFile(&file);
 
   {
     const BusyEngine busy(book);
@@ -351,6 +354,21 @@ void tst_PdfFile::windowStaysFreeDuringARender() {
     QVERIFY(returnsAtOnce([&pages] {
       std::ignore = pages.data(pages.index(250), PdfPageModel::PointSizeRole);
     }));
+    QVERIFY(returnsAtOnce([&pages] {
+      std::ignore = pages.data(pages.index(1), PdfPageModel::LinksRole);
+    }));
+    QVERIFY(returnsAtOnce(
+        [] { std::ignore = PdfFile::isOverLimit(QSizeF(5000, 5000)); }));
+    QVERIFY(returnsAtOnce([&selection] {
+      selection.select(0, QPointF(10, 10), QPointF(200, 300));
+    }));
+    QVERIFY(returnsAtOnce(
+        [&selection] { selection.selectWord(1, QPointF(50, 50)); }));
+    QVERIFY(returnsAtOnce([&selection] { std::ignore = selection.page(); }));
+    QVERIFY(returnsAtOnce([&selection] { std::ignore = selection.bounds(); }));
+    QVERIFY(returnsAtOnce([&selection] { std::ignore = selection.text(); }));
+    QVERIFY(returnsAtOnce([&selection] { selection.copy(); }));
+    QVERIFY(returnsAtOnce([&selection] { selection.clear(); }));
     QVERIFY(returnsAtOnce([&provider, &file, &response] {
       response.reset(provider.requestImageResponse(
           idOf(file.imageSource(2, {}, false)), QSize(600, 850)));

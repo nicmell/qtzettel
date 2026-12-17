@@ -176,6 +176,13 @@ that exists (`O_TRUNC`, `checkout.c:1544`), so an open document can read two ver
 engine opens a larger file at its path, through `StorageKit::File`. Known limit: a sync can change
 a file over 64 MiB under its open document, until the load after the sync.
 
+The view takes its logic from `PageView.qml`, `PageDelegate.qml`, `ViewState.qml` and
+`LinkDialog.qml` of qpdf-reader, a reader of the owner of QtZettel under GPL-2.0-or-later, which
+the owner allowed in QtZettel on 2026-12-16. A mouse drag selects text and a finger drag scrolls,
+because the column takes no mouse button (`acceptedButtons` of `Flickable`). `getSelection()` of
+Qt PDF adds the last character by its x only, which is wrong on a page that the file turns, so
+`PdfSelection` picks the last character of a selection itself.
+
 ## Measures
 
 `build-release/tests/bench_core` prints these numbers. It is not a test of the gate. Build it on a

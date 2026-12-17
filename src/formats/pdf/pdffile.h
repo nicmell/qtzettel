@@ -67,6 +67,12 @@ public:
                                              bool dark) const;
   // PDF-10: loads the file again with `password`, while the file needs one.
   Q_INVOKABLE void unlock(const QString &password);
+  // True when an image of `pixels` is over the limits of a page image, so
+  // that a second image shows the part in view.
+  Q_INVOKABLE [[nodiscard]] static bool isOverLimit(QSizeF pixels);
+
+  // The number of the file in the engine and in the URLs of its images.
+  [[nodiscard]] int number() const;
 
   void classBegin() override;
   // Adds the image provider `pdf` to the QML engine, when it has none.

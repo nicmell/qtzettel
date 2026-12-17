@@ -2,6 +2,9 @@
 
 #include "pdfengine.h"
 
+#include <QPdfLink>
+#include <QPdfLinkModel>
+
 #include <algorithm>
 #include <chrono>
 #include <utility>
@@ -23,13 +26,41 @@ QList<QSizeF> sizesOf(const PdfEngine::Document *document, int first,
   return sizes;
 }
 
+QList<PdfLinkArea> linksOf(PdfEngine::Document *document, int page) {
+  QList<PdfLinkArea> areas;
+  if (document == nullptr || page >= document->pdf.pageCount()) {
+    return areas;
+  }
+  QPdfLinkModel model;
+  model.setDocument(&document->pdf);
+  model.setPage(page);
+  for (int row = 0; row < model.rowCount({}); ++row) {
+    const auto link =
+        model
+            .data(model.index(row), static_cast<int>(QPdfLinkModel::Role::Link))
+            .value<QPdfLink>();
+    const bool toAddress = !link.url().isEmpty();
+    const QList<QRectF> rectangles = link.rectangles();
+    for (const QRectF &rectangle : rectangles) {
+      areas.append({.rect = rectangle.normalized(),
+                    .page = toAddress ? -1 : link.page(),
+                    .top = toAddress ? -1 : link.location().y(),
+                    .url = link.url()});
+    }
+  }
+  return areas;
+}
+
 } // namespace
 
 PdfPageModel::PdfPageModel(int file, QObject *parent)
     : QAbstractListModel(parent), m_file(file) {
   m_ask.setSingleShot(true);
   m_ask.setInterval(0ms);
-  connect(&m_ask, &QTimer::timeout, this, &PdfPageModel::askBlocks);
+  connect(&m_ask, &QTimer::timeout, this, [this] {
+    askBlocks();
+    askLinks();
+  });
 }
 
 int PdfPageModel::rowCount(const QModelIndex &parent) const {
@@ -38,8 +69,22 @@ int PdfPageModel::rowCount(const QModelIndex &parent) const {
 
 QVariant PdfPageModel::data(const QModelIndex &index, int role) const {
   if (!checkIndex(index, CheckIndexOption::IndexIsValid |
-                             CheckIndexOption::ParentIsInvalid) ||
-      role != PointSizeRole) {
+                             CheckIndexOption::ParentIsInvalid)) {
+    return {};
+  }
+  if (role == LinksRole) {
+    const auto links = m_links.constFind(index.row());
+    if (links != m_links.cend()) {
+      return QVariant::fromValue(*links);
+    }
+    if (!m_linksAsked.contains(index.row())) {
+      m_linksAsked.insert(index.row());
+      m_linksWanted.append(index.row());
+      m_ask.start();
+    }
+    return QVariant::fromValue(QList<PdfLinkArea>());
+  }
+  if (role != PointSizeRole) {
     return {};
   }
   const int block = index.row() / blockSize;
@@ -56,7 +101,7 @@ QVariant PdfPageModel::data(const QModelIndex &index, int role) const {
 }
 
 QHash<int, QByteArray> PdfPageModel::roleNames() const {
-  return {{PointSizeRole, "pointSize"}};
+  return {{PointSizeRole, "pointSize"}, {LinksRole, "links"}};
 }
 
 QSizeF PdfPageModel::largestPage() const { return m_largestPage; }
@@ -66,6 +111,9 @@ void PdfPageModel::show(int pageCount, QSizeF firstPage, bool keepsRows) {
   m_blocks.clear();
   m_asked.clear();
   m_wanted.clear();
+  m_links.clear();
+  m_linksAsked.clear();
+  m_linksWanted.clear();
   m_firstPage = firstPage.expandedTo(QSizeF(0, 0));
   const int kept = keepsRows ? std::min(m_pageCount, pageCount) : 0;
   if (!keepsRows) {
@@ -82,7 +130,7 @@ void PdfPageModel::show(int pageCount, QSizeF firstPage, bool keepsRows) {
     endInsertRows();
   }
   if (kept > 0) {
-    Q_EMIT dataChanged(index(0), index(kept - 1), {PointSizeRole});
+    Q_EMIT dataChanged(index(0), index(kept - 1), {PointSizeRole, LinksRole});
   }
   setLargestPage(m_firstPage);
 }
@@ -106,6 +154,29 @@ void PdfPageModel::askBlocks() {
             took(block, sizes);
           }
         });
+  }
+}
+
+void PdfPageModel::askLinks() {
+  PdfEngine *engine = PdfEngine::instance();
+  const QList<int> wanted = std::exchange(m_linksWanted, {});
+  if (engine == nullptr) {
+    return;
+  }
+  for (const int page : wanted) {
+    engine
+        ->run<QList<PdfLinkArea>>(m_file, PdfEngine::Lane::Visible,
+                                  [page](PdfEngine::Document *document) {
+                                    return linksOf(document, page);
+                                  })
+        .then(this,
+              [this, page, load = m_load](const QList<PdfLinkArea> &links) {
+                if (load != m_load || page >= m_pageCount) {
+                  return;
+                }
+                m_links.insert(page, links);
+                Q_EMIT dataChanged(index(page), index(page), {LinksRole});
+              });
   }
 }
 

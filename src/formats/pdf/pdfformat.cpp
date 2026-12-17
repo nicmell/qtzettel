@@ -27,3 +27,8 @@ DocumentFacts PdfFormat::readFacts(const FactsSource &source,
   facts.title = FileNames::stemOf(source.fileName).toString();
   return facts;
 }
+
+std::optional<MergedFile>
+PdfFormat::merged(const FileVersions &versions) const {
+  return MergedFile{.bytes = versions.ours, .keepsTheirs = true};
+}
