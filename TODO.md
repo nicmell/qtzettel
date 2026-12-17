@@ -66,7 +66,7 @@ starts.
 
 - [ ] Phase 11: formats and index (`plans/phase-11-formats-and-index.md`)
   - [x] Step 34: formats
-  - [ ] Step 35: `FileStore`
+  - [x] Step 35: `FileStore`
   - [ ] Step 36: index version 4
 - [ ] Phase 12: Markdown module and shell (`plans/phase-12-markdown-module.md`)
   - [ ] Step 37: Markdown without QML

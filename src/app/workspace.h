@@ -9,12 +9,14 @@
 #include "knownhosts.h"
 #include "linkresolver.h"
 #include "localstate.h"
+#include "markdownformat.h"
 #include "noteindex.h"
 #include "notemetadata.h"
 #include "recyclebin.h"
 #include "repository.h"
 #include "snippetstore.h"
 #include "syncservice.h"
+#include "textfile.h"
 
 #include <QDateTime>
 #include <QFuture>
@@ -49,6 +51,12 @@ struct FolderContent {
   QList<FolderEntry> folders;
   QList<IndexedNote> notes;
   QList<FolderEntry> files;
+};
+
+// The read of a note: how its bytes give its text, and the stamp that a save
+// checks.
+struct NoteFile : TextFile {
+  FileStamp stamp;
 };
 
 // A note as the note pane shows it.

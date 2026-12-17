@@ -137,7 +137,8 @@ private:
   std::expected<QStringList, QString> scanIn(const RepositoryConfig &config);
   std::expected<void, QString> updateIn(const QString &path,
                                         const RepositoryConfig &config);
-  std::expected<void, QString> writeNote(const QString &path, const Note &note,
+  std::expected<void, QString> writeNote(const QString &path,
+                                         const FileContent &content,
                                          const RepositoryConfig &config);
   std::expected<void, QString> finishScan(const QString &fingerprint);
   [[nodiscard]] std::expected<void, QString>

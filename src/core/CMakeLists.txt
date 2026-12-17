@@ -36,6 +36,7 @@ qt_add_library(qtzettel_core STATIC
     sqlconnection.cpp sqlconnection.h
     tasks.cpp tasks.h
     textkey.h
+    textfile.cpp textfile.h
     textops.cpp textops.h
     textvariables.cpp textvariables.h
     timer.cpp timer.h

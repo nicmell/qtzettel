@@ -1,12 +1,14 @@
 #include "markdownformat.h"
 
+#include "filenames.h"
 #include "notemetadata.h"
+#include "textfile.h"
+#include "textvariables.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QStringConverter>
-#include <QStringDecoder>
+#include <QStringList>
 
 #include <utility>
 
@@ -21,17 +23,6 @@ constexpr int factsVersionNumber = 1;
 // FMT-07: the scan of one note of 200 MB took 23 s and 5.7 GB in version 1.
 constexpr qint64 mebibyte = qint64{1024} * 1024;
 constexpr qint64 factsLimitBytes = 16 * mebibyte;
-
-// Q-36: `bytes` in UTF-8, or in the encoding of their byte order mark, with
-// LF line endings.
-QString textOf(QByteArrayView bytes) {
-  QStringDecoder decoder(
-      QStringConverter::encodingForData(bytes).value_or(QStringConverter::Utf8),
-      QStringDecoder::Flag::Stateless);
-  QString text = decoder.decode(bytes);
-  text.replace(u"\r\n"_s, u"\n"_s);
-  return text;
-}
 
 } // namespace
 
@@ -60,9 +51,33 @@ QByteArray MarkdownFormat::factsVersion(const FactsContext &context) const {
 
 DocumentFacts MarkdownFormat::readFacts(const FactsSource &source,
                                         const FactsContext &context) const {
-  NoteMetadata metadata = readMetadata({.fileName = source.fileName,
-                                        .modified = source.modified,
-                                        .text = textOf(source.file->readAll())},
-                                       *context.config, context.titleSource);
+  NoteMetadata metadata =
+      readMetadata({.fileName = source.fileName,
+                    .modified = source.modified,
+                    .text = decodeText(source.file->readAll()).text},
+                   *context.config, context.titleSource);
   return std::move(static_cast<DocumentFacts &>(metadata));
+}
+
+std::expected<QString, QString>
+createNote(FileStore &store, const NewNote &note,
+           const RepositoryProperties &properties, const QDateTime &now) {
+  if (note.title.trimmed().isEmpty() && properties.dateFormat.isEmpty()) {
+    return std::unexpected(MarkdownFormat::tr("A new note needs a title"));
+  }
+  const auto entries = store.list(note.folder);
+  if (!entries) {
+    return std::unexpected(entries.error());
+  }
+  QStringList names;
+  names.reserve(entries->size());
+  for (const StorageKit::FileInfo &entry : *entries) {
+    names.append(entry.fileName());
+  }
+  const NewNoteName name = FileNames::newNoteName(note.title, properties, now);
+  const QString fileName = FileNames(names).takeFileName(name.fileName);
+  const QString text = note.text.value_or(replaceVariables(
+      properties.defaultText,
+      {.title = note.title, .id = name.id, .fileName = fileName, .now = now}));
+  return store.create(note.folder, fileName, text.toUtf8());
 }

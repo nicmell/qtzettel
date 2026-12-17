@@ -1,6 +1,7 @@
 #include "noteindex.h"
 
 #include "fileoperations.h"
+#include "textfile.h"
 
 #include <StorageKit/Dir.h>
 #include <StorageKit/File.h>
@@ -149,13 +150,6 @@ struct StoredStamp {
 bool isUnchanged(const StoredStamp &stored, const ListedNote &note) {
   return stored.id != 0 && stored.size == note.size &&
          stored.modified == note.modified.toMSecsSinceEpoch();
-}
-
-// StorageKit follows a link, so a link `loop -> .` repeats its folder until
-// ELOOP.
-bool isSymbolicLink(const QUrl &root, const QString &path) {
-  return root.isLocalFile() &&
-         QFileInfo(QDir(root.toLocalFile()).filePath(path)).isSymLink();
 }
 
 // The notes of the repository, without the excluded ones (REPO-18) and the
@@ -646,10 +640,9 @@ std::expected<NoteIndex, QString> NoteIndex::open(const AppPaths &paths,
   }
   const QUrl root =
       QUrl::fromLocalFile(base + AppPaths::repository(repository.id));
-  return NoteIndex(
-      std::move(*connection),
-      FileStore(root, repository.properties, formats, std::move(clock)), root,
-      repository.properties.titleSource);
+  return NoteIndex(std::move(*connection),
+                   FileStore(root, formats, std::move(clock)), root,
+                   repository.properties.titleSource);
 }
 
 NoteIndex::NoteIndex(SqlConnection connection, FileStore store, QUrl root,
@@ -842,14 +835,14 @@ std::expected<void, QString> NoteIndex::finishScan(const QString &fingerprint) {
 }
 
 std::expected<void, QString>
-NoteIndex::writeNote(const QString &path, const Note &note,
+NoteIndex::writeNote(const QString &path, const FileContent &content,
                      const RepositoryConfig &config) {
   const NoteMetadata metadata =
       readMetadata({.fileName = nameOf(path),
-                    .modified = note.file.stamp.modified,
-                    .text = note.text},
+                    .modified = content.stamp.modified,
+                    .text = decodeText(content.bytes).text},
                    config, m_titleSource);
-  const auto id = writeNoteRow(m_connection, note.file.stamp, path, metadata);
+  const auto id = writeNoteRow(m_connection, content.stamp, path, metadata);
   if (!id) {
     return std::unexpected(id.error());
   }

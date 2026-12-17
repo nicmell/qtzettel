@@ -1,8 +1,10 @@
 #include "clock.h"
 #include "filestore.h"
+#include "markdownformat.h"
 #include "noteformats.h"
 #include "repository.h"
 #include "testhelpers.h"
+#include "textfile.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -19,10 +21,14 @@ using namespace Qt::StringLiterals;
 
 namespace {
 
-FileStore storeAt(const QTemporaryDir &root,
-                  const RepositoryProperties &properties = {}) {
-  return {QUrl::fromLocalFile(root.path()), properties, noteFormats(),
+FileStore storeAt(const QTemporaryDir &root) {
+  return {QUrl::fromLocalFile(root.path()), noteFormats(),
           [] { return thursdayMorning(); }};
+}
+
+// `text` in UTF-8 with LF line endings.
+QByteArray encoded(QStringView text) {
+  return encodeText(text, TextFile{}).value_or(QByteArray());
 }
 
 bool setModified(const QString &path, const QDateTime &time) {
@@ -45,8 +51,6 @@ private Q_SLOTS:
   void saveWritesAConflictCopyAfterAnOutsideChange_data();
   void saveWritesAConflictCopyAfterAnOutsideChange();
   void saveWritesAConflictCopyAfterAnOutsideDelete();
-  void saveKeepsCrlfLineEndings();
-  void strayCarriageReturnSurvivesASave();
   void sameContentWithANewTimeIsNotAConflict();
   void renameWithoutExtensionKeepsTheOldExtension();
   void renameRefusesANameThatExists();
@@ -58,14 +62,9 @@ private Q_SLOTS:
   void moveOf1200FilesToAnotherRepositoryLosesNone();
   void stoppedMoveKeepsEachFileOnOneSide();
   void listOfAMissingFolderIsAnError();
-  void fileThatASaveCannotKeepOpensReadOnly_data();
-  void fileThatASaveCannotKeepOpensReadOnly();
   void moveOntoANameThatExistsKeepsBothNotes_data();
   void moveOntoANameThatExistsKeepsBothNotes();
   void secondConflictCopyInOneSecondKeepsTheFirst();
-  void saveKeepsTheByteOrderMark();
-  void utf16NoteSavesInUtf16();
-  void emptyNoteKeepsItsByteOrderMark();
   void moveStopsAtAFolderThatCannotBeListed();
   void saveAfterItsFolderWentAwayWritesAConflictCopy();
   void longNameSaves();
@@ -73,6 +72,8 @@ private Q_SLOTS:
   void longTitleGivesANameThatFits();
   void renameOntoAnotherNoteByCaseIsRefused();
   void copyIntoItselfIsRefused();
+  void copyOfAFolderSkipsItsLinks();
+  void bytesOfAnImageStay();
 };
 
 void tst_FileStore::init() { QTest::failOnWarning(); }
@@ -99,7 +100,8 @@ void tst_FileStore::saveWritesAConflictCopyAfterAnOutsideChange() {
                               QFileDevice::FileModificationTime));
   changed.close();
 
-  const auto saved = store.save(u"Ideas.md"_s, u"edited\n"_s, note->file);
+  const auto saved =
+      store.save(u"Ideas.md"_s, encoded(u"edited\n"_s), note->stamp);
   QVERIFY2(saved, errorOf(saved).constData());
   const auto *copy = std::get_if<ConflictCopy>(&*saved);
   QVERIFY(copy);
@@ -117,41 +119,13 @@ void tst_FileStore::saveWritesAConflictCopyAfterAnOutsideDelete() {
   QVERIFY2(note, errorOf(note).constData());
   QVERIFY(QFile::remove(root.filePath(u"Ideas.md"_s)));
 
-  const auto saved = store.save(u"Ideas.md"_s, u"edited\n"_s, note->file);
+  const auto saved =
+      store.save(u"Ideas.md"_s, encoded(u"edited\n"_s), note->stamp);
   QVERIFY2(saved, errorOf(saved).constData());
   const auto *copy = std::get_if<ConflictCopy>(&*saved);
   QVERIFY(copy);
   QCOMPARE(contentOf(root.filePath(copy->path)), "edited\n"_ba);
   QVERIFY(!QFileInfo::exists(root.filePath(u"Ideas.md"_s)));
-}
-
-void tst_FileStore::saveKeepsCrlfLineEndings() {
-  const QTemporaryDir root;
-  QVERIFY(root.isValid());
-  QVERIFY(writeFile(root.filePath(u"Ideas.md"_s), "a\r\nb\r\n"));
-  FileStore store = storeAt(root);
-  const auto note = store.read(u"Ideas.md"_s);
-  QVERIFY2(note, errorOf(note).constData());
-
-  const auto saved =
-      store.save(u"Ideas.md"_s, note->text + u"c\n"_s, note->file);
-  QVERIFY2(saved, errorOf(saved).constData());
-  QCOMPARE(contentOf(root.filePath(u"Ideas.md"_s)), "a\r\nb\r\nc\r\n"_ba);
-}
-
-void tst_FileStore::strayCarriageReturnSurvivesASave() {
-  const QTemporaryDir root;
-  QVERIFY(root.isValid());
-  QVERIFY(writeFile(root.filePath(u"Ideas.md"_s), "a\r\r\nb\r\n"));
-  FileStore store = storeAt(root);
-  const auto note = store.read(u"Ideas.md"_s);
-  QVERIFY2(note, errorOf(note).constData());
-
-  const auto saved =
-      store.save(u"Ideas.md"_s, note->text + u"c\n"_s, note->file);
-
-  QVERIFY2(saved, errorOf(saved).constData());
-  QCOMPARE(contentOf(root.filePath(u"Ideas.md"_s)), "a\r\r\nb\r\nc\r\n"_ba);
 }
 
 void tst_FileStore::sameContentWithANewTimeIsNotAConflict() {
@@ -167,7 +141,8 @@ void tst_FileStore::sameContentWithANewTimeIsNotAConflict() {
                               QFileDevice::FileModificationTime));
   touched.close();
 
-  const auto saved = store.save(u"Ideas.md"_s, u"edited\n"_s, note->file);
+  const auto saved =
+      store.save(u"Ideas.md"_s, encoded(u"edited\n"_s), note->stamp);
   QVERIFY2(saved, errorOf(saved).constData());
   QVERIFY(std::get_if<FileStamp>(&*saved));
   QCOMPARE(filesIn(root), QStringList{u"Ideas.md"_s});
@@ -210,7 +185,8 @@ void tst_FileStore::failedSaveKeepsTheOldContent() {
   {
     const FileSizeLimit limit(64);
     QVERIFY(limit.isSet());
-    QVERIFY(!store.save(u"Ideas.md"_s, QString(1000, u'x'), note->file));
+    QVERIFY(
+        !store.save(u"Ideas.md"_s, encoded(QString(1000, u'x')), note->stamp));
   }
   QCOMPARE(contentOf(root.filePath(u"Ideas.md"_s)), "old\n"_ba);
   QCOMPARE(filesIn(root), QStringList{u"Ideas.md"_s});
@@ -224,7 +200,8 @@ void tst_FileStore::noTemporaryFileStaysAfterASave() {
   const auto note = store.read(u"Ideas.md"_s);
   QVERIFY2(note, errorOf(note).constData());
 
-  const auto saved = store.save(u"Ideas.md"_s, u"new\n"_s, note->file);
+  const auto saved =
+      store.save(u"Ideas.md"_s, encoded(u"new\n"_s), note->stamp);
   QVERIFY2(saved, errorOf(saved).constData());
   QCOMPARE(filesIn(root), QStringList{u"Ideas.md"_s});
 }
@@ -235,7 +212,8 @@ void tst_FileStore::firstHeadingKeepsTheTypedTitle() {
   FileStore store = storeAt(root);
 
   const auto created =
-      store.createNote({.folder = QString(), .title = u"What? Why: now"_s});
+      createNote(store, {.folder = QString(), .title = u"What? Why: now"_s},
+                 RepositoryProperties(), thursdayMorning());
   QVERIFY2(created, errorOf(created).constData());
   QCOMPARE(*created, u"What_ Why_ now.md"_s);
   QVERIFY(contentOf(root.filePath(*created)).startsWith("# What? Why: now\n"));
@@ -246,10 +224,11 @@ void tst_FileStore::newNoteNameStartsWithTheDate() {
   QVERIFY(root.isValid());
   RepositoryProperties properties;
   properties.dateFormat = u"yyyyMMdd"_s;
-  FileStore store = storeAt(root, properties);
+  FileStore store = storeAt(root);
 
   const auto created =
-      store.createNote({.folder = QString(), .title = u"Budget"_s});
+      createNote(store, {.folder = QString(), .title = u"Budget"_s}, properties,
+                 thursdayMorning());
   QVERIFY2(created, errorOf(created).constData());
   QCOMPARE(*created, u"20260305 Budget.md"_s);
 }
@@ -259,12 +238,14 @@ void tst_FileStore::secondNoteWithTheSameTitleGetsItsOwnName() {
   QVERIFY(root.isValid());
   FileStore store = storeAt(root);
   const auto first =
-      store.createNote({.folder = QString(), .title = u"Ideas"_s});
+      createNote(store, {.folder = QString(), .title = u"Ideas"_s},
+                 RepositoryProperties(), thursdayMorning());
   QVERIFY2(first, errorOf(first).constData());
   QVERIFY(writeFile(root.filePath(*first), "mine\n"));
 
   const auto second =
-      store.createNote({.folder = QString(), .title = u"Ideas"_s});
+      createNote(store, {.folder = QString(), .title = u"Ideas"_s},
+                 RepositoryProperties(), thursdayMorning());
   QVERIFY2(second, errorOf(second).constData());
   QCOMPARE(*second, u"Ideas 2.md"_s);
   QCOMPARE(contentOf(root.filePath(*first)), "mine\n"_ba);
@@ -325,30 +306,6 @@ void tst_FileStore::listOfAMissingFolderIsAnError() {
   QVERIFY(!store.list(u"missing"_s));
 }
 
-void tst_FileStore::fileThatASaveCannotKeepOpensReadOnly_data() {
-  QTest::addColumn<QByteArray>("bytes");
-  QTest::newRow("Latin-1 with no byte order mark") << "caf\xe9\n"_ba;
-  QTest::newRow("UTF-16 with an odd byte count") << "\xFF\xFE"
-                                                    "A\x00\n\x00"
-                                                    "B"_ba;
-  QTest::newRow("LF with one CRLF line") << "a\nb\r\nc\n"_ba;
-  QTest::newRow("CRLF with one LF line") << "a\r\nb\nc\r\n"_ba;
-}
-
-void tst_FileStore::fileThatASaveCannotKeepOpensReadOnly() {
-  QFETCH(QByteArray, bytes);
-  const QTemporaryDir root;
-  QVERIFY(root.isValid());
-  QVERIFY(writeFile(root.filePath(u"Broken.md"_s), bytes));
-  FileStore store = storeAt(root);
-  const auto note = store.read(u"Broken.md"_s);
-  QVERIFY2(note, errorOf(note).constData());
-
-  QVERIFY(!note->file.lossless);
-  QVERIFY(!store.save(u"Broken.md"_s, note->text, note->file));
-  QCOMPARE(contentOf(root.filePath(u"Broken.md"_s)), bytes);
-}
-
 void tst_FileStore::moveOntoANameThatExistsKeepsBothNotes_data() {
   QTest::addColumn<bool>("sameRepository");
   QTest::addColumn<QString>("folder");
@@ -388,8 +345,10 @@ void tst_FileStore::secondConflictCopyInOneSecondKeepsTheFirst() {
   QVERIFY2(note, errorOf(note).constData());
   QVERIFY(writeFile(root.filePath(u"Ideas.md"_s), "changed outside\n"));
 
-  const auto first = store.save(u"Ideas.md"_s, u"one\n"_s, note->file);
-  const auto second = store.save(u"Ideas.md"_s, u"two\n"_s, note->file);
+  const auto first =
+      store.save(u"Ideas.md"_s, encoded(u"one\n"_s), note->stamp);
+  const auto second =
+      store.save(u"Ideas.md"_s, encoded(u"two\n"_s), note->stamp);
   QVERIFY2(first, errorOf(first).constData());
   QVERIFY2(second, errorOf(second).constData());
   const auto *firstCopy = std::get_if<ConflictCopy>(&*first);
@@ -397,51 +356,6 @@ void tst_FileStore::secondConflictCopyInOneSecondKeepsTheFirst() {
   QVERIFY(firstCopy && secondCopy);
   QCOMPARE(contentOf(root.filePath(firstCopy->path)), "one\n"_ba);
   QCOMPARE(contentOf(root.filePath(secondCopy->path)), "two\n"_ba);
-}
-
-void tst_FileStore::saveKeepsTheByteOrderMark() {
-  const QTemporaryDir root;
-  QVERIFY(root.isValid());
-  QVERIFY(writeFile(root.filePath(u"Ideas.md"_s), "\xEF\xBB\xBF# Ideas\n"));
-  FileStore store = storeAt(root);
-  const auto note = store.read(u"Ideas.md"_s);
-  QVERIFY2(note, errorOf(note).constData());
-
-  const auto saved =
-      store.save(u"Ideas.md"_s, note->text + u"more\n"_s, note->file);
-  QVERIFY2(saved, errorOf(saved).constData());
-  QCOMPARE(contentOf(root.filePath(u"Ideas.md"_s)),
-           "\xEF\xBB\xBF# Ideas\nmore\n"_ba);
-}
-
-void tst_FileStore::utf16NoteSavesInUtf16() {
-  const QTemporaryDir root;
-  QVERIFY(root.isValid());
-  QVERIFY(writeFile(root.filePath(u"Wide.txt"_s),
-                    "\xFF\xFE\xE9\x00\r\x00\n\x00"_ba));
-  FileStore store = storeAt(root);
-  const auto note = store.read(u"Wide.txt"_s);
-  QVERIFY2(note, errorOf(note).constData());
-
-  const auto saved =
-      store.save(u"Wide.txt"_s, note->text + u"b\n"_s, note->file);
-  QVERIFY2(saved, errorOf(saved).constData());
-  QCOMPARE(contentOf(root.filePath(u"Wide.txt"_s)),
-           "\xFF\xFE\xE9\x00\r\x00\n\x00"
-           "b\x00\r\x00\n\x00"_ba);
-}
-
-void tst_FileStore::emptyNoteKeepsItsByteOrderMark() {
-  const QTemporaryDir root;
-  QVERIFY(root.isValid());
-  QVERIFY(writeFile(root.filePath(u"Empty.md"_s), "\xEF\xBB\xBF"));
-  FileStore store = storeAt(root);
-  const auto note = store.read(u"Empty.md"_s);
-  QVERIFY2(note, errorOf(note).constData());
-
-  const auto saved = store.save(u"Empty.md"_s, QString(), note->file);
-  QVERIFY2(saved, errorOf(saved).constData());
-  QCOMPARE(contentOf(root.filePath(u"Empty.md"_s)), "\xEF\xBB\xBF"_ba);
 }
 
 void tst_FileStore::moveStopsAtAFolderThatCannotBeListed() {
@@ -477,7 +391,7 @@ void tst_FileStore::saveAfterItsFolderWentAwayWritesAConflictCopy() {
   QVERIFY(QDir(root.filePath(u"Projects"_s)).removeRecursively());
 
   const auto saved =
-      store.save(u"Projects/Ideas.md"_s, u"edited\n"_s, note->file);
+      store.save(u"Projects/Ideas.md"_s, encoded(u"edited\n"_s), note->stamp);
   QVERIFY2(saved, errorOf(saved).constData());
   const auto *copy = std::get_if<ConflictCopy>(&*saved);
   QVERIFY(copy);
@@ -493,7 +407,7 @@ void tst_FileStore::longNameSaves() {
   const auto note = store.read(name);
   QVERIFY2(note, errorOf(note).constData());
 
-  const auto saved = store.save(name, u"new\n"_s, note->file);
+  const auto saved = store.save(name, encoded(u"new\n"_s), note->stamp);
   QVERIFY2(saved, errorOf(saved).constData());
   QCOMPARE(contentOf(root.filePath(name)), "new\n"_ba);
 }
@@ -508,7 +422,7 @@ void tst_FileStore::conflictCopyOfALongNameKeepsTheText() {
   QVERIFY2(note, errorOf(note).constData());
   QVERIFY(writeFile(root.filePath(name), "changed outside\n"));
 
-  const auto saved = store.save(name, u"edited\n"_s, note->file);
+  const auto saved = store.save(name, encoded(u"edited\n"_s), note->stamp);
   QVERIFY2(saved, errorOf(saved).constData());
   const auto *copy = std::get_if<ConflictCopy>(&*saved);
   QVERIFY(copy);
@@ -522,7 +436,8 @@ void tst_FileStore::longTitleGivesANameThatFits() {
   FileStore store = storeAt(root);
   const QString title = QString(300, u't');
 
-  const auto created = store.createNote({.folder = QString(), .title = title});
+  const auto created = createNote(store, {.folder = QString(), .title = title},
+                                  RepositoryProperties(), thursdayMorning());
   QVERIFY2(created, errorOf(created).constData());
   QCOMPARE_LE(created->toUtf8().size(), 255);
   QVERIFY(contentOf(root.filePath(*created)).startsWith("# " + title.toUtf8()));
@@ -559,6 +474,39 @@ void tst_FileStore::copyIntoItselfIsRefused() {
   QVERIFY(!copied);
   QVERIFY(!moved);
   QCOMPARE(QFileInfo(inner).lastModified(), thursdayMorning());
+}
+
+void tst_FileStore::copyOfAFolderSkipsItsLinks() {
+  const QTemporaryDir sourceRoot;
+  const QTemporaryDir targetRoot;
+  QVERIFY(sourceRoot.isValid() && targetRoot.isValid());
+  QVERIFY(QDir(sourceRoot.path()).mkdir(u"Folder"_s));
+  QVERIFY(writeFile(sourceRoot.filePath(u"Folder/a.md"_s), "a\n"));
+  QVERIFY(QFile::link(u"."_s, sourceRoot.filePath(u"Folder/loop"_s)));
+  const FileStore source = storeAt(sourceRoot);
+  FileStore target = storeAt(targetRoot);
+
+  const auto copied = source.copy({u"Folder"_s}, target, QString());
+  QVERIFY2(copied, errorOf(copied).constData());
+  QCOMPARE(
+      QDir(targetRoot.filePath(u"Folder"_s))
+          .entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::System),
+      QStringList{u"a.md"_s});
+}
+
+void tst_FileStore::bytesOfAnImageStay() {
+  const QTemporaryDir root;
+  QVERIFY(root.isValid());
+  const QByteArray png = "\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\r\n"_ba;
+  QVERIFY(writeFile(root.filePath(u"Photo.png"_s), png));
+  FileStore store = storeAt(root);
+  const auto image = store.read(u"Photo.png"_s);
+  QVERIFY2(image, errorOf(image).constData());
+
+  const auto saved = store.save(u"Photo.png"_s, image->bytes, image->stamp);
+
+  QVERIFY2(saved, errorOf(saved).constData());
+  QCOMPARE(contentOf(root.filePath(u"Photo.png"_s)), png);
 }
 
 QTEST_GUILESS_MAIN(tst_FileStore)

@@ -2,15 +2,12 @@
 
 #include "filenames.h"
 #include "fileoperations.h"
-#include "textvariables.h"
 
 #include <StorageKit/File.h>
 
 #include <QCryptographicHash>
 #include <QDir>
 #include <QList>
-#include <QStringDecoder>
-#include <QStringEncoder>
 
 #include <ranges>
 #include <utility>
@@ -19,49 +16,11 @@ using namespace Qt::StringLiterals;
 
 namespace {
 
+// A file that appears at each free name stops a create after this many.
+constexpr int maxCreateAttempts = 100;
+
 QByteArray hashOf(QByteArrayView bytes) {
   return QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
-}
-
-// `text` in the encoding of `byteOrderMark`, after that mark. With no mark,
-// UTF-8.
-QByteArray encodedAs(QString text,
-                     std::optional<QStringConverter::Encoding> byteOrderMark) {
-  if (byteOrderMark) {
-    text.prepend(QChar(QChar::ByteOrderMark));
-  }
-  QStringEncoder encoder(byteOrderMark.value_or(QStringConverter::Utf8));
-  return encoder.encode(text);
-}
-
-QByteArray encoded(QStringView text, const NoteFile &file) {
-  QString lines = text.toString();
-  if (file.lineEnding == LineEnding::CrLf) {
-    lines.replace(u'\n', u"\r\n"_s);
-  }
-  return encodedAs(std::move(lines), file.byteOrderMark);
-}
-
-Note decoded(QByteArrayView bytes, const FileStamp &stamp) {
-  const std::optional<QStringConverter::Encoding> byteOrderMark =
-      QStringConverter::encodingForData(bytes);
-  QStringDecoder decoder(byteOrderMark.value_or(QStringConverter::Utf8),
-                         QStringDecoder::Flag::Stateless);
-  const QString raw = decoder.decode(bytes);
-  const qsizetype newline = raw.indexOf(u'\n');
-  const bool crlf = newline > 0 && raw.at(newline - 1) == u'\r';
-  QString text = raw;
-  text.replace(u"\r\n"_s, u"\n"_s);
-  NoteFile file{.stamp = stamp,
-                .lineEnding = crlf ? LineEnding::CrLf : LineEnding::Lf,
-                .byteOrderMark = byteOrderMark,
-                .lossless = true,
-                .mixedLineEndings = false};
-  // A save gives each line the ending of the first one.
-  file.lossless = encoded(text, file) == bytes;
-  file.mixedLineEndings =
-      !file.lossless && encodedAs(raw, byteOrderMark) == bytes;
-  return {.text = text, .file = file};
 }
 
 bool changedSince(const StorageKit::Dir &root, const QString &path,
@@ -200,6 +159,9 @@ private:
     QList<Transfer> pending{transfer};
     while (!pending.isEmpty()) {
       const Transfer next = pending.takeLast();
+      if (isSymbolicLink(m_from.rootUrl(), next.source)) {
+        continue;
+      }
       const StorageKit::FileInfo entry =
           StorageKit::File(m_from, next.source).fileInfo();
       if (!entry.isDir()) {
@@ -310,10 +272,9 @@ std::expected<void, QString> checkTarget(const QStringList &paths,
 
 } // namespace
 
-FileStore::FileStore(const QUrl &root, RepositoryProperties properties,
-                     const FormatRegistry &formats, Clock clock)
-    : m_root(root), m_properties(std::move(properties)), m_formats(&formats),
-      m_clock(std::move(clock)) {}
+FileStore::FileStore(const QUrl &root, const FormatRegistry &formats,
+                     Clock clock)
+    : m_root(root), m_formats(&formats), m_clock(std::move(clock)) {}
 
 const FormatRegistry &FileStore::formats() const { return *m_formats; }
 
@@ -326,31 +287,25 @@ FileStore::list(const QString &folder) const {
   return dir.entryInfoList({}, QDir::Files | QDir::Dirs);
 }
 
-std::expected<Note, QString> FileStore::read(const QString &path) const {
+std::expected<FileContent, QString> FileStore::read(const QString &path) const {
   const StorageKit::FileInfo info = StorageKit::File(m_root, path).fileInfo();
   if (!info.isFile()) {
-    return std::unexpected(tr("No note at %1").arg(path));
+    return std::unexpected(tr("No file at %1").arg(path));
   }
-  const auto bytes = readFile(m_root, path);
+  auto bytes = readFile(m_root, path);
   if (!bytes) {
     return std::unexpected(bytes.error());
   }
-  return decoded(*bytes, {.size = bytes->size(),
-                          .modified = info.lastModified(),
-                          .hash = hashOf(*bytes)});
+  const FileStamp stamp{.size = bytes->size(),
+                        .modified = info.lastModified(),
+                        .hash = hashOf(*bytes)};
+  return FileContent{.bytes = *std::move(bytes), .stamp = stamp};
 }
 
 std::expected<std::variant<FileStamp, ConflictCopy>, QString>
-FileStore::save(const QString &path, QStringView text, const NoteFile &file) {
-  if (!file.lossless) {
-    return std::unexpected(
-        file.mixedLineEndings
-            ? tr("%1 ends its lines in different ways, so it is read-only")
-                  .arg(path)
-            : tr("%1 is not valid text, so it is read-only").arg(path));
-  }
-  const QByteArray bytes = encoded(text, file);
-  if (changedSince(m_root, path, file.stamp)) {
+FileStore::save(const QString &path, QByteArrayView bytes,
+                const FileStamp &stamp) {
+  if (changedSince(m_root, path, stamp)) {
     const QString folder = parentOf(path);
     if (const auto made = makeFolders(m_root, folder); !made) {
       return std::unexpected(made.error());
@@ -379,30 +334,32 @@ FileStore::save(const QString &path, QStringView text, const NoteFile &file) {
       .size = bytes.size(), .modified = *modified, .hash = hashOf(bytes)};
 }
 
-std::expected<QString, QString>
-FileStore::createNote(const NewNote &note, const std::optional<QString> &text) {
-  if (note.title.trimmed().isEmpty() && m_properties.dateFormat.isEmpty()) {
-    return std::unexpected(tr("A new note needs a title"));
-  }
-  auto names = FileNames::inFolder(m_root, note.folder);
+std::expected<QString, QString> FileStore::create(const QString &folder,
+                                                  const QString &fileName,
+                                                  QByteArrayView bytes) {
+  auto names = FileNames::inFolder(m_root, folder);
   if (!names) {
     return std::unexpected(names.error());
   }
-  const QDateTime now = m_clock();
-  const NewNoteName name =
-      FileNames::newNoteName(note.title, m_properties, now);
-  QString path = pathIn(note.folder, names->takeFileName(name.fileName));
-  const QString content = text ? *text
-                               : replaceVariables(m_properties.defaultText,
-                                                  {.title = note.title,
-                                                   .id = name.id,
-                                                   .fileName = nameOf(path),
-                                                   .now = now});
-  if (const auto written = safeWrite(m_root, path, content.toUtf8());
-      !written) {
-    return std::unexpected(written.error());
+  for (int attempt = 0; attempt < maxCreateAttempts; ++attempt) {
+    QString path = pathIn(folder, names->takeFileName(fileName));
+    StorageKit::File file(m_root, path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+      if (file.exists()) {
+        continue;
+      }
+      return std::unexpected(tr("Could not make the file %1").arg(path));
+    }
+    file.close();
+    if (const auto written = safeWrite(m_root, path, bytes); !written) {
+      // Best effort: the empty file is ours.
+      m_root.remove(path);
+      return std::unexpected(written.error());
+    }
+    return path;
   }
-  return path;
+  return std::unexpected(
+      tr("%1 has no free name for %2").arg(folder, fileName));
 }
 
 std::expected<QString, QString> FileStore::rename(const Renaming &renaming) {

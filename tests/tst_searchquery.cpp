@@ -3,6 +3,7 @@
 #include "noteindex.h"
 #include "searchquery.h"
 #include "testhelpers.h"
+#include "textfile.h"
 
 #include <QTest>
 
@@ -215,7 +216,9 @@ void tst_SearchQuery::indexFindsTheTextRightAfterASave() {
   FileStore store = fixture.store();
   const auto note = store.read(u"a.md"_s);
   QVERIFY2(note, errorOf(note).constData());
-  const auto saved = store.save(u"a.md"_s, u"A zebra\n"_s, note->file);
+  const auto saved = store.save(
+      u"a.md"_s, encodeText(u"A zebra\n"_s, TextFile{}).value_or(QByteArray()),
+      note->stamp);
   QVERIFY2(saved, errorOf(saved).constData());
   QVERIFY(std::holds_alternative<FileStamp>(*saved));
 

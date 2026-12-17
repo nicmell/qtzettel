@@ -6,11 +6,13 @@
 #include "filestore.h"
 #include "htmlentities.h"
 #include "localstate.h"
+#include "markdownformat.h"
 #include "notemetadata.h"
 #include "recyclebin.h"
 #include "repositoryconfig.h"
 #include "repositoryregistry.h"
 #include "tasks.h"
+#include "textfile.h"
 
 #include <StorageKit/Dir.h>
 #include <StorageKit/File.h>
@@ -117,8 +119,7 @@ openRepository(const WorkerState &state, const Repository &repository) {
   return OpenRepository{
       .repository = repository,
       .root = root,
-      .store =
-          FileStore(root, repository.properties, *state.formats, state.clock),
+      .store = FileStore(root, *state.formats, state.clock),
       .index = std::move(*index),
       .state = std::move(*local),
       .bin = std::move(bin),
@@ -508,6 +509,31 @@ QHash<QString, QString> imageFilesOf(const FileStore &store,
   return files;
 }
 
+// The text of the note at `path`, and the read that a save of it checks.
+std::expected<NoteRead, QString> readText(const FileStore &store,
+                                          const QString &path) {
+  auto content = store.read(path);
+  if (!content) {
+    return std::unexpected(content.error());
+  }
+  DecodedText decoded = decodeText(content->bytes);
+  return NoteRead{.path = path,
+                  .text = std::move(decoded.text),
+                  .file = NoteFile{decoded.file, content->stamp},
+                  .earlier = {}};
+}
+
+// Refuses a note that a save cannot keep.
+std::expected<std::variant<FileStamp, ConflictCopy>, QString>
+saveText(FileStore &store, const QString &path, QStringView text,
+         const NoteFile &file) {
+  const auto bytes = encodeText(text, static_cast<const TextFile &>(file));
+  if (!bytes) {
+    return std::unexpected(bytes.error());
+  }
+  return store.save(path, *bytes, file.stamp);
+}
+
 // A read of the note that is open or that opens.
 std::expected<NoteContent, QString> readOn(WorkerState &state,
                                            const QString &path) {
@@ -515,7 +541,7 @@ std::expected<NoteContent, QString> readOn(WorkerState &state,
     return std::unexpected(noRepository());
   }
   const OpenRepository &open = *state.open;
-  auto note = open.store.read(path);
+  auto note = readText(open.store, path);
   if (!note) {
     return std::unexpected(note.error());
   }
@@ -576,7 +602,7 @@ std::expected<NoteContent, QString> toggleOn(WorkerState &state,
     return std::unexpected(Workspace::tr("Line %1 of %2 holds no task")
                                .arg(QString::number(line + 1), path));
   }
-  const auto saved = open.store.save(path, *text, base.file);
+  const auto saved = saveText(open.store, path, *text, base.file);
   if (!saved) {
     return std::unexpected(saved.error());
   }
@@ -622,7 +648,7 @@ NoteFile baseOf(const WorkerState &state, const NoteEdit &edit) {
 
 std::expected<std::variant<FileStamp, ConflictCopy>, QString>
 saveIn(WorkerState &state, FileStore &store, const NoteEdit &edit) {
-  auto saved = store.save(edit.path, edit.text, baseOf(state, edit));
+  auto saved = saveText(store, edit.path, edit.text, baseOf(state, edit));
   if (saved) {
     if (const auto *stamp = std::get_if<FileStamp>(&*saved)) {
       state.editorSave = EditorSave{.repository = edit.repository,
@@ -650,8 +676,8 @@ EditorSaveDone saveOn(WorkerState &state, const NoteEdit &edit) {
               .note = std::nullopt,
               .error = {}};
     }
-    FileStore store(rootOf(state.paths, repository->id), repository->properties,
-                    *state.formats, state.clock);
+    FileStore store(rootOf(state.paths, repository->id), *state.formats,
+                    state.clock);
     return {
         .saved = saveIn(state, store, edit), .note = std::nullopt, .error = {}};
   }
@@ -687,7 +713,8 @@ std::expected<NotesChange, QString> createOn(WorkerState &state,
   if (!state.open) {
     return std::unexpected(noRepository());
   }
-  auto path = state.open->store.createNote(note);
+  auto path = createNote(state.open->store, note,
+                         state.open->repository.properties, state.clock());
   if (!path) {
     return std::unexpected(path.error());
   }
@@ -759,7 +786,7 @@ std::expected<void, QString> changeOn(OpenRepository &open, const QString &path,
     return std::unexpected(
         Workspace::tr("%1 is not a note, so it has no frontmatter").arg(path));
   }
-  const auto note = open.store.read(path);
+  const auto note = readText(open.store, path);
   if (!note) {
     return std::unexpected(note.error());
   }
@@ -767,7 +794,7 @@ std::expected<void, QString> changeOn(OpenRepository &open, const QString &path,
   if (!text) {
     return std::unexpected(text.error());
   }
-  const auto saved = open.store.save(path, *text, note->file);
+  const auto saved = saveText(open.store, path, *text, note->file);
   if (!saved) {
     return std::unexpected(saved.error());
   }
@@ -794,11 +821,8 @@ changeAllOn(WorkerState &state, const QStringList &paths,
   NotesChange done;
   if (state.note && paths.contains(state.note->path)) {
     done.changed = state.note->path;
-    if (auto read = state.open->store.read(state.note->path)) {
-      state.note = NoteRead{.path = state.note->path,
-                            .text = std::move(read->text),
-                            .file = read->file,
-                            .earlier = {}};
+    if (auto read = readText(state.open->store, state.note->path)) {
+      state.note = *std::move(read);
     }
   }
   return done;
@@ -817,8 +841,7 @@ std::expected<QStringList, QString> transferInto(const WorkerState &state,
   if (!target) {
     return std::unexpected(target.error());
   }
-  FileStore store(rootOf(state.paths, target->id), target->properties,
-                  *state.formats, state.clock);
+  FileStore store(rootOf(state.paths, target->id), *state.formats, state.clock);
   return transfer.mode == Transfer::Mode::Copy
              ? source.copy(transfer.paths, store, transfer.folder)
              : source.move(transfer.paths, store, transfer.folder);
@@ -900,8 +923,7 @@ std::expected<QStringList, QString> foldersOn(const WorkerState &state,
   if (!config) {
     return std::unexpected(config.error());
   }
-  const FileStore store(root, repository->properties, *state.formats,
-                        state.clock);
+  const FileStore store(root, *state.formats, state.clock);
   QStringList folders{QString()};
   for (qsizetype next = 0; next < folders.size(); ++next) {
     const auto entries = store.list(folders.at(next));
@@ -1334,7 +1356,11 @@ Workspace::addNote(const NewNote &note, const std::optional<QString> &text) {
                if (!state.open) {
                  return std::unexpected(noRepository());
                }
-               auto path = state.open->store.createNote(note, text);
+               NewNote withText = note;
+               withText.text = text;
+               auto path = ::createNote(state.open->store, withText,
+                                        state.open->repository.properties,
+                                        state.clock());
                if (!path) {
                  return std::unexpected(path.error());
                }

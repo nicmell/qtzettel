@@ -92,9 +92,7 @@ public:
   [[nodiscard]] FileStore store() const {
     return {QUrl::fromLocalFile(
                 m_data.filePath(AppPaths::repository(m_repository))),
-            {},
-            noteFormats(),
-            [] { return thursdayMorning(); }};
+            noteFormats(), [] { return thursdayMorning(); }};
   }
 
 private:

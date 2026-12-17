@@ -119,6 +119,7 @@ qtzettel_core_test(tst_repositoryconfig)
 qtzettel_core_test(tst_repositoryregistry)
 qtzettel_core_test(tst_searchquery)
 qtzettel_core_test(tst_snippetstore)
+qtzettel_core_test(tst_textfile)
 qtzettel_core_test(tst_textops)
 qtzettel_core_test(tst_triggerdetector)
 
