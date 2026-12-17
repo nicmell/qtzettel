@@ -26,10 +26,16 @@ the app. These are steps 43 to 45 of version 2.
 
 ### Surface of phases 12 and 13
 
-Read from the code of phase 12 at 0d4fb1f. Compare it again after the merge.
+Read from the code of phase 12 at 0d4fb1f. On 2026-12-17 the lead compared it again with `main` at dceca4c, after the
+merge of phase 12 (751d159): no name differs. The last fix of phase 12, baf697c, keeps the tab of the right panel by its
+name.
 
 - `src/base/` (`QtZettel.Base`): `Workspace`, `WorkspaceModel`, `DocumentSaver`, `FormatViews` and
   `BacklinksPanel.qml`. Markdown sets `FormatView::newLabel` to "New note", and nothing reads it yet.
+- `Workspace::documentsChanged()` has no argument today. The models that it loads again, through
+  `WorkspaceModel::Reload::Notes`: `NoteListModel`, `SearchResultModel`, `AttributeModel` and `DestinationModel` of
+  `src/shell/`, and
+  `RecentNotesModel`, `BookmarkModel` and `BacklinkModel` of `src/base/documentlinkmodels.h`.
 - `src/shell/`: `NoteListModel`, `NewNoteDialog.qml`, `NoteRow.qml`, `DocumentPane.qml`, `RightPanel.qml` and
   `OpenDocument`, which holds rename, delete, show in folder and leave.
 - `src/formats/markdown/`: `LinkRouter` with its `PendingHeading`. `src/core/`: `LinkResolver` and `LinkableNote`.
