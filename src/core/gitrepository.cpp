@@ -1,5 +1,8 @@
 #include "gitrepository.h"
 
+#include "documentformat.h"
+#include "filenames.h"
+#include "formatregistry.h"
 #include "remoteurl.h"
 #include "textvariables.h"
 
@@ -9,6 +12,7 @@
 #include <QFileInfo>
 #include <QIODevice>
 
+#include <git2/blob.h>
 #include <git2/branch.h>
 #include <git2/buffer.h>
 #include <git2/cert.h>
@@ -33,6 +37,9 @@
 #include <git2/sys/errors.h>
 #include <git2/tree.h>
 
+#include <QHash>
+
+#include <algorithm>
 #include <array>
 #include <optional>
 #include <tuple>
@@ -68,6 +75,7 @@ using OwnedSignature = Owned<git_signature, git_signature_free>;
 using OwnedDiff = Owned<git_diff, git_diff_free>;
 using OwnedObject = Owned<git_object, git_object_free>;
 using OwnedConfig = Owned<git_config, git_config_free>;
+using OwnedBlob = Owned<git_blob, git_blob_free>;
 
 // The options of libgit2 that `init` fills, as the *_INIT macros do.
 template <typename Options>
@@ -697,11 +705,298 @@ std::expected<void, QString> resolveConflicts(git_index *index) {
   return {};
 }
 
+std::expected<QByteArray, QString> blobBytes(git_repository *repository,
+                                             const git_oid &id) {
+  git_blob *blob = nullptr;
+  if (git_blob_lookup(&blob, repository, &id) != 0) {
+    return failure();
+  }
+  const OwnedBlob owner(blob);
+  return QByteArray(static_cast<const char *>(git_blob_rawcontent(blob)),
+                    static_cast<qsizetype>(git_blob_rawsize(blob)));
+}
+
+// The diff of `before` with `after`, with renames. A null tree is empty.
+std::expected<OwnedDiff, QString>
+renamesBetween(git_repository *repository, git_tree *before, git_tree *after) {
+  git_diff *diff = nullptr;
+  if (git_diff_tree_to_tree(&diff, repository, before, after, nullptr) != 0) {
+    return failure();
+  }
+  OwnedDiff owner(diff);
+  auto options =
+      gitOptions(git_diff_find_options_init, GIT_DIFF_FIND_OPTIONS_VERSION);
+  options.flags = GIT_DIFF_FIND_RENAMES;
+  if (git_diff_find_similar(diff, &options) != 0) {
+    return failure();
+  }
+  return owner;
+}
+
+// The commits of a merge, and the index of the merge in memory.
+struct CommitMerge {
+  git_repository *repository = nullptr;
+  git_index *index = nullptr;
+  const git_commit *ours = nullptr;
+  const git_commit *theirs = nullptr;
+};
+
+// The diffs of the merge base of `merge` with each of its commits, with
+// renames. With no merge base, the diffs of an empty tree.
+std::expected<std::pair<OwnedDiff, OwnedDiff>, QString>
+sideDiffs(const CommitMerge &merge) {
+  git_oid baseId{};
+  const int found =
+      git_merge_base(&baseId, merge.repository, git_commit_id(merge.ours),
+                     git_commit_id(merge.theirs));
+  if (found != 0 && found != GIT_ENOTFOUND) {
+    return failure();
+  }
+  const auto base = treeOf(merge.repository,
+                           found == 0 ? std::optional(baseId) : std::nullopt);
+  if (!base) {
+    return std::unexpected(base.error());
+  }
+  const auto ours = treeOf(merge.repository, *git_commit_id(merge.ours));
+  if (!ours) {
+    return std::unexpected(ours.error());
+  }
+  const auto theirs = treeOf(merge.repository, *git_commit_id(merge.theirs));
+  if (!theirs) {
+    return std::unexpected(theirs.error());
+  }
+  auto oursDiff = renamesBetween(merge.repository, base->get(), ours->get());
+  auto theirsDiff =
+      renamesBetween(merge.repository, base->get(), theirs->get());
+  if (!oursDiff || !theirsDiff) {
+    return std::unexpected(!oursDiff ? oursDiff.error() : theirsDiff.error());
+  }
+  return std::pair(*std::move(oursDiff), *std::move(theirsDiff));
+}
+
+// A file that both sides of a merge changed or added.
+struct BothChanged {
+  // After the merge.
+  QByteArray path;
+  // None when both sides added the file.
+  std::optional<git_oid> ancestor;
+  git_oid ours{};
+  git_oid theirs{};
+  // Of the local file.
+  uint32_t mode = 0;
+};
+
+bool changesContent(const git_diff_delta *delta) {
+  return (delta->status == GIT_DELTA_MODIFIED ||
+          delta->status == GIT_DELTA_RENAMED) &&
+         git_oid_equal(&delta->old_file.id, &delta->new_file.id) == 0;
+}
+
+// A file that both deltas changed from one path of the base. A file with two
+// new names merges by lines.
+std::optional<BothChanged> bothModified(const git_diff_delta *ours,
+                                        const git_diff_delta *theirs) {
+  if (theirs == nullptr ||
+      git_oid_equal(&ours->new_file.id, &theirs->new_file.id) != 0) {
+    return std::nullopt;
+  }
+  const QByteArrayView base(ours->old_file.path);
+  const QByteArrayView oursPath(ours->new_file.path);
+  const QByteArrayView theirsPath(theirs->new_file.path);
+  if (oursPath != base && theirsPath != base && oursPath != theirsPath) {
+    return std::nullopt;
+  }
+  return BothChanged{
+      .path = (oursPath != base ? oursPath : theirsPath).toByteArray(),
+      .ancestor = ours->old_file.id,
+      .ours = ours->new_file.id,
+      .theirs = theirs->new_file.id,
+      .mode = ours->new_file.mode};
+}
+
+std::optional<BothChanged> bothAdded(const git_diff_delta *ours,
+                                     const git_diff_delta *theirs) {
+  if (theirs == nullptr ||
+      git_oid_equal(&ours->new_file.id, &theirs->new_file.id) != 0) {
+    return std::nullopt;
+  }
+  return BothChanged{.path = QByteArray(ours->new_file.path),
+                     .ancestor = std::nullopt,
+                     .ours = ours->new_file.id,
+                     .theirs = theirs->new_file.id,
+                     .mode = ours->new_file.mode};
+}
+
+QList<BothChanged> bothChanged(const git_diff *ours, const git_diff *theirs) {
+  QHash<QByteArray, const git_diff_delta *> changedByBase;
+  QHash<QByteArray, const git_diff_delta *> added;
+  for (size_t number = 0; number < git_diff_num_deltas(theirs); ++number) {
+    const git_diff_delta *delta = git_diff_get_delta(theirs, number);
+    if (delta->status == GIT_DELTA_ADDED) {
+      added.insert(delta->new_file.path, delta);
+    } else if (changesContent(delta)) {
+      changedByBase.insert(delta->old_file.path, delta);
+    }
+  }
+  QList<BothChanged> files;
+  files.reserve(static_cast<qsizetype>(
+      std::min(git_diff_num_deltas(ours), git_diff_num_deltas(theirs))));
+  for (size_t number = 0; number < git_diff_num_deltas(ours); ++number) {
+    const git_diff_delta *delta = git_diff_get_delta(ours, number);
+    std::optional<BothChanged> file;
+    if (delta->status == GIT_DELTA_ADDED) {
+      file = bothAdded(delta, added.value(delta->new_file.path));
+    } else if (changesContent(delta)) {
+      file = bothModified(delta, changedByBase.value(delta->old_file.path));
+    }
+    if (file) {
+      files.append(*std::move(file));
+    }
+  }
+  return files;
+}
+
+std::expected<FileVersions, QString> versionsOf(git_repository *repository,
+                                                const BothChanged &file) {
+  FileVersions versions;
+  if (file.ancestor) {
+    auto ancestor = blobBytes(repository, *file.ancestor);
+    if (!ancestor) {
+      return std::unexpected(ancestor.error());
+    }
+    versions.ancestor = *std::move(ancestor);
+  }
+  auto ours = blobBytes(repository, file.ours);
+  auto theirs = blobBytes(repository, file.theirs);
+  if (!ours || !theirs) {
+    return std::unexpected(!ours ? ours.error() : theirs.error());
+  }
+  versions.ours = *std::move(ours);
+  versions.theirs = *std::move(theirs);
+  return versions;
+}
+
+// An entry of an index in memory.
+struct Entry {
+  QByteArray path;
+  git_oid id{};
+  uint32_t mode = 0;
+};
+
+std::expected<void, QString> putEntry(git_index *index, const Entry &entry) {
+  git_index_entry added{};
+  added.mode = entry.mode;
+  added.id = entry.id;
+  added.path = entry.path.constData();
+  if (git_index_add(index, &added) != 0) {
+    return failure();
+  }
+  return {};
+}
+
+// NOTE-20: the path of the conflict copy of `path`, with a name that its
+// folder in `index` does not hold.
+QByteArray freeCopyPath(git_index *index, const QByteArray &path,
+                        const QDateTime &now) {
+  const qsizetype slash = path.lastIndexOf('/');
+  const QByteArray folder = path.first(slash + 1);
+  QStringList names;
+  const size_t count = git_index_entrycount(index);
+  names.reserve(static_cast<qsizetype>(count));
+  for (size_t number = 0; number < count; ++number) {
+    const QByteArrayView entry(git_index_get_byindex(index, number)->path);
+    if (entry.startsWith(folder)) {
+      const QByteArrayView rest = entry.sliced(folder.size());
+      const qsizetype end = rest.indexOf('/');
+      names.append(QString::fromUtf8(end < 0 ? rest : rest.first(end)));
+    }
+  }
+  const QString name = FileNames::conflictCopyName(
+      QString::fromUtf8(path.sliced(slash + 1)), now);
+  return folder + FileNames(names).takeFileName(name).toUtf8();
+}
+
+// Puts the merge of the format of `file` into the index of `merge`, with a
+// conflict copy of the remote file when the format keeps both files. False
+// when no format merges the file.
+std::expected<bool, QString> mergeFile(const CommitMerge &merge,
+                                       const GitSyncOptions &options,
+                                       const BothChanged &file) {
+  const QString path = QString::fromUtf8(file.path);
+  const DocumentFormat *format = options.formats->formatOf(
+      QStringView(path).sliced(path.lastIndexOf(u'/') + 1));
+  if (format == nullptr) {
+    return false;
+  }
+  const auto versions = versionsOf(merge.repository, file);
+  if (!versions) {
+    return std::unexpected(versions.error());
+  }
+  const std::optional<MergedFile> merged = format->merged(*versions);
+  if (!merged) {
+    return false;
+  }
+  git_oid blob{};
+  if (git_blob_create_from_buffer(
+          &blob, merge.repository, merged->bytes.constData(),
+          static_cast<size_t>(merged->bytes.size())) != 0) {
+    return failure();
+  }
+  if (const auto put = putEntry(
+          merge.index, {.path = file.path, .id = blob, .mode = file.mode});
+      !put) {
+    return std::unexpected(put.error());
+  }
+  if (!merged->keepsTheirs) {
+    return true;
+  }
+  const auto copy = putEntry(
+      merge.index, {.path = freeCopyPath(merge.index, file.path, options.now),
+                    .id = file.theirs,
+                    .mode = file.mode});
+  if (!copy) {
+    return std::unexpected(copy.error());
+  }
+  return true;
+}
+
+// Puts the merge of each format into the index of `merge`, in place of the
+// merge by lines. Returns the paths of the files that a format merged.
+std::expected<QStringList, QString>
+mergeByFormats(const CommitMerge &merge, const GitSyncOptions &options) {
+  if (options.formats == nullptr) {
+    return QStringList();
+  }
+  const auto diffs = sideDiffs(merge);
+  if (!diffs) {
+    return std::unexpected(diffs.error());
+  }
+  QStringList merged;
+  const QList<BothChanged> files =
+      bothChanged(diffs->first.get(), diffs->second.get());
+  for (const BothChanged &file : files) {
+    const auto done = mergeFile(merge, options, file);
+    if (!done) {
+      return std::unexpected(done.error());
+    }
+    if (*done) {
+      merged.append(QString::fromUtf8(file.path));
+    }
+  }
+  return merged;
+}
+
+// A merge commit, and the files that a format merged in it.
+struct MergeCommit {
+  git_oid id{};
+  QStringList merged;
+};
+
 // The merge commit of `ours` and `theirs`. No merge stays in progress.
-std::expected<git_oid, QString> mergeCommit(git_repository *repository,
-                                            const GitSyncOptions &options,
-                                            const git_oid &ours,
-                                            const git_oid &theirs) {
+std::expected<MergeCommit, QString> mergeCommit(git_repository *repository,
+                                                const GitSyncOptions &options,
+                                                const git_oid &ours,
+                                                const git_oid &theirs) {
   const auto local = commitAt(repository, ours);
   const auto remote = commitAt(repository, theirs);
   if (!local || !remote) {
@@ -710,59 +1005,77 @@ std::expected<git_oid, QString> mergeCommit(git_repository *repository,
   auto mergeOptions =
       gitOptions(git_merge_options_init, GIT_MERGE_OPTIONS_VERSION);
   mergeOptions.file_favor = GIT_MERGE_FILE_FAVOR_OURS;
-  git_index *merged = nullptr;
-  if (git_merge_commits(&merged, repository, local->get(), remote->get(),
+  git_index *index = nullptr;
+  if (git_merge_commits(&index, repository, local->get(), remote->get(),
                         &mergeOptions) != 0) {
     return failure();
   }
-  const OwnedIndex mergedOwner(merged);
-  if (const auto resolved = resolveConflicts(merged); !resolved) {
+  const OwnedIndex indexOwner(index);
+  if (const auto resolved = resolveConflicts(index); !resolved) {
     return std::unexpected(resolved.error());
+  }
+  auto merged = mergeByFormats({.repository = repository,
+                                .index = index,
+                                .ours = local->get(),
+                                .theirs = remote->get()},
+                               options);
+  if (!merged) {
+    return std::unexpected(merged.error());
   }
   git_oid treeId{};
   git_tree *tree = nullptr;
-  if (git_index_write_tree_to(&treeId, merged, repository) != 0 ||
+  if (git_index_write_tree_to(&treeId, index, repository) != 0 ||
       git_tree_lookup(&tree, repository, &treeId) != 0) {
     return failure();
   }
   const OwnedTree treeOwner(tree);
-  return makeCommit(repository, options, tree, {local->get(), remote->get()});
+  const auto commit =
+      makeCommit(repository, options, tree, {local->get(), remote->get()});
+  if (!commit) {
+    return std::unexpected(commit.error());
+  }
+  return MergeCommit{.id = *commit, .merged = *std::move(merged)};
 }
 
+// What the fetches, the merges and the pushes of one sync did.
+struct Exchange {
+  QList<GitFileChange> received;
+  QStringList merged;
+  // Why the remote refused the last push.
+  QString refusal;
+};
+
 // GIT-07: brings the commit `theirs` of the remote into the local branch.
-// Returns the files that it changed in the folder.
-std::expected<QList<GitFileChange>, QString>
-integrate(git_repository *repository, const GitSyncOptions &options,
-          const git_oid &theirs) {
+std::expected<void, QString> integrate(git_repository *repository,
+                                       const GitSyncOptions &options,
+                                       const git_oid &theirs,
+                                       Exchange &exchange) {
   const std::optional<git_oid> ours = headCommit(repository);
-  if (!ours) {
-    return moveTo(repository, ours, theirs);
+  if (ours && (git_oid_equal(&*ours, &theirs) != 0 ||
+               git_graph_descendant_of(repository, &*ours, &theirs) == 1)) {
+    return {};
   }
-  if (git_oid_equal(&*ours, &theirs) != 0 ||
-      git_graph_descendant_of(repository, &*ours, &theirs) == 1) {
-    return QList<GitFileChange>();
+  git_oid target = theirs;
+  if (ours && git_graph_descendant_of(repository, &theirs, &*ours) != 1) {
+    auto merged = mergeCommit(repository, options, *ours, theirs);
+    if (!merged) {
+      return std::unexpected(merged.error());
+    }
+    target = merged->id;
+    exchange.merged.append(merged->merged);
   }
-  if (git_graph_descendant_of(repository, &theirs, &*ours) == 1) {
-    return moveTo(repository, ours, theirs);
+  const auto received = moveTo(repository, ours, target);
+  if (!received) {
+    return std::unexpected(received.error());
   }
-  const auto merged = mergeCommit(repository, options, *ours, theirs);
-  if (!merged) {
-    return std::unexpected(merged.error());
-  }
-  return moveTo(repository, ours, *merged);
+  exchange.received.append(*received);
+  return {};
 }
 
 enum class PushResult {
   Pushed,
   // The remote refused the push, because its branch moved.
   Refused,
-};
-
-// What the fetches, the merges and the pushes of one sync did.
-struct Exchange {
-  QList<GitFileChange> received;
-  // Why the remote refused the last push.
-  QString refusal;
 };
 
 std::expected<PushResult, QString> push(git_repository *repository,
@@ -812,11 +1125,11 @@ std::expected<bool, QString> exchangeOnce(git_repository *repository,
     return std::unexpected(fetched.error());
   }
   if (fetched->commit) {
-    const auto received = integrate(repository, options, *fetched->commit);
-    if (!received) {
-      return std::unexpected(received.error());
+    const auto integrated =
+        integrate(repository, options, *fetched->commit, exchange);
+    if (!integrated) {
+      return std::unexpected(integrated.error());
     }
-    exchange.received.append(*received);
   }
   const std::optional<git_oid> head = headCommit(repository);
   if (!head ||
@@ -930,6 +1243,7 @@ GitRepository::sync(const GitSyncOptions &options,
   GitSyncResult result{.blocked = blocks(*guard),
                        .guard = *guard,
                        .committed = {},
+                       .merged = {},
                        .received = {}};
   if (result.blocked) {
     return result;
@@ -955,6 +1269,7 @@ GitRepository::sync(const GitSyncOptions &options,
       return failed(done.error());
     }
     if (*done) {
+      result.merged = std::move(exchange.merged);
       result.received = std::move(exchange.received);
       return result;
     }

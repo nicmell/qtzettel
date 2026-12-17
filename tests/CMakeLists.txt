@@ -61,6 +61,7 @@ if(QTZETTEL_LINT)
     qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/appdata.h)
     qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/appwindow.h)
     qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/benchrepository.h)
+    qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/csvtesting.h)
     qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/githubtesting.h)
     qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/gittesting.h)
     qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/indexfixture.h)
@@ -123,6 +124,23 @@ qtzettel_core_test(tst_snippetstore)
 qtzettel_core_test(tst_textfile)
 qtzettel_core_test(tst_textops)
 qtzettel_core_test(tst_triggerdetector)
+
+if(TARGET qtzettel_csv)
+    function(qtzettel_csv_test name)
+        qtzettel_core_test(${name})
+        target_link_libraries(${name} PRIVATE qtzettel_csv)
+    endfunction()
+
+    qtzettel_csv_test(tst_csvdetector)
+    qtzettel_csv_test(tst_csvdocumentformat)
+    qtzettel_csv_test(tst_csvfilemerge)
+    qtzettel_csv_test(tst_csvreader)
+    qtzettel_csv_test(tst_csvtable)
+    qtzettel_csv_test(tst_csvtablemodel)
+
+    target_link_libraries(tst_gitrepository PRIVATE qtzettel_csv)
+    target_compile_definitions(tst_gitrepository PRIVATE QTZETTEL_FORMAT_CSV)
+endif()
 
 # The project of tests/cmake/formatlinks has a format that links another one through a library.
 add_test(NAME format-links-a-format COMMAND ${CMAKE_COMMAND} --fresh

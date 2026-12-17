@@ -72,11 +72,11 @@ starts.
   - [ ] Step 37: Markdown without QML
   - [ ] Step 38: `Workspace` without the note
   - [ ] Step 39: modules and shell
-- [ ] Phase 13: CSV data (`plans/phase-13-csv-data.md`)
-  - [ ] Step 40: reader and detector
-  - [ ] Step 41: table and writer
-  - [ ] Step 42: model
-  - [ ] Step 42a: merge in a sync
+- [x] Phase 13: CSV data (`plans/phase-13-csv-data.md`)
+  - [x] Step 40: reader and detector
+  - [x] Step 41: table and writer
+  - [x] Step 42: model
+  - [x] Step 42a: merge in a sync
 - [ ] Phase 14: lists, import and images (`plans/phase-14-lists-import-images.md`)
   - [ ] Step 43: each format in the lists
   - [ ] Step 44: import

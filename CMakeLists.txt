@@ -113,6 +113,7 @@ endif()
 
 enable_testing()
 add_subdirectory(src/core)
+add_subdirectory(src/formats/csv)
 add_subdirectory(src/app)
 add_subdirectory(tests)
 
