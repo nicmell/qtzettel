@@ -162,7 +162,6 @@ std::expected<void, QString> removeIfUnusable(const QString &path) {
   return {};
 }
 
-// FMT-05: what a row stores of factsVersion(): its SHA-256, cut to 8 bytes.
 QByteArray storedFactsVersion(const DocumentFormat &format,
                               FactsContext context) {
   return QCryptographicHash::hash(format.factsVersion(context),
