@@ -91,7 +91,7 @@ constexpr auto detailDeletions = std::to_array<QStringView>({
 constexpr int maximumSnippetTokens = 12;
 
 // The cancel flag of a read that nobody cancels.
-constinit const std::atomic_bool notCancelled{false};
+const std::atomic_bool notCancelled{false};
 
 constexpr QStringView documentColumns =
     u"path, file_name, format, title, note_id, created, modified, words, "
