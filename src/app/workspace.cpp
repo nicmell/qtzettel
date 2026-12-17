@@ -3,10 +3,10 @@
 #include "apppaths.h"
 #include "filenames.h"
 #include "fileoperations.h"
+#include "filestore.h"
 #include "htmlentities.h"
 #include "localstate.h"
 #include "notemetadata.h"
-#include "notestore.h"
 #include "recyclebin.h"
 #include "repositoryconfig.h"
 #include "repositoryregistry.h"
@@ -35,7 +35,7 @@ namespace {
 struct OpenRepository {
   Repository repository;
   QUrl root;
-  NoteStore store;
+  FileStore store;
   NoteIndex index;
   LocalState state;
   RecycleBin bin;
@@ -48,7 +48,7 @@ struct NoteRead {
   NoteFile file;
   // The reads that task taps of the worker turned into this one. A tap from
   // a pane that still shows one of them goes on this read.
-  QList<NoteStamp> earlier;
+  QList<FileStamp> earlier;
 };
 
 // The last save of the editor: the stamp of the read that its text starts
@@ -56,8 +56,8 @@ struct NoteRead {
 struct EditorSave {
   QUuid repository;
   QString path;
-  NoteStamp from;
-  NoteStamp written;
+  FileStamp from;
+  FileStamp written;
 };
 
 } // namespace
@@ -118,7 +118,7 @@ openRepository(const WorkerState &state, const Repository &repository) {
       .repository = repository,
       .root = root,
       .store =
-          NoteStore(root, repository.properties, *state.formats, state.clock),
+          FileStore(root, repository.properties, *state.formats, state.clock),
       .index = std::move(*index),
       .state = std::move(*local),
       .bin = std::move(bin),
@@ -459,7 +459,7 @@ std::optional<QString> imagePathOf(const NoteImage &image) {
   return cleaned;
 }
 
-QStringList fileNamesIn(const NoteStore &store, const QString &folder) {
+QStringList fileNamesIn(const FileStore &store, const QString &folder) {
   QStringList names;
   if (const auto entries = store.list(folder)) {
     for (const StorageKit::FileInfo &entry : *entries) {
@@ -483,7 +483,7 @@ QString nameLike(const QStringList &names, const QString &name) {
   return found == names.cend() ? QString() : *found;
 }
 
-QHash<QString, QString> imageFilesOf(const NoteStore &store,
+QHash<QString, QString> imageFilesOf(const FileStore &store,
                                      const QString &notePath,
                                      const QStringList &sources) {
   QHash<QString, QString> files;
@@ -590,7 +590,7 @@ std::expected<NoteContent, QString> toggleOn(WorkerState &state,
   if (const auto updated = open.index.updateNote(path); !updated) {
     return std::unexpected(updated.error());
   }
-  QList<NoteStamp> earlier = std::move(base.earlier);
+  QList<FileStamp> earlier = std::move(base.earlier);
   earlier.append(base.file.stamp);
   auto read = readOn(state, path);
   if (read && state.note) {
@@ -601,7 +601,7 @@ std::expected<NoteContent, QString> toggleOn(WorkerState &state,
 
 // What the worker did for a save of the editor.
 struct EditorSaveDone {
-  std::expected<std::variant<NoteStamp, ConflictCopy>, QString> saved;
+  std::expected<std::variant<FileStamp, ConflictCopy>, QString> saved;
   // The open note, read again after the save.
   std::optional<NoteContent> note;
   // An error after the save, which kept the text.
@@ -620,11 +620,11 @@ NoteFile baseOf(const WorkerState &state, const NoteEdit &edit) {
   return file;
 }
 
-std::expected<std::variant<NoteStamp, ConflictCopy>, QString>
-saveIn(WorkerState &state, NoteStore &store, const NoteEdit &edit) {
+std::expected<std::variant<FileStamp, ConflictCopy>, QString>
+saveIn(WorkerState &state, FileStore &store, const NoteEdit &edit) {
   auto saved = store.save(edit.path, edit.text, baseOf(state, edit));
   if (saved) {
-    if (const auto *stamp = std::get_if<NoteStamp>(&*saved)) {
+    if (const auto *stamp = std::get_if<FileStamp>(&*saved)) {
       state.editorSave = EditorSave{.repository = edit.repository,
                                     .path = edit.path,
                                     .from = edit.file.stamp,
@@ -650,7 +650,7 @@ EditorSaveDone saveOn(WorkerState &state, const NoteEdit &edit) {
               .note = std::nullopt,
               .error = {}};
     }
-    NoteStore store(rootOf(state.paths, repository->id), repository->properties,
+    FileStore store(rootOf(state.paths, repository->id), repository->properties,
                     *state.formats, state.clock);
     return {
         .saved = saveIn(state, store, edit), .note = std::nullopt, .error = {}};
@@ -807,7 +807,7 @@ changeAllOn(WorkerState &state, const QStringList &paths,
 std::expected<QStringList, QString> transferInto(const WorkerState &state,
                                                  OpenRepository &open,
                                                  const Transfer &transfer) {
-  NoteStore &source = open.store;
+  FileStore &source = open.store;
   if (transfer.repository == open.repository.id) {
     return transfer.mode == Transfer::Mode::Copy
                ? source.copy(transfer.paths, source, transfer.folder)
@@ -817,7 +817,7 @@ std::expected<QStringList, QString> transferInto(const WorkerState &state,
   if (!target) {
     return std::unexpected(target.error());
   }
-  NoteStore store(rootOf(state.paths, target->id), target->properties,
+  FileStore store(rootOf(state.paths, target->id), target->properties,
                   *state.formats, state.clock);
   return transfer.mode == Transfer::Mode::Copy
              ? source.copy(transfer.paths, store, transfer.folder)
@@ -900,7 +900,7 @@ std::expected<QStringList, QString> foldersOn(const WorkerState &state,
   if (!config) {
     return std::unexpected(config.error());
   }
-  const NoteStore store(root, repository->properties, *state.formats,
+  const FileStore store(root, repository->properties, *state.formats,
                         state.clock);
   QStringList folders{QString()};
   for (qsizetype next = 0; next < folders.size(); ++next) {
@@ -1245,7 +1245,7 @@ void Workspace::toggleTask(int line) {
       });
 }
 
-QFuture<std::expected<std::variant<NoteStamp, ConflictCopy>, QString>>
+QFuture<std::expected<std::variant<FileStamp, ConflictCopy>, QString>>
 Workspace::saveNote(const NoteEdit &edit) {
   return onWorker(m_pool, *m_state,
                   [edit](WorkerState &state) { return saveOn(state, edit); })

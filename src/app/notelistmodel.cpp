@@ -1,8 +1,8 @@
 #include "notelistmodel.h"
 
 #include "filenames.h"
+#include "filestore.h"
 #include "frontmatter.h"
-#include "notestore.h"
 
 #include <QDesktopServices>
 #include <QLocale>

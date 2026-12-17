@@ -2,7 +2,7 @@
 
 #include "appconfiguration.h"
 #include "editoractions.h"
-#include "notestore.h"
+#include "filestore.h"
 #include "textops.h"
 #include "workspace.h"
 
@@ -159,10 +159,10 @@ private:
   // Puts `text` into the document, with no undo history.
   void putText(const QString &text);
   void takeResult(const NoteEdit &edit, int load,
-                  const std::expected<std::variant<NoteStamp, ConflictCopy>,
+                  const std::expected<std::variant<FileStamp, ConflictCopy>,
                                       QString> &result);
   void takeConflictCopy(const NoteEdit &edit, const ConflictCopy &copy);
-  void takeSave(const NoteEdit &edit, const NoteStamp &stamp);
+  void takeSave(const NoteEdit &edit, const FileStamp &stamp);
   void documentChanged();
   // EDIT-15: after a change that added the text of `inserted`.
   void detectTrigger(TextRange inserted);

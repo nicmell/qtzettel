@@ -2,10 +2,10 @@
 
 #include "apppaths.h"
 #include "clock.h"
+#include "filestore.h"
 #include "localstate.h"
 #include "noteformats.h"
 #include "noteindex.h"
-#include "notestore.h"
 #include "repository.h"
 #include "testhelpers.h"
 
@@ -89,7 +89,7 @@ public:
                             std::move(clock));
   }
 
-  [[nodiscard]] NoteStore store() const {
+  [[nodiscard]] FileStore store() const {
     return {QUrl::fromLocalFile(
                 m_data.filePath(AppPaths::repository(m_repository))),
             {},

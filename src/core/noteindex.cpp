@@ -161,7 +161,7 @@ bool isSymbolicLink(const QUrl &root, const QString &path) {
 // The notes of the repository, without the excluded ones (REPO-18) and the
 // symbolic links.
 std::expected<QList<ListedNote>, QString>
-listNotes(const NoteStore &store, const QUrl &root,
+listNotes(const FileStore &store, const QUrl &root,
           const RepositoryConfig &config) {
   QList<ListedNote> notes;
   QStringList folders{QString()};
@@ -239,7 +239,7 @@ std::invoke_result_t<Work> inTransaction(const SqlConnection &connection,
 }
 
 std::expected<qint64, QString> writeNoteRow(const SqlConnection &connection,
-                                            const NoteStamp &stamp,
+                                            const FileStamp &stamp,
                                             const QString &path,
                                             const NoteMetadata &metadata) {
   auto query = connection.run(
@@ -648,11 +648,11 @@ std::expected<NoteIndex, QString> NoteIndex::open(const AppPaths &paths,
       QUrl::fromLocalFile(base + AppPaths::repository(repository.id));
   return NoteIndex(
       std::move(*connection),
-      NoteStore(root, repository.properties, formats, std::move(clock)), root,
+      FileStore(root, repository.properties, formats, std::move(clock)), root,
       repository.properties.titleSource);
 }
 
-NoteIndex::NoteIndex(SqlConnection connection, NoteStore store, QUrl root,
+NoteIndex::NoteIndex(SqlConnection connection, FileStore store, QUrl root,
                      TitleSource titleSource)
     : m_connection(std::move(connection)), m_root(std::move(root)),
       m_store(std::move(store)), m_titleSource(titleSource) {}

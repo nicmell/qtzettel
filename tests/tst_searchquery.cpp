@@ -1,6 +1,6 @@
+#include "filestore.h"
 #include "indexfixture.h"
 #include "noteindex.h"
-#include "notestore.h"
 #include "searchquery.h"
 #include "testhelpers.h"
 
@@ -212,12 +212,12 @@ void tst_SearchQuery::indexFindsTheTextRightAfterASave() {
   QVERIFY(fixture.put(u"a.md"_s, "First text\n"));
   auto index = fixture.scannedIndex();
   QVERIFY2(index, errorOf(index).constData());
-  NoteStore store = fixture.store();
+  FileStore store = fixture.store();
   const auto note = store.read(u"a.md"_s);
   QVERIFY2(note, errorOf(note).constData());
   const auto saved = store.save(u"a.md"_s, u"A zebra\n"_s, note->file);
   QVERIFY2(saved, errorOf(saved).constData());
-  QVERIFY(std::holds_alternative<NoteStamp>(*saved));
+  QVERIFY(std::holds_alternative<FileStamp>(*saved));
 
   const auto updated = index->updateNote(u"a.md"_s);
 

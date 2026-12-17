@@ -2,6 +2,7 @@
 
 #include "apppaths.h"
 #include "clock.h"
+#include "filestore.h"
 #include "formatregistry.h"
 #include "frontmatter.h"
 #include "keymanager.h"
@@ -10,7 +11,6 @@
 #include "localstate.h"
 #include "noteindex.h"
 #include "notemetadata.h"
-#include "notestore.h"
 #include "recyclebin.h"
 #include "repository.h"
 #include "snippetstore.h"
@@ -261,7 +261,7 @@ public:
   // conflict copy next to the note when the note changed after the read of
   // `edit.file`. Updates the index, and reads the open note again.
   [[nodiscard]] QFuture<
-      std::expected<std::variant<NoteStamp, ConflictCopy>, QString>>
+      std::expected<std::variant<FileStamp, ConflictCopy>, QString>>
   saveNote(const NoteEdit &edit);
   // EDIT-02
   void setEditorState(const QString &path, EditorState state);

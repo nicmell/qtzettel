@@ -5,6 +5,7 @@ qt_add_library(qtzettel_core STATIC
     documentformat.cpp documentformat.h
     fileoperations.cpp fileoperations.h
     filenames.cpp filenames.h
+    filestore.cpp filestore.h
     formatregistry.cpp formatregistry.h
     frontmatter.cpp frontmatter.h
     gitcredentials.cpp gitcredentials.h
@@ -22,7 +23,6 @@ qt_add_library(qtzettel_core STATIC
     markdownparser.cpp markdownparser.h
     noteindex.cpp noteindex.h
     notemetadata.cpp notemetadata.h
-    notestore.cpp notestore.h
     recyclebin.cpp recyclebin.h
     remoteurl.cpp remoteurl.h
     repository.h

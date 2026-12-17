@@ -2,11 +2,11 @@
 
 #include "apppaths.h"
 #include "clock.h"
+#include "filestore.h"
 #include "formatregistry.h"
 #include "linkresolver.h"
 #include "localstate.h"
 #include "notemetadata.h"
-#include "notestore.h"
 #include "repository.h"
 #include "repositoryconfig.h"
 #include "searchquery.h"
@@ -131,7 +131,7 @@ public:
   [[nodiscard]] std::expected<LinkResolver, QString> linkResolver() const;
 
 private:
-  NoteIndex(SqlConnection connection, NoteStore store, QUrl root,
+  NoteIndex(SqlConnection connection, FileStore store, QUrl root,
             TitleSource titleSource);
 
   std::expected<QStringList, QString> scanIn(const RepositoryConfig &config);
@@ -145,6 +145,6 @@ private:
 
   SqlConnection m_connection;
   QUrl m_root;
-  NoteStore m_store;
+  FileStore m_store;
   TitleSource m_titleSource;
 };
