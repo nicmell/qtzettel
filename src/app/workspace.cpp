@@ -1143,7 +1143,13 @@ void Workspace::setBinExpiryDays(int days) {
   onWorker(m_pool, *m_state, [days](WorkerState &state) {
     return expiryOn(state, days);
   }).then(this, [this](const WorkerView &view) {
-    show(view);
+    if (!view.error.isEmpty()) {
+      Q_EMIT failed(view.error);
+      return;
+    }
+    m_repositories = view.repositories;
+    m_repository = view.open;
+    Q_EMIT binExpiryDaysChanged();
     Q_EMIT binChanged();
   });
 }
@@ -1817,8 +1823,13 @@ void Workspace::show(const WorkerView &view) {
   Q_EMIT repositoriesChanged();
   const bool switched = view.open.id != m_repository.id;
   if (view.open != m_repository) {
+    const bool expiry = view.open.properties.binExpiryDays !=
+                        m_repository.properties.binExpiryDays;
     m_repository = view.open;
     Q_EMIT repositoryChanged();
+    if (expiry) {
+      Q_EMIT binExpiryDaysChanged();
+    }
   }
   if (switched) {
     setFolder({});

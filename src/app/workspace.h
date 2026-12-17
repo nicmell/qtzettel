@@ -198,7 +198,7 @@ class Workspace : public QObject, public SyncHost {
   Q_PROPERTY(QString repositoryTitle READ repositoryTitle NOTIFY
                  repositoryChanged FINAL)
   Q_PROPERTY(int binExpiryDays READ binExpiryDays WRITE setBinExpiryDays NOTIFY
-                 repositoryChanged FINAL)
+                 binExpiryDaysChanged FINAL)
   Q_PROPERTY(int maxBinExpiryDays READ maxBinExpiryDays CONSTANT FINAL)
   Q_PROPERTY(QString startRepositoryId READ startRepositoryId WRITE
                  setStartRepositoryId NOTIFY repositoriesChanged FINAL)
@@ -405,6 +405,7 @@ Q_SIGNALS:
   // saves its text now, so that the worker saves it first.
   void aboutToChangeDocument();
   void repositoryChanged();
+  void binExpiryDaysChanged();
   void repositoriesChanged();
   void folderChanged();
   void documentChanged();

@@ -113,6 +113,7 @@ private Q_SLOTS:
   void renameUpdatesTheIndexWhenTheLocalStateFails();
   void startWithTheLastNoteGoneShowsNoError();
   void refreshClosesANoteThatWentAway();
+  void expiryStepsKeepTheSidebar();
 };
 
 namespace {
@@ -698,6 +699,30 @@ void tst_Workspace::refreshClosesANoteThatWentAway() {
   session.workspace().refresh();
 
   QTRY_COMPARE(session.workspace().documentPath(), QString());
+}
+
+void tst_Workspace::expiryStepsKeepTheSidebar() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  Session session(data);
+  QTRY_VERIFY(!session.workspace().repositoryId().isEmpty());
+  QVERIFY(workerIsIdle(session.workspace()));
+  const QSignalSpy repositoryChanged(&session.workspace(),
+                                     &Workspace::repositoryChanged);
+  const QSignalSpy repositoriesChanged(&session.workspace(),
+                                       &Workspace::repositoriesChanged);
+
+  // Three steps of the spin box of the bin.
+  const int last = defaultBinExpiryDays - 3;
+  for (int days = defaultBinExpiryDays - 1; days >= last; --days) {
+    session.workspace().setBinExpiryDays(days);
+  }
+
+  QTRY_COMPARE(session.workspace().binExpiryDays(), last);
+  QCOMPARE(repositoryChanged.count(), 0);
+  QCOMPARE(repositoriesChanged.count(), 0);
 }
 
 QTEST_GUILESS_MAIN(tst_Workspace)
