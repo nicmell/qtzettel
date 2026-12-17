@@ -198,6 +198,11 @@ void tst_CsvFileMerge::mergesBothChanges_data() {
   QTest::newRow("C45: the last record changed, a row after it")
       << "n,v\na,1"_ba << "n,v\na,2"_ba << "n,v\na,1\nb,3\n"_ba
       << "n,v\na,2\nb,3"_ba;
+  QTest::newRow("rows changed one for one on both sides")
+      << "n,a,b\nr1,1,1\nr2,2,2\nr3,3,3\n"_ba
+      << "n,a,b\nr1,5,1\nr2,2,2\nr3,6,3\n"_ba
+      << "n,a,b\nr1,1,7\nr2,2,8\nr3,3,9\n"_ba
+      << "n,a,b\nr1,5,7\nr2,2,8\nr3,6,9\n"_ba;
 }
 
 void tst_CsvFileMerge::mergesBothChanges() {
@@ -249,6 +254,10 @@ void tst_CsvFileMerge::unclearMergeKeepsBothFiles_data() {
   QTest::newRow("C44: a row moved, another one changed")
       << "a,b\n1,1\n2,2\n3,3\n4,4\n"_ba << "a,b\n2,2\n3,3\n4,4\n1,1\n"_ba
       << "a,b\n1,1\n2,2\n3,9\n4,4\n"_ba;
+  QTest::newRow("a row deleted and one added, each row changed")
+      << "name,qty\napple,1\npear,1\nplum,3\n"_ba
+      << "name,qty\npear,1\nfig,1\nplum,3\n"_ba
+      << "name,qty\napple,9\npear,8\nplum,7\n"_ba;
   QTest::newRow("a changed separator")
       << "a,b\n1,2\n3,4\n"_ba << "a;b\n1;2\n3;4\n"_ba << "a,b\n1,2\n3,9\n"_ba;
 }

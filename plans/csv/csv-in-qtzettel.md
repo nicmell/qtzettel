@@ -278,10 +278,13 @@ equal.
    - Both sides have the same records there: take them.
    - Both sides only add records: take the local ones, then the remote ones that are not among the local
      ones. Count equal records: two remote ones and one local one give two.
-   - The three versions have the same number of records there: go record by record. If one side left the
-     record as it was, take the other side. If both changed it, and it has the same number of fields in
-     the three versions, go field by field, and take the change of each side. If both sides gave one
-     field two different values, keep both files.
+   - Each change of both sides there puts in as many records as it removes, so that each record of a side
+     stands for the record of the ancestor at its place: go record by record. If one side left the record
+     as it was, take the other side. If both changed it, and it has the same number of fields in the three
+     versions, go field by field, and take the change of each side. If both sides gave one field two
+     different values, keep both files.
+
+     Decided by the lead on 2026-12-17.
    - Else keep both files. For example, one device deletes a row and the other one changes it.
    If both devices added a file with the same name and other bytes, there is no ancestor: keep both files.
 7. The line ends follow rule 6 of "Editing and writing". The last record has a line end if the local file has

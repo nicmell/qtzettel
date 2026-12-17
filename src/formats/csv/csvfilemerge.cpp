@@ -379,6 +379,14 @@ bool onlyRemoves(const Change &change) {
   return change.sideFirst == change.sideEnd;
 }
 
+// True if each change puts in as many records as it removes, so that each
+// record of the side stands for the record of the ancestor at its place.
+bool replacesOneForOne(const QList<Change> &changes) {
+  return std::ranges::all_of(changes, [](const Change &change) {
+    return change.sideEnd - change.sideFirst == change.end - change.first;
+  });
+}
+
 QList<Change> changesOf(const QList<Block> &blocks, Point end) {
   QList<Change> changes;
   Point next;
@@ -892,8 +900,7 @@ private:
     if (onlyAdds(part)) {
       return addedRecords(records);
     }
-    const qsizetype count = part.end - part.first;
-    if (records.ours.size() == count && records.theirs.size() == count) {
+    if (replacesOneForOne(part.ours) && replacesOneForOne(part.theirs)) {
       return byRecord(part, records);
     }
     return std::nullopt;
