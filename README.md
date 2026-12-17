@@ -286,8 +286,8 @@ the save and the import in phase 14. The PDF files were measured in phase 16, wi
 | Each model after the save of one note, to the next frame | none | 25 ms. Before phase 14, 306 ms: each save listed each folder of the repository for the picker of "Move to" |
 | Scan of a repository with one note of 200 MB | none | 0.6 ms: the note is over the limit of 16 MiB, so the scan reads only its name. Version 1 took 23.0 s, with a peak of 5.7 GB of memory |
 | Import of a file of 1 GB, with `bench_core import` | none | 0.23 s, with a peak of 35 MB of memory for the process. The bench writes the file just before, so its read comes from the cache of the system |
-| Text of a PDF file of 500 pages in the index, from the open of the repository | none | 1.4 s |
-| Text of 100 PDF files of 100 pages in the index, from the open of the repository | none | 27 to 30 s, about 2.8 ms for each page. With a save every 50 ms, the longest wait of a save was 13 to 137 ms in four runs. Other builds ran on the machine in each run |
+| Text of a PDF file of 500 pages in the index, from the open of the repository | none | 1.4 s in each of three runs. With a save every 50 ms, the longest wait of a save was 9 to 35 ms |
+| Text of 100 PDF files of 100 pages in the index, from the open of the repository | none | 28.1 to 28.2 s in three runs, about 2.8 ms for each page. With a save every 50 ms, the longest wait of a save was 13 to 18 ms. Nothing else ran on the machine |
 | Open a PDF file of 500 pages, to its first page | none | 32 ms |
 | Go to the last page of a PDF file of 500 pages | none | 20 ms |
 | Find through each page of a PDF file of 500 pages | none | 1.4 s. The find starts at the current page |
