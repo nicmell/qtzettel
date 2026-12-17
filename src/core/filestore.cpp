@@ -368,7 +368,8 @@ std::expected<QString, QString> FileStore::create(const QString &folder,
       if (file.exists()) {
         continue;
       }
-      return std::unexpected(tr("Could not make the file %1").arg(path));
+      return std::unexpected(
+          tr("Could not make the file %1: %2").arg(path, file.errorString()));
     }
     file.close();
     if (const auto written = safeWrite(m_root, path, bytes); !written) {

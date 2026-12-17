@@ -76,6 +76,7 @@ private Q_SLOTS:
   void bytesOfAnImageStay();
   void moveOfALinkToAnotherRepositoryKeepsIt();
   void moveOfAFolderWithALinkKeepsTheLink();
+  void createInAFolderThatCannotBeWrittenGivesTheReason();
 };
 
 void tst_FileStore::init() { QTest::failOnWarning(); }
@@ -548,6 +549,24 @@ void tst_FileStore::moveOfAFolderWithALinkKeepsTheLink() {
            qPrintable(moved.error()));
   QVERIFY(QFileInfo(sourceRoot.filePath(u"Folder/loop"_s)).isSymLink());
   QCOMPARE(contentOf(targetRoot.filePath(u"Folder/a.md"_s)), "a\n"_ba);
+}
+
+void tst_FileStore::createInAFolderThatCannotBeWrittenGivesTheReason() {
+  const QTemporaryDir root;
+  QVERIFY(root.isValid());
+  QVERIFY(QDir(root.path()).mkdir(u"Locked"_s));
+  const PermissionChange locked(root.filePath(u"Locked"_s),
+                                QFileDevice::ReadOwner | QFileDevice::ExeOwner);
+  QVERIFY(locked.isSet());
+  QFile probe(root.filePath(u"Locked/probe.md"_s));
+  QVERIFY(!probe.open(QIODevice::WriteOnly | QIODevice::NewOnly));
+  FileStore store = storeAt(root);
+
+  const auto created = store.create(u"Locked"_s, u"Ideas.md"_s, "a\n");
+
+  QVERIFY(!created);
+  QVERIFY2(created.error().contains(probe.errorString()),
+           qPrintable(created.error() + u" / "_s + probe.errorString()));
 }
 
 QTEST_GUILESS_MAIN(tst_FileStore)
