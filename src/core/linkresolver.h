@@ -11,13 +11,16 @@
 
 #include <optional>
 
-// A note that a link can name.
-struct LinkableNote {
+// A document that a link can name.
+struct LinkableDocument {
   QString path;
   QString noteId;
+  // LST-05: a link with no extension names a note only.
+  bool isNote = true;
 };
 
 enum class LinkKind {
+  // A document of a registered format.
   Note,
   // LINK-05
   Folder,
@@ -29,11 +32,11 @@ enum class LinkKind {
 
 struct ResolvedLink {
   LinkKind kind = LinkKind::Invalid;
-  // Note: the path of the note. Folder: the path of the folder, empty for the
-  // root. Outside: the target as written.
+  // Note: the path of the document. Folder: the path of the folder, empty for
+  // the root. Outside: the target as written.
   QString path;
-  // LINK-06: the text after the first #, decoded.
-  QString heading;
+  // LINK-06: the text after the first #, decoded. For a note, a heading.
+  QString fragment;
 };
 
 // A link target, and the note that holds the link.
@@ -42,11 +45,11 @@ struct LinkTarget {
   QString notePath;
 };
 
-// Turns the target of a link into a note, a folder, an outside link or an
-// invalid link, among the notes of one repository.
+// Turns the target of a link into a document, a folder, an outside link or an
+// invalid link, among the documents of one repository.
 class LinkResolver {
 public:
-  explicit LinkResolver(const QList<LinkableNote> &notes);
+  explicit LinkResolver(const QList<LinkableDocument> &documents);
 
   [[nodiscard]] ResolvedLink resolve(const LinkTarget &link) const;
 

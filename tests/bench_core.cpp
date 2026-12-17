@@ -27,6 +27,7 @@
 #include <QIODevice>
 #include <QList>
 #include <QMetaObject>
+#include <QObject>
 #include <QPointer>
 #include <QQuickItem>
 #include <QQuickStyle>
@@ -331,6 +332,45 @@ bool timedRebuild(QQuickWindow *window, const QString &measure,
   return true;
 }
 
+// LST-07: measures from a change of `paths` until the models took it, and
+// until the window painted it. The rows of the sidebar stay for a change with
+// paths.
+bool timedChange(QQuickWindow *window, Workspace &workspace,
+                 const QString &measure, const QStringList &paths) {
+  const QList<QQuickItem *> rows = attributeRows(window);
+  if (rows.isEmpty()) {
+    return false;
+  }
+  const QPointer<QQuickItem> first = rows.constFirst();
+  QElapsedTimer timer;
+  timer.start();
+  Q_EMIT workspace.documentsChanged(paths);
+  // The worker runs its tasks in order: this one ends after the loads of the
+  // models.
+  bool loaded = false;
+  QObject context;
+  workspace.binItems().then(
+      &context, [&loaded](const std::expected<QList<BinItem>, QString> &) {
+        loaded = true;
+      });
+  if (!QTest::qWaitFor([&loaded] { return loaded; }, waitMs)) {
+    report(measure, u"no answer"_s);
+    return false;
+  }
+  const double models = elapsedMs(timer);
+  if (!waitFrame(window)) {
+    report(measure, u"no frame"_s);
+    return false;
+  }
+  if (first.isNull() != paths.isEmpty()) {
+    report(measure, u"the rows of the sidebar did not follow the change"_s);
+    return false;
+  }
+  report(measure, u"%1 ms, %2 ms to the next frame"_s.arg(models, 0, 'f', 1)
+                      .arg(elapsedMs(timer), 0, 'f', 1));
+  return true;
+}
+
 bool measureSidebar(const BenchData &data) {
   QElapsedTimer timer;
   timer.start();
@@ -346,13 +386,14 @@ bool measureSidebar(const BenchData &data) {
              attributeRows(window).size()),
          milliseconds(elapsedMs(timer)));
   Workspace &workspace = app.workspace();
-  return timedRebuild(window, u"sidebar rebuild after one documentsChanged"_s,
-                      [&workspace] { Q_EMIT workspace.documentsChanged(); }) &&
-         timedRebuild(
-             window, u"sidebar rebuild after one step of the bin expiry"_s,
-             [&workspace] {
-               workspace.setBinExpiryDays(workspace.binExpiryDays() + 1);
-             });
+  return timedRebuild(
+             window, u"sidebar rebuild after a change of every document"_s,
+             [&workspace] { Q_EMIT workspace.documentsChanged({}); }) &&
+         timedChange(window, workspace,
+                     u"each model after the save of one note"_s,
+                     {u"f0/Note 0.md"_s}) &&
+         timedChange(window, workspace,
+                     u"each model after a change of every document"_s, {});
 }
 
 bool measureLargeScan(BenchWords &words) {

@@ -54,9 +54,18 @@ void DocumentLinkModel::load() {
               if (!isLatest(load)) {
                 return;
               }
-              beginResetModel();
-              m_notes = notes.value_or(QList<IndexedDocument>());
-              endResetModel();
+              QList<IndexedDocument> documents =
+                  notes.value_or(QList<IndexedDocument>());
+              if (keepsRows(load)) {
+                updateRows(m_notes, documents,
+                           [](const IndexedDocument &document) {
+                             return document.path;
+                           });
+              } else {
+                beginResetModel();
+                m_notes = std::move(documents);
+                endResetModel();
+              }
               Q_EMIT countChanged();
               if (!notes) {
                 Q_EMIT failed(notes.error());

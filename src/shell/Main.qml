@@ -126,6 +126,7 @@ ApplicationWindow {
             visible: (!window.compact || window.workspace.documentPath === "") && !documentPane.coversWindow
             workspace: window.workspace
             configuration: window.configuration
+            formats: window.formats
             showsMenuButton: !window.expanded
             Layout.preferredWidth: 320
             Layout.fillWidth: window.compact

@@ -77,10 +77,12 @@ void SearchResultModel::load() {
   const std::optional<NoteSearch> search = m_search;
   if (!search || workspace() == nullptr ||
       workspace()->repositoryId().isEmpty()) {
-    show(State::Idle, {}, {});
+    if (m_state != State::Idle || !m_results.isEmpty()) {
+      show(State::Idle, {}, {}, false);
+    }
     return;
   }
-  if (m_state != State::Running) {
+  if (!keepsRows(load) && m_state != State::Running) {
     m_state = State::Running;
     Q_EMIT stateChanged();
   }
@@ -91,18 +93,23 @@ void SearchResultModel::load() {
           return;
         }
         if (!found) {
-          show(State::Error, {}, found.error());
+          show(State::Error, {}, found.error(), false);
           return;
         }
-        show(State::Results, *found, {});
+        show(State::Results, *found, {}, keepsRows(load));
       });
 }
 
 void SearchResultModel::show(State state, QList<SearchResult> results,
-                             const QString &error) {
-  beginResetModel();
-  m_results = std::move(results);
-  endResetModel();
+                             const QString &error, bool keepsRows) {
+  if (keepsRows) {
+    updateRows(m_results, results,
+               [](const SearchResult &result) { return result.document.path; });
+  } else {
+    beginResetModel();
+    m_results = std::move(results);
+    endResetModel();
+  }
   m_state = state;
   m_error = error;
   Q_EMIT stateChanged();

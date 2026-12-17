@@ -6,7 +6,7 @@
 #include <algorithm>
 
 DestinationModel::DestinationModel(QObject *parent)
-    : WorkspaceModel(parent, Reload::Repository | Reload::Notes) {}
+    : WorkspaceModel(parent, Reload::Repository | Reload::Folders) {}
 
 QString DestinationModel::repositoryId() const { return m_repositoryId; }
 

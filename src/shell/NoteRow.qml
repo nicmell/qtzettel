@@ -6,12 +6,12 @@ import QtUiLib
 import QtUiLib.Theme
 import QtZettel.Base
 
-// A note, or a file that is not a note, in the notes list. The compact layout
+// A document, or a file of no format, in the notes list. The compact layout
 // leaves out the preview.
 ItemDelegate {
     id: row
 
-    required property int kind
+    required property url formatIcon
     required property string name
     required property string title
     required property string preview
@@ -34,7 +34,7 @@ ItemDelegate {
             Layout.fillWidth: true
 
             Icon {
-                source: row.kind === NoteListModel.Kind.File ? "icons/file.svg" : "icons/file-text.svg"
+                source: row.formatIcon
             }
 
             Rectangle {

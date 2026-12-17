@@ -60,6 +60,9 @@ public:
   // The view of `formatId`, or a view with an empty URL for a format with
   // none.
   [[nodiscard]] FormatView viewOf(const QString &formatId) const;
+  // The icon of `formatId`, or the icon of a file for a format with none and
+  // for an empty ID.
+  [[nodiscard]] QUrl iconOf(const QString &formatId) const;
   [[nodiscard]] QList<QUrl> configurations() const;
 
 private:

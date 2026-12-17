@@ -372,6 +372,7 @@ private Q_SLOTS:
   void openedNoteStartsAtItsTop();
   void linkWithAHeadingScrollsToIt();
   void missingNoteLinkOffersToCreate();
+  void linkToATableOpensIt();
   void imageTapAsksTheSystemToOpenIt();
   void outlineTapScrollsToTheHeading();
   void secondTapOnAHeadingScrollsAgain();
@@ -1437,6 +1438,38 @@ void tst_App::missingNoteLinkOffersToCreate() {
   QVERIFY(QMetaObject::invokeMethod(dialog, "accept"));
   QTRY_COMPARE(app.workspace().documentPath(), u"Journal/Ideas.md"_s);
   QVERIFY(QFile::exists(data.filePath(*repository, u"Journal/Ideas.md"_s)));
+}
+
+void tst_App::linkToATableOpensIt() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"today.md"_s, "[[data.csv]]\n"));
+  QVERIFY(data.put(*repository, u"data.csv"_s, "a,b\n1,2\n"));
+  UrlCatcher catcher;
+  QDesktopServices::setUrlHandler(u"file"_s, &catcher, "open");
+  const auto unset =
+      qScopeGuard([] { QDesktopServices::unsetUrlHandler(u"file"_s); });
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QQuickItem *view = viewOfNote(app, window, u"today.md"_s);
+  QVERIFY(view);
+  QTRY_COMPARE(view->property("count").toInt(), 1);
+  QQuickItem *row = rowAt(view, 0);
+  QVERIFY(row);
+  auto *text = row->findChild<QQuickItem *>(u"rowText"_s);
+  QVERIFY(text);
+
+  QVERIFY(clickLink(window, text));
+
+  QTRY_COMPARE(catcher.urls(),
+               QList<QUrl>{app.workspace().fileUrl(u"data.csv"_s)});
+  auto *dialog = window->findChild<QQuickItem *>(u"createNoteDialog"_s);
+  QVERIFY(dialog);
+  QVERIFY(!dialog->property("opened").toBool());
 }
 
 void tst_App::imageTapAsksTheSystemToOpenIt() {

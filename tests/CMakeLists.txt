@@ -120,6 +120,7 @@ qtzettel_ui_test(tst_repositorylistmodel)
 qtzettel_ui_test(tst_rightpanel)
 qtzettel_ui_test(tst_pickermodel)
 qtzettel_ui_test(tst_searchcontroller)
+target_link_libraries(tst_searchcontroller PRIVATE qtzettel_formats)
 qtzettel_ui_test(tst_snippetmodel)
 qtzettel_ui_test(tst_syncservice)
 target_link_libraries(tst_syncservice PRIVATE git2)
@@ -165,6 +166,7 @@ if(TARGET qtzettel_csv)
 
     target_link_libraries(tst_gitrepository PRIVATE qtzettel_csv)
     target_compile_definitions(tst_gitrepository PRIVATE QTZETTEL_FORMAT_CSV)
+    target_compile_definitions(tst_searchcontroller PRIVATE QTZETTEL_FORMAT_CSV)
 endif()
 
 # The project of tests/cmake/formatlinks has a format that links another one through a library.

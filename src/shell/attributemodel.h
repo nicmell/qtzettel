@@ -52,10 +52,12 @@ private:
     QString group;
     AttributeValue value;
     int count = -1;
+
+    friend bool operator==(const Row &, const Row &) = default;
   };
 
   void load() override;
-  void show(const AttributeContent &content);
+  void show(const AttributeContent &content, bool keepsRows);
 
   QPointer<AppConfiguration> m_configuration;
   QList<Row> m_rows;

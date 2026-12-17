@@ -2,6 +2,8 @@
 
 #include <algorithm>
 
+using namespace Qt::StringLiterals;
+
 FormatViews::FormatViews(QObject *parent) : QObject(parent) {}
 
 std::expected<void, QString> FormatViews::add(FormatView view) {
@@ -20,6 +22,12 @@ FormatView FormatViews::viewOf(const QString &formatId) const {
   const auto found =
       std::ranges::find(m_views, formatId, &FormatView::formatId);
   return found != m_views.cend() ? *found : FormatView{};
+}
+
+QUrl FormatViews::iconOf(const QString &formatId) const {
+  const QUrl icon = viewOf(formatId).icon;
+  return icon.isEmpty() ? QUrl(u"qrc:/qt/qml/QtZettel/Base/icons/file.svg"_s)
+                        : icon;
 }
 
 QList<QUrl> FormatViews::configurations() const {

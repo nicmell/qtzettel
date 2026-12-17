@@ -8,13 +8,10 @@
 #include <QString>
 #include <QtQmlIntegration/qqmlintegration.h>
 
-#include <optional>
-
-// Takes each link of the note of a session. A note link resolves among the
-// notes of the open repository: a note opens, a heading of the note shows, a
-// folder
-// opens in the notes list, an outside link opens with the system, and a link
-// to no note offers to make the note.
+// Takes each link of the note of a session. A link resolves among the
+// documents of the open repository: a document opens, a heading of the note
+// shows, a folder opens in the notes list, an outside link opens with the
+// system, and a link to no note offers to make the note.
 class LinkRouter : public QObject {
   Q_OBJECT
   QML_ELEMENT
@@ -57,19 +54,13 @@ private:
   // Follows the workspace of the session.
   void takeWorkspace();
   void openTarget(const QString &target);
-  void openNote(const QString &path, const QString &heading);
   void openOutside(const QString &target);
-  void showPendingHeading();
-
-  // LINK-06: a heading to show when its note opens. The next open after
-  // `load` takes it, and a failure drops it.
-  struct PendingHeading {
-    QString path;
-    QString heading;
-    int load = 0;
-  };
+  // LINK-06: the heading of the link that opened the note, once for each open.
+  void showOpenedHeading();
+  void showHeading(const QString &heading);
 
   QPointer<NoteSession> m_session;
   QPointer<Workspace> m_workspace;
-  std::optional<PendingHeading> m_pending;
+  // The open whose heading showed.
+  int m_shownLoad = 0;
 };

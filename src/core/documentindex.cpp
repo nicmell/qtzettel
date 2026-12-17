@@ -442,41 +442,47 @@ std::expected<void, QString> writeDetails(const SqlConnection &connection,
   return statements.result();
 }
 
-// The notes of the index for a LinkResolver, with the row of each path.
+// The documents of the index for a LinkResolver, with the row of each path.
 struct LinkableRows {
-  QList<LinkableNote> notes;
+  QList<LinkableDocument> documents;
   QHash<QString, qint64> ids;
 };
 
 std::expected<LinkableRows, QString>
-linkableNotes(const SqlConnection &connection) {
-  auto query = connection.run(u"SELECT id, path, note_id FROM documents"_s);
+linkableDocuments(const SqlConnection &connection,
+                  const FormatRegistry &formats) {
+  auto query =
+      connection.run(u"SELECT id, path, note_id, format FROM documents"_s);
   if (!query) {
     return std::unexpected(failure(query.error()));
   }
   LinkableRows rows;
   while (query->next()) {
     const QString path = query->value(1).toString();
-    rows.notes.append({.path = path, .noteId = query->value(2).toString()});
+    const DocumentFormat *format = formats.format(query->value(3).toString());
+    rows.documents.append({.path = path,
+                           .noteId = query->value(2).toString(),
+                           .isNote = format != nullptr && format->isNote()});
     rows.ids.insert(path, query->value(0).toLongLong());
   }
   return rows;
 }
 
-// A link whose note changed.
+// A link whose document changed.
 struct LinkChange {
   qint64 link = 0;
   std::optional<qint64> resolved = std::nullopt;
-  QString heading;
+  QString fragment;
 };
 
-// LINK-11 and LINK-14: stores the note of each link that resolves to one.
-std::expected<void, QString> resolveLinks(const SqlConnection &connection) {
-  const auto notes = linkableNotes(connection);
-  if (!notes) {
-    return std::unexpected(notes.error());
+// LINK-11 and LINK-14: stores the document of each link that resolves to one.
+std::expected<void, QString> resolveLinks(const SqlConnection &connection,
+                                          const FormatRegistry &formats) {
+  const auto documents = linkableDocuments(connection, formats);
+  if (!documents) {
+    return std::unexpected(documents.error());
   }
-  const LinkResolver resolver(notes->notes);
+  const LinkResolver resolver(documents->documents);
   auto query = connection.run(
       u"SELECT l.rowid, d.path, l.target, l.heading, l.resolved FROM links l "
       "JOIN documents d ON d.id = l.source"_s);
@@ -490,17 +496,17 @@ std::expected<void, QString> resolveLinks(const SqlConnection &connection) {
                           .notePath = query->value(1).toString()});
     const std::optional<qint64> resolved =
         link.kind == LinkKind::Note
-            ? std::optional<qint64>(notes->ids.value(link.path))
+            ? std::optional<qint64>(documents->ids.value(link.path))
             : std::nullopt;
     const QVariant stored = query->value(4);
     const std::optional<qint64> storedResolved =
         stored.isNull() ? std::nullopt
                         : std::optional<qint64>(stored.toLongLong());
     if (resolved != storedResolved ||
-        link.heading != query->value(3).toString()) {
+        link.fragment != query->value(3).toString()) {
       changes.append({.link = query->value(0).toLongLong(),
                       .resolved = resolved,
-                      .heading = link.heading});
+                      .fragment = link.fragment});
     }
   }
   Statements statements(connection);
@@ -508,7 +514,7 @@ std::expected<void, QString> resolveLinks(const SqlConnection &connection) {
     statements.run(
         u"UPDATE links SET resolved = ?, heading = ? WHERE rowid = ?"_s,
         {change.resolved ? QVariant(*change.resolved) : QVariant(),
-         change.heading, change.link});
+         change.fragment, change.link});
   }
   return statements.result();
 }
@@ -570,11 +576,12 @@ std::expected<void, QString> writeDocument(const SqlConnection &connection,
 }
 
 // After the writes of a scan or of an update.
-std::expected<void, QString> finishWrites(const SqlConnection &connection) {
+std::expected<void, QString> finishWrites(const SqlConnection &connection,
+                                          const FormatRegistry &formats) {
   if (const auto removed = removeUnusedTagNames(connection); !removed) {
     return removed;
   }
-  return resolveLinks(connection);
+  return resolveLinks(connection, formats);
 }
 
 IndexedDocument documentOf(const QSqlQuery &query) {
@@ -959,7 +966,7 @@ DocumentIndex::scanIn(const RepositoryConfig &config) {
       return std::unexpected(removed.error());
     }
   }
-  if (const auto done = finishWrites(m_connection); !done) {
+  if (const auto done = finishWrites(m_connection, m_store.formats()); !done) {
     return std::unexpected(done.error());
   }
   return unreadable;
@@ -985,7 +992,7 @@ DocumentIndex::updateIn(const QString &path, const RepositoryConfig &config) {
   } else if (const auto removed = removeRowsOf(m_connection, path); !removed) {
     return removed;
   }
-  return finishWrites(m_connection);
+  return finishWrites(m_connection, m_store.formats());
 }
 
 std::expected<QList<IndexedDocument>, QString>
@@ -999,11 +1006,11 @@ DocumentIndex::backlinks(const QString &path) const {
 }
 
 std::expected<LinkResolver, QString> DocumentIndex::linkResolver() const {
-  const auto notes = linkableNotes(m_connection);
-  if (!notes) {
-    return std::unexpected(notes.error());
+  const auto documents = linkableDocuments(m_connection, m_store.formats());
+  if (!documents) {
+    return std::unexpected(documents.error());
   }
-  return LinkResolver(notes->notes);
+  return LinkResolver(documents->documents);
 }
 
 std::expected<QList<SearchResult>, QString>

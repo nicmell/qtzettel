@@ -19,7 +19,7 @@ namespace {
 
 // A new version makes the next scan read every note again. It goes up when
 // readMetadata() gives other facts for the same file.
-constexpr int factsVersionNumber = 1;
+constexpr int factsVersionNumber = 2;
 
 // FMT-07: the scan of one note of 200 MB took 23 s and 5.7 GB in version 1.
 constexpr qint64 mebibyte = qint64{1024} * 1024;

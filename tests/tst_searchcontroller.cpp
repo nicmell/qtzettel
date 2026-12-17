@@ -1,5 +1,8 @@
 #include "appconfiguration.h"
 #include "appdata.h"
+#include "formatregistry.h"
+#include "formats.h"
+#include "formatviews.h"
 #include "noteformats.h"
 #include "searchcontroller.h"
 #include "searchresultmodel.h"
@@ -28,8 +31,9 @@ QStringList pathsOf(const SearchResultModel &results) {
 // A search on the repository "Notes" of a data folder.
 class Session {
 public:
-  explicit Session(const AppData &data)
-      : m_workspace(data.path(), noteFormats(), thursdayMorning),
+  explicit Session(const AppData &data,
+                   const FormatRegistry &formats = noteFormats())
+      : m_workspace(data.path(), formats, thursdayMorning),
         m_configuration(data.configurationPath()) {
     m_search.setConfiguration(&m_configuration);
     m_search.setWorkspace(&m_workspace);
@@ -61,6 +65,7 @@ private Q_SLOTS:
   void snippetTextIsEscaped();
   void oldAnswerIsDropped();
   void folderOrRepositoryChangeClosesTheSearch();
+  void searchFindsACellOfATable();
 };
 
 void tst_SearchController::secondTagNarrowsTheResults() {
@@ -198,6 +203,30 @@ void tst_SearchController::folderOrRepositoryChangeClosesTheSearch() {
 
   QTRY_COMPARE(session.workspace().repositoryTitle(), u"Other"_s);
   QVERIFY(!session.search().isActive());
+}
+
+void tst_SearchController::searchFindsACellOfATable() {
+#ifndef QTZETTEL_FORMAT_CSV
+  QSKIP("The build has no format for CSV files");
+#endif
+  FormatRegistry formats;
+  FormatViews views;
+  const auto added = addFormats(formats, views);
+  QVERIFY2(added, errorOf(added).constData());
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "# A\n\nNo street here\n"));
+  QVERIFY(
+      data.put(*repository, u"data.csv"_s, "name,street\nAda,Lovelace Lane\n"));
+  Session session(data, formats);
+  QVERIFY(session.isOpen());
+
+  session.search().setText(u"lovelace"_s);
+  session.search().start();
+
+  QTRY_COMPARE(pathsOf(session.results()), QStringList{u"data.csv"_s});
 }
 
 QTEST_MAIN(tst_SearchController)

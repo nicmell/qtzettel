@@ -12,6 +12,7 @@
 
 #include <QAbstractItemModelTester>
 #include <QAtomicInteger>
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDeadlineTimer>
 #include <QDir>
@@ -27,6 +28,7 @@
 
 #include <atomic>
 #include <memory>
+#include <tuple>
 #include <utility>
 
 using namespace Qt::StringLiterals;
@@ -116,6 +118,8 @@ private Q_SLOTS:
   void refreshClosesANoteThatWentAway();
   void expiryStepsKeepTheSidebar();
   void folderLinkIsNoDestination();
+  void recentListIsFullWithMissingFiles();
+  void saveListsNoFolders();
 };
 
 namespace {
@@ -747,6 +751,67 @@ void tst_Workspace::folderLinkIsNoDestination() {
 
   QTRY_COMPARE(columnOf(destinations, DestinationModel::PathRole),
                (QStringList{QString(), u"Plans"_s}));
+}
+
+void tst_Workspace::recentListIsFullWithMissingFiles() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  const QStringList gone{u"gone 1.md"_s, u"gone 2.md"_s, u"gone 3.md"_s,
+                         u"gone 4.md"_s, u"gone 5.md"_s};
+  QVERIFY(data.put(*repository, u"kept.md"_s, "# Kept\n"));
+  for (const QString &path : std::as_const(gone)) {
+    QVERIFY(data.put(*repository, path, "# Gone\n"));
+  }
+  const TestClock time;
+  Session session(data, time.clock());
+  QTRY_COMPARE(session.notes().rowCount(), 6);
+  const QStringList opened = QStringList{u"kept.md"_s} + gone;
+  for (const QString &path : opened) {
+    time.passDays(1);
+    session.workspace().setDocumentPath(path);
+    QTRY_COMPARE(session.workspace().documentPath(), path);
+  }
+  for (const QString &path : std::as_const(gone)) {
+    QVERIFY(QFile::remove(data.filePath(*repository, path)));
+  }
+  QVERIFY(workerIsIdle(session.workspace()));
+
+  const auto answer = session.workspace().recentNotes(5);
+
+  QTRY_VERIFY(answer.isFinished());
+  const auto recent = answer.result();
+  QVERIFY2(recent, errorOf(recent).constData());
+  QCOMPARE(recent->size(), 1);
+  QCOMPARE(recent->value(0).path, u"kept.md"_s);
+}
+
+void tst_Workspace::saveListsNoFolders() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"Plans/a.md"_s, "# A\n"));
+  Session session(data);
+  QTRY_COMPARE(session.notes().rowCount(), 1);
+  DestinationModel destinations;
+  const QAbstractItemModelTester tester(&destinations);
+  destinations.setWorkspace(&session.workspace());
+  destinations.setPaths({u"Plans/a.md"_s});
+  QTRY_COMPARE(columnOf(destinations, DestinationModel::PathRole),
+               (QStringList{QString(), u"Plans"_s}));
+  const QSignalSpy resets(&destinations, &DestinationModel::modelReset);
+  QSignalSpy saved(&session.workspace(), &Workspace::documentsChanged);
+
+  std::ignore = saveDocument(session.workspace(), u"Plans/a.md"_s, "# B\n");
+
+  QVERIFY(saved.wait());
+  // The worker runs its tasks in order: a list of the folders ends first.
+  const auto later = session.workspace().binItems();
+  QTRY_VERIFY(later.isFinished());
+  QCoreApplication::processEvents();
+  QCOMPARE(resets.count(), 0);
 }
 
 QTEST_GUILESS_MAIN(tst_Workspace)

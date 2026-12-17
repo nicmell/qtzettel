@@ -11,10 +11,10 @@ using namespace Qt::StringLiterals;
 namespace {
 
 LinkResolver resolverOf(const QStringList &paths) {
-  QList<LinkableNote> notes;
+  QList<LinkableDocument> notes;
   notes.reserve(paths.size());
   for (const QString &path : paths) {
-    notes.append({.path = path, .noteId = {}});
+    notes.append({.path = path, .noteId = {}, .isNote = true});
   }
   return LinkResolver(notes);
 }
@@ -45,6 +45,7 @@ private Q_SLOTS:
   void missingFolderIsInvalid();
   void emptyHeadingOpensTheNote_data();
   void emptyHeadingOpensTheNote();
+  void linkWithNoExtensionNamesTheNote();
 };
 
 void tst_LinkResolver::init() { QTest::failOnWarning(); }
@@ -80,8 +81,9 @@ void tst_LinkResolver::relativeTargetResolvesFromTheNoteFolder() {
 }
 
 void tst_LinkResolver::noteIdResolves() {
-  const LinkResolver resolver(
-      {{.path = u"20260305 Budget.md"_s, .noteId = u"20260305"_s}});
+  const LinkResolver resolver({{.path = u"20260305 Budget.md"_s,
+                                .noteId = u"20260305"_s,
+                                .isNote = true}});
 
   const ResolvedLink link =
       resolver.resolve({.target = u"20260305"_s, .notePath = u"Idea.md"_s});
@@ -176,7 +178,7 @@ void tst_LinkResolver::headingMatchesByTextAndBySlug() {
   const ResolvedLink link =
       resolver.resolve({.target = target, .notePath = u"Idea.md"_s});
   const std::optional<NoteHeading> heading =
-      findHeading(headings, link.heading);
+      findHeading(headings, link.fragment);
 
   QCOMPARE(link.kind, LinkKind::Note);
   QCOMPARE(link.path, u"Budget.md"_s);
@@ -226,7 +228,7 @@ void tst_LinkResolver::hashInANoteNameResolves() {
 
   QCOMPARE(link.kind, LinkKind::Note);
   QCOMPARE(link.path, u"C# basics.md"_s);
-  QCOMPARE(link.heading, QString());
+  QCOMPARE(link.fragment, QString());
 }
 
 void tst_LinkResolver::missingFolderIsInvalid() {
@@ -263,7 +265,21 @@ void tst_LinkResolver::emptyHeadingOpensTheNote() {
 
   QCOMPARE(link.kind, kind);
   QCOMPARE(link.path, path);
-  QCOMPARE(link.heading, QString());
+  QCOMPARE(link.fragment, QString());
+}
+
+void tst_LinkResolver::linkWithNoExtensionNamesTheNote() {
+  const LinkResolver resolver(
+      {{.path = u"budget.csv"_s, .noteId = {}, .isNote = false},
+       {.path = u"budget.md"_s, .noteId = {}, .isNote = true}});
+
+  const ResolvedLink note =
+      resolver.resolve({.target = u"budget"_s, .notePath = u"Idea.md"_s});
+  const ResolvedLink table =
+      resolver.resolve({.target = u"budget.csv"_s, .notePath = u"Idea.md"_s});
+
+  QCOMPARE(note.path, u"budget.md"_s);
+  QCOMPARE(table.path, u"budget.csv"_s);
 }
 
 QTEST_GUILESS_MAIN(tst_LinkResolver)

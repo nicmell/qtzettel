@@ -67,7 +67,7 @@ void AttributeModel::load() {
   const int load = startLoad();
   if (workspace() == nullptr || !m_configuration ||
       workspace()->repositoryId().isEmpty()) {
-    show({});
+    show({}, false);
     return;
   }
   workspace()
@@ -78,34 +78,49 @@ void AttributeModel::load() {
           return;
         }
         if (!content) {
-          show({});
+          show({}, false);
           Q_EMIT failed(content.error());
           return;
         }
-        show(*content);
+        show(*content, keepsRows(load));
       });
 }
 
-void AttributeModel::show(const AttributeContent &content) {
-  beginResetModel();
-  m_rows.clear();
+void AttributeModel::show(const AttributeContent &content, bool keepsRows) {
+  QList<Row> rows;
+  qsizetype size = content.tags.size() + content.authors.size();
+  for (const NoteAttribute &attribute : content.properties) {
+    size += attribute.values.size();
+  }
+  rows.reserve(size);
   for (const TagCount &tag : content.tags) {
-    m_rows.append({.group = tr("Tags"),
-                   .value = {.attribute = u"tags"_s, .value = tag.display},
-                   .count = tag.notes});
+    rows.append({.group = tr("Tags"),
+                 .value = {.attribute = u"tags"_s, .value = tag.display},
+                 .count = tag.notes});
   }
   for (const NoteName &author : content.authors) {
-    m_rows.append(
-        {.group = tr("Authors"),
-         .value = {.attribute = u"authors"_s, .value = author.display},
-         .count = -1});
+    rows.append({.group = tr("Authors"),
+                 .value = {.attribute = u"authors"_s, .value = author.display},
+                 .count = -1});
   }
   for (const NoteAttribute &attribute : content.properties) {
     for (const QString &value : attribute.values) {
-      m_rows.append({.group = attribute.key,
-                     .value = {.attribute = attribute.key, .value = value},
-                     .count = -1});
+      rows.append({.group = attribute.key,
+                   .value = {.attribute = attribute.key, .value = value},
+                   .count = -1});
     }
   }
-  endResetModel();
+  if (!keepsRows) {
+    beginResetModel();
+    m_rows = std::move(rows);
+    endResetModel();
+    return;
+  }
+  const bool moved = updateRows(m_rows, rows, [](const Row &row) {
+    return row.value.attribute + u'\n' + row.value.value;
+  });
+  // The first row of a group can change without a change of its own.
+  if (moved && !m_rows.isEmpty()) {
+    Q_EMIT dataChanged(index(0), index(rowCount() - 1), {FirstInGroupRole});
+  }
 }

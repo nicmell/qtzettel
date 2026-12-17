@@ -2,7 +2,7 @@ qt_add_library(qtzettel_ui STATIC)
 qtuilib_phosphor_icons(phosphor_icons
     archive arrow-bend-up-right arrow-clockwise arrow-counter-clockwise arrow-down arrow-left
     arrow-up arrows-clockwise bookmark-simple books caret-right caret-up-down copy
-    dots-three-vertical eye eye-slash file file-plus file-text folder folder-open folder-plus gear
+    dots-three-vertical eye eye-slash file-plus folder folder-open folder-plus gear
     info lightning list magnifying-glass plus push-pin rows sidebar-simple sort-ascending
     sort-descending trash x
 )

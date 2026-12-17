@@ -12,6 +12,7 @@ Page {
 
     required property Workspace workspace
     required property AppConfiguration configuration
+    required property FormatViews formats
     required property bool showsMenuButton
     readonly property bool narrow: pane.Window.width < 600
     readonly property bool selecting: notes.selectionCount > 0
@@ -35,10 +36,10 @@ Page {
             notes.open(row);
     }
 
-    function openRowMenu(row: int, kind: int, pinned: bool, bookmarked: bool) {
+    function openRowMenu(row: int, isNote: bool, pinned: bool, bookmarked: bool) {
         rowMenu.path = notes.pathAt(row);
         rowMenu.editableName = notes.editableNameAt(row);
-        rowMenu.isNote = kind === NoteListModel.Kind.Note;
+        rowMenu.isNote = isNote;
         rowMenu.pinned = pinned;
         rowMenu.bookmarked = bookmarked;
         rowMenu.popup();
@@ -309,6 +310,7 @@ Page {
 
             workspace: pane.workspace
             configuration: pane.configuration
+            formats: pane.formats
             onFailed: message => pane.failed(message)
         }
         onDragEnded: {
@@ -338,7 +340,6 @@ Page {
                     id: folderRow
 
                     required property int index
-                    required property int kind
                     required property bool selected
 
                     width: ListView.view.width
@@ -349,7 +350,7 @@ Page {
                     TapHandler {
                         acceptedButtons: Qt.RightButton
                         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-                        onTapped: pane.openRowMenu(folderRow.index, folderRow.kind, false, false)
+                        onTapped: pane.openRowMenu(folderRow.index, false, false, false)
                     }
 
                     TapHandler {
@@ -365,6 +366,7 @@ Page {
                     id: noteRow
 
                     required property int index
+                    required property bool isNote
                     required property bool bookmarked
                     required property bool selected
 
@@ -380,7 +382,7 @@ Page {
                     TapHandler {
                         acceptedButtons: Qt.RightButton
                         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-                        onTapped: pane.openRowMenu(noteRow.index, noteRow.kind, noteRow.pinned, noteRow.bookmarked)
+                        onTapped: pane.openRowMenu(noteRow.index, noteRow.isNote, noteRow.pinned, noteRow.bookmarked)
                     }
 
                     TapHandler {

@@ -19,12 +19,15 @@ using namespace Qt::StringLiterals;
 
 namespace {
 
-// Q-06: the title of the note that `target` names: its name, with no heading
-// and no note extension.
-QString titleOf(const QString &target, const FormatRegistry &formats) {
+// The file name that `target` names, with no fragment.
+QString nameOfTarget(const QString &target) {
   const QString decoded =
       decodeEntities(QUrl::fromPercentEncoding(target.toUtf8()));
-  const QString name = nameOf(decoded.section(u'#', 0, 0).trimmed());
+  return nameOf(decoded.section(u'#', 0, 0).trimmed());
+}
+
+// Q-06: the title of the note `name`, with no note extension.
+QString titleOf(const QString &name, const FormatRegistry &formats) {
   const DocumentFormat *format = formats.formatOf(name);
   return format != nullptr && format->isNote()
              ? FileNames::stemOf(name).toString()
@@ -47,7 +50,7 @@ void LinkRouter::setSession(NoteSession *session) {
   m_session = session;
   if (m_session) {
     connect(m_session, &NoteSession::noteChanged, this,
-            &LinkRouter::showPendingHeading);
+            &LinkRouter::showOpenedHeading);
     connect(m_session, &NoteSession::workspaceChanged, this,
             &LinkRouter::takeWorkspace);
   }
@@ -65,8 +68,8 @@ void LinkRouter::takeWorkspace() {
   }
   m_workspace = workspace;
   if (m_workspace) {
-    connect(m_workspace, &Workspace::failed, this,
-            [this] { m_pending.reset(); });
+    connect(m_workspace, &Workspace::fragmentRequested, this,
+            &LinkRouter::showHeading);
   }
 }
 
@@ -147,7 +150,7 @@ void LinkRouter::openTarget(const QString &target) {
       note.links.resolve({.target = target, .notePath = note.path});
   switch (link.kind) {
   case LinkKind::Note:
-    openNote(link.path, link.heading);
+    m_workspace->openDocument(link.path, link.fragment);
     break;
   // LINK-05
   case LinkKind::Folder:
@@ -157,31 +160,21 @@ void LinkRouter::openTarget(const QString &target) {
   case LinkKind::Outside:
     openOutside(link.path);
     break;
-  case LinkKind::Invalid:
-    if (const QString title = titleOf(target, m_workspace->formats());
-        !title.isEmpty()) {
+  case LinkKind::Invalid: {
+    const QString name = nameOfTarget(target);
+    // LST-04: a link with the extension of another format names no note.
+    if (const DocumentFormat *format = m_workspace->formats().formatOf(name);
+        format != nullptr && !format->isNote()) {
+      Q_EMIT failed(tr("No file has the name %1").arg(name));
+    } else if (const QString title = titleOf(name, m_workspace->formats());
+               !title.isEmpty()) {
       Q_EMIT noteOffered(title);
     } else {
       Q_EMIT failed(tr("No note and no folder has the name %1").arg(target));
     }
     break;
   }
-}
-
-void LinkRouter::openNote(const QString &path, const QString &heading) {
-  if (path == m_workspace->documentPath()) {
-    if (!heading.isEmpty()) {
-      Q_EMIT headingRequested(heading);
-    }
-    return;
   }
-  m_pending =
-      heading.isEmpty()
-          ? std::nullopt
-          : std::optional(PendingHeading{.path = path,
-                                         .heading = heading,
-                                         .load = m_workspace->documentLoad()});
-  m_workspace->setDocumentPath(path);
 }
 
 // LINK-10
@@ -191,18 +184,25 @@ void LinkRouter::openOutside(const QString &target) {
   }
 }
 
-void LinkRouter::showPendingHeading() {
-  if (!m_pending || m_session->load() == m_pending->load) {
+void LinkRouter::showOpenedHeading() {
+  const int load = m_session->load();
+  if (load == m_shownLoad || !m_workspace ||
+      load != m_workspace->documentLoad()) {
     return;
   }
-  const PendingHeading pending = *m_pending;
-  m_pending.reset();
-  if (m_session->path() != pending.path) {
+  m_shownLoad = load;
+  const QString heading = m_workspace->documentFragment();
+  if (heading.isEmpty()) {
     return;
   }
-  const QString heading = pending.heading;
   // The rows of the note are new only after each receiver of noteChanged().
   QMetaObject::invokeMethod(
-      this, [this, heading] { Q_EMIT headingRequested(heading); },
-      Qt::QueuedConnection);
+      this, [this, heading] { showHeading(heading); }, Qt::QueuedConnection);
+}
+
+void LinkRouter::showHeading(const QString &heading) {
+  if (m_session && m_workspace &&
+      m_session->path() == m_workspace->documentPath()) {
+    Q_EMIT headingRequested(heading);
+  }
 }

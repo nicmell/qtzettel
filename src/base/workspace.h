@@ -116,6 +116,9 @@ struct RepositorySettings {
 struct AttributeValue {
   QString attribute;
   QString value;
+
+  friend bool operator==(const AttributeValue &,
+                         const AttributeValue &) = default;
 };
 
 // NAV-24: what the attributes section of the sidebar shows.
@@ -178,6 +181,10 @@ class Workspace : public QObject, public SyncHost {
   // The ID of the format of the open document, or an empty ID.
   Q_PROPERTY(
       QString documentFormat READ documentFormat NOTIFY documentChanged FINAL)
+  // The fragment of the link that opened the document, such as a heading, or
+  // an empty text.
+  Q_PROPERTY(QString documentFragment READ documentFragment NOTIFY
+                 documentChanged FINAL)
 
 public:
   // Opens a repository of `dataFolder`: the start repository, or else the
@@ -213,6 +220,12 @@ public:
   void setDocumentPath(const QString &path);
   [[nodiscard]] QString documentTitle() const;
   [[nodiscard]] QString documentFormat() const;
+  // LINK-06: opens the document at `path` as setDocumentPath() does. An open
+  // of the open document asks its view for `fragment` alone.
+  void openDocument(const QString &path, const QString &fragment);
+  // Each open and each close sets it. A view reads it at each new
+  // documentLoad().
+  [[nodiscard]] QString documentFragment() const;
   // The number of the open that shows the open document. Each open and each
   // close gives a new number. A read again, a save, a rename or a move keeps
   // it.
@@ -328,7 +341,8 @@ public:
   // The tags, the authors and the values of `keys` in the open repository.
   [[nodiscard]] QFuture<std::expected<AttributeContent, QString>>
   attributes(const QStringList &keys);
-  // At most `count` notes, the note opened last first.
+  // At most `count` documents, the document opened last first. The opens of
+  // documents that are gone do not count.
   [[nodiscard]] QFuture<std::expected<QList<IndexedDocument>, QString>>
   recentNotes(int count);
   [[nodiscard]] QFuture<std::expected<QList<IndexedDocument>, QString>>
@@ -367,8 +381,12 @@ Q_SIGNALS:
   // The open document changed: a new documentLoad() for another document or a
   // close, the same one when its path or its file changed.
   void documentChanged();
-  // The documents or the folders of the open repository changed.
-  void documentsChanged();
+  // The documents or the folders of the open repository changed: the
+  // documents at `paths`, or anything for no path. LST-07: a model keeps its
+  // rows for a change with paths.
+  void documentsChanged(const QStringList &paths);
+  // The open document shows `fragment`, which a link asked for.
+  void fragmentRequested(const QString &fragment);
   void binChanged();
   void failed(const QString &message);
   // A message that is not an error.
@@ -387,6 +405,7 @@ private:
   void start();
   // Also drops the answers of the opens on their way.
   void closeDocument();
+  void open(const QString &path, const QString &fragment);
   void reloadDocument(const QString &path);
   void finish(const std::expected<NotesChange, QString> &change);
   void show(const WorkerView &view);
@@ -406,6 +425,7 @@ private:
   QString m_documentPath;
   QString m_documentTitle;
   QString m_documentFormat;
+  QString m_documentFragment;
   // The number of the last open or close. An open with an older number is
   // dropped.
   int m_documentRequest = 0;

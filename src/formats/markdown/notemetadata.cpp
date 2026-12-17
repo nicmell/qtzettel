@@ -465,8 +465,14 @@ NoteMetadata readMetadata(const NoteSource &note,
   metadata.pinned = isTrue(frontmatter, u"pin");
   metadata.bookmarked =
       isTrue(frontmatter, u"bookmark") || isTrue(frontmatter, u"star");
-  metadata.links = linksOf(nodes);
   metadata.images = imagesOf(nodes);
+  metadata.links = linksOf(nodes);
+  // LST-06: an image that resolves to a document is a link to it.
+  for (const QString &image : std::as_const(metadata.images)) {
+    if (!hasUriScheme(image) && !metadata.links.contains(image)) {
+      metadata.links.append(image);
+    }
+  }
   metadata.text = bodyTextOf(blocks);
   const QList<qsizetype> wordEnds = wordEndsOf(metadata.text);
   metadata.words = static_cast<int>(wordEnds.size());

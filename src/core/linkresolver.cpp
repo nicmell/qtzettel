@@ -60,23 +60,27 @@ std::optional<QString> nearest(QStringList candidates, const QString &folder) {
 
 } // namespace
 
-LinkResolver::LinkResolver(const QList<LinkableNote> &notes) {
-  // The first note of a path or an ID in the order of the paths wins.
-  QList<LinkableNote> sorted = notes;
-  std::ranges::sort(sorted, {}, &LinkableNote::path);
-  for (const LinkableNote &note : std::as_const(sorted)) {
-    m_byPath.tryEmplace(comparisonKey(note.path), note.path);
-    m_byPath.tryEmplace(comparisonKey(withoutExtension(note.path)), note.path);
-    const QString name = nameOf(note.path);
-    m_byName.insert(comparisonKey(name), note.path);
-    if (const QStringView stem = FileNames::stemOf(name); stem != name) {
-      m_byName.insert(comparisonKey(stem), note.path);
+LinkResolver::LinkResolver(const QList<LinkableDocument> &documents) {
+  // The first document of a path or an ID in the order of the paths wins.
+  QList<LinkableDocument> sorted = documents;
+  std::ranges::sort(sorted, {}, &LinkableDocument::path);
+  for (const LinkableDocument &document : std::as_const(sorted)) {
+    m_byPath.tryEmplace(comparisonKey(document.path), document.path);
+    const QString name = nameOf(document.path);
+    m_byName.insert(comparisonKey(name), document.path);
+    // LST-05
+    if (document.isNote) {
+      m_byPath.tryEmplace(comparisonKey(withoutExtension(document.path)),
+                          document.path);
+      if (const QStringView stem = FileNames::stemOf(name); stem != name) {
+        m_byName.insert(comparisonKey(stem), document.path);
+      }
     }
-    if (!note.noteId.isEmpty()) {
-      m_byId.tryEmplace(comparisonKey(note.noteId), note.path);
+    if (!document.noteId.isEmpty()) {
+      m_byId.tryEmplace(comparisonKey(document.noteId), document.path);
     }
-    // LINK-05: each folder that holds the note, up to the root.
-    for (QString folder = parentOf(note.path);; folder = parentOf(folder)) {
+    // LINK-05: each folder that holds the document, up to the root.
+    for (QString folder = parentOf(document.path);; folder = parentOf(folder)) {
       m_folders.insert(comparisonKey(folder), folder);
       if (folder.isEmpty()) {
         break;
@@ -88,7 +92,7 @@ LinkResolver::LinkResolver(const QList<LinkableNote> &notes) {
 ResolvedLink LinkResolver::resolve(const LinkTarget &link) const {
   const QString raw = link.target.trimmed();
   if (hasUriScheme(raw)) {
-    return {.kind = LinkKind::Outside, .path = raw, .heading = {}};
+    return {.kind = LinkKind::Outside, .path = raw, .fragment = {}};
   }
   // LINK-09
   const QString decoded =
@@ -96,14 +100,14 @@ ResolvedLink LinkResolver::resolve(const LinkTarget &link) const {
   const QString folder = parentOf(link.notePath);
   // A file name can hold a #, so the whole target comes first.
   if (const std::optional<QString> note = noteFor(decoded, folder)) {
-    return {.kind = LinkKind::Note, .path = *note, .heading = {}};
+    return {.kind = LinkKind::Note, .path = *note, .fragment = {}};
   }
   const qsizetype hash = decoded.indexOf(u'#');
   if (hash < 0) {
     const std::optional<QString> known = folderFor(decoded, folder);
     return {.kind = known ? LinkKind::Folder : LinkKind::Invalid,
             .path = known.value_or(QString()),
-            .heading = {}};
+            .fragment = {}};
   }
   // LINK-06: a heading of a note, or of the note of the link for an empty
   // target.
@@ -113,9 +117,9 @@ ResolvedLink LinkResolver::resolve(const LinkTarget &link) const {
       target.isEmpty() ? std::optional<QString>(link.notePath)
                        : noteFor(target, folder);
   if (!note || (target.isEmpty() && heading.isEmpty())) {
-    return {.kind = LinkKind::Invalid, .path = {}, .heading = heading};
+    return {.kind = LinkKind::Invalid, .path = {}, .fragment = heading};
   }
-  return {.kind = LinkKind::Note, .path = *note, .heading = heading};
+  return {.kind = LinkKind::Note, .path = *note, .fragment = heading};
 }
 
 std::optional<QString> LinkResolver::folderFor(const QString &target,
