@@ -100,6 +100,7 @@ private Q_SLOTS:
   void saveDuringAScanUpdatesTheIndex();
   void expiryChangeKeepsTheBinItems();
   void pinOfTheSelectionChangesOnlyNotes();
+  void pinOfANoteThatIsNotValidTextNamesIt();
   void quitDuringWorkClosesTheConnectionsOnTheWorker();
   void pickerRefusesATargetInsideTheSources();
   void pickerSendsToTheRepositoryThatItShows();
@@ -413,6 +414,26 @@ void tst_Workspace::pinOfTheSelectionChangesOnlyNotes() {
   QCOMPARE(contentOf(data.filePath(*repository, u"paper.pdf"_s)),
            "%PDF-1.7\n"_ba);
   QCOMPARE(failures.count(), 1);
+}
+
+void tst_Workspace::pinOfANoteThatIsNotValidTextNamesIt() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"Latin.md"_s, "caf\xe9\n"));
+  Session session(data);
+  QSignalSpy failures(&session.workspace(), &Workspace::failed);
+  QTRY_COMPARE(pathsOf(session.notes()), QStringList{u"Latin.md"_s});
+
+  session.workspace().changeFrontmatter({u"Latin.md"_s},
+                                        {.key = u"pin"_s, .value = u"true"_s});
+
+  QTRY_COMPARE(failures.count(), 1);
+  QVERIFY2(failures.constFirst().constFirst().toString().contains(u"Latin.md"),
+           qPrintable(failures.constFirst().constFirst().toString()));
+  QCOMPARE(contentOf(data.filePath(*repository, u"Latin.md"_s)),
+           "caf\xe9\n"_ba);
 }
 
 void tst_Workspace::quitDuringWorkClosesTheConnectionsOnTheWorker() {

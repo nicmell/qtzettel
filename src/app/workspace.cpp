@@ -523,13 +523,13 @@ std::expected<NoteRead, QString> readText(const FileStore &store,
                   .earlier = {}};
 }
 
-// Refuses a note that a save cannot keep.
+// Refuses a note that a save cannot keep, with its path.
 std::expected<std::variant<FileStamp, ConflictCopy>, QString>
 saveText(FileStore &store, const QString &path, QStringView text,
          const NoteFile &file) {
   const auto bytes = encodeText(text, static_cast<const TextFile &>(file));
   if (!bytes) {
-    return std::unexpected(bytes.error());
+    return std::unexpected(Workspace::tr("%1: %2").arg(path, bytes.error()));
   }
   return store.save(path, *bytes, file.stamp);
 }
