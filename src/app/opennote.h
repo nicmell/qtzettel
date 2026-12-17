@@ -1,5 +1,6 @@
 #pragma once
 
+#include "notesession.h"
 #include "workspace.h"
 
 #include <QObject>
@@ -8,13 +9,13 @@
 #include <QStringList>
 #include <QtQmlIntegration/qqmlintegration.h>
 
-// NOTE-16: the open note of a workspace, with its counts, its ID and its tags,
-// and the actions on it.
+// NOTE-16: the note of a session, with its counts, its ID and its tags, and the
+// actions on it.
 class OpenNote : public QObject {
   Q_OBJECT
   QML_ELEMENT
-  Q_PROPERTY(Workspace *workspace READ workspace WRITE setWorkspace NOTIFY
-                 workspaceChanged REQUIRED FINAL)
+  Q_PROPERTY(NoteSession *session READ session WRITE setSession NOTIFY
+                 sessionChanged REQUIRED FINAL)
   Q_PROPERTY(QString path READ path NOTIFY changed FINAL)
   // NOTE-18
   Q_PROPERTY(QString noteId READ noteId NOTIFY changed FINAL)
@@ -29,8 +30,8 @@ class OpenNote : public QObject {
 public:
   explicit OpenNote(QObject *parent = nullptr);
 
-  [[nodiscard]] Workspace *workspace() const;
-  void setWorkspace(Workspace *workspace);
+  [[nodiscard]] NoteSession *session() const;
+  void setSession(NoteSession *session);
   [[nodiscard]] QString path() const;
   [[nodiscard]] QString noteId() const;
   [[nodiscard]] int words() const;
@@ -48,13 +49,14 @@ public:
   Q_INVOKABLE void searchTag(const QString &tag);
 
 Q_SIGNALS:
-  void workspaceChanged();
+  void sessionChanged();
   void changed();
   void failed(const QString &message);
 
 private:
-  // The metadata of the open note, or empty metadata.
+  // The metadata of the note, or empty metadata.
   [[nodiscard]] const NoteMetadata &metadata() const;
+  [[nodiscard]] Workspace *workspace() const;
 
-  QPointer<Workspace> m_workspace;
+  QPointer<NoteSession> m_session;
 };

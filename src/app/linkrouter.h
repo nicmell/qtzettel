@@ -1,5 +1,6 @@
 #pragma once
 
+#include "notesession.h"
 #include "workspace.h"
 
 #include <QObject>
@@ -9,21 +10,22 @@
 
 #include <optional>
 
-// Takes each link of the viewer. A note link resolves among the notes of the
-// open repository: a note opens, a heading of the open note shows, a folder
+// Takes each link of the note of a session. A note link resolves among the
+// notes of the open repository: a note opens, a heading of the note shows, a
+// folder
 // opens in the notes list, an outside link opens with the system, and a link
 // to no note offers to make the note.
 class LinkRouter : public QObject {
   Q_OBJECT
   QML_ELEMENT
-  Q_PROPERTY(Workspace *workspace READ workspace WRITE setWorkspace NOTIFY
-                 workspaceChanged REQUIRED FINAL)
+  Q_PROPERTY(NoteSession *session READ session WRITE setSession NOTIFY
+                 sessionChanged REQUIRED FINAL)
 
 public:
   explicit LinkRouter(QObject *parent = nullptr);
 
-  [[nodiscard]] Workspace *workspace() const;
-  void setWorkspace(Workspace *workspace);
+  [[nodiscard]] NoteSession *session() const;
+  void setSession(NoteSession *session);
 
   // Acts on `href`, a link of the rich text of the viewer.
   Q_INVOKABLE void activate(const QString &href);
@@ -37,7 +39,7 @@ public:
   Q_INVOKABLE void createNote(const QString &title);
 
 Q_SIGNALS:
-  void workspaceChanged();
+  void sessionChanged();
   // LINK-06 and LINK-08: a heading of the open note to show.
   void headingRequested(const QString &heading);
   // TOC-01: a line of the open note to show.
@@ -52,6 +54,8 @@ Q_SIGNALS:
   void failed(const QString &message);
 
 private:
+  // Follows the workspace of the session.
+  void takeWorkspace();
   void openTarget(const QString &target);
   void openNote(const QString &path, const QString &heading);
   void openOutside(const QString &target);
@@ -65,6 +69,7 @@ private:
     int load = 0;
   };
 
+  QPointer<NoteSession> m_session;
   QPointer<Workspace> m_workspace;
   std::optional<PendingHeading> m_pending;
 };

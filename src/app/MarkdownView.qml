@@ -10,7 +10,7 @@ import QtUiLib.Theme
 ListView {
     id: view
 
-    required property Workspace workspace
+    required property NoteSession session
     required property AppConfiguration configuration
     // VIEW-08: the factor of the size of the text, from 0.5 to 3.
     property real zoom: 1
@@ -109,7 +109,7 @@ ListView {
     model: NoteDocumentModel {
         id: document
 
-        workspace: view.workspace
+        session: view.session
         configuration: view.configuration
         shown: view.visible
         linkColor: view.maps.colors.colorLink
@@ -238,7 +238,7 @@ ListView {
     LinkRouter {
         id: router
 
-        workspace: view.workspace
+        session: view.session
         onLineRequested: line => view.showLine(line)
         onHeadingRequested: heading => view.showRow(document.rowForHeading(heading))
         onFootnoteRequested: number => view.showRow(document.rowForFootnote(number))

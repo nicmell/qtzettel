@@ -84,8 +84,10 @@ public:
   void setEndInput(std::function<void()> endInput);
 
   // From here, the saver saves `file`, the document of
-  // Workspace::documentLoad() `load`. It saves nothing for an empty path.
-  void setDocument(int load, const SavedFile &file);
+  // Workspace::documentLoad() `load`, whose writes `chain` holds. It saves
+  // nothing for an empty path.
+  void setDocument(int load, const SavedFile &file,
+                   std::shared_ptr<SaveChain> chain);
   // The owner took a read of its document, which holds `bytes`.
   void takeRead(const FileStamp &stamp, const QByteArray &bytes);
   // The owner changed its content. `modified` is false when the content went
@@ -106,8 +108,9 @@ public:
 Q_SIGNALS:
   void stateChanged();
   void conflictCopyChanged();
-  // The last save on its way came back.
-  void settled();
+  // The last save on its way came back. `wrote` is true when a save since the
+  // last settled() wrote the document.
+  void settled(bool wrote);
   // NOTE-20: a save went to a conflict copy, which the message names.
   void notified(const QString &message);
   void failed(const QString &message);
@@ -139,6 +142,8 @@ private:
   // The saves on their way, and the bytes of the last one.
   int m_saving = 0;
   QByteArray m_sentBytes;
+  // A save since the last settled() wrote the document.
+  bool m_wrote = false;
   // NOTE-20: the conflict copy that got the bytes of a save. It takes each
   // later save, so that a change that the owner made while that save was on
   // its way goes to the copy too.

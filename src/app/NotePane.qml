@@ -13,6 +13,8 @@ Page {
     required property AppConfiguration configuration
     required property bool showsBackButton
     required property bool showsRightPanelButton
+    // The open note, as the views of the pane and the right panel show it.
+    readonly property NoteSession session: noteSession
     readonly property MapTokens maps: Theme.maps as MapTokens
     // The first line of the editor when edit mode opened.
     property int editorLine: -1
@@ -193,10 +195,16 @@ Page {
         }
     }
 
+    NoteSession {
+        id: noteSession
+
+        workspace: pane.workspace
+    }
+
     OpenNote {
         id: openNote
 
-        workspace: pane.workspace
+        session: noteSession
         onFailed: message => pane.failed(message)
     }
 
@@ -204,6 +212,7 @@ Page {
         id: infoDialog
 
         workspace: pane.workspace
+        session: noteSession
         onRenameRequested: {
             renameDialog.name = openNote.editableName;
             renameDialog.open();
@@ -353,7 +362,7 @@ Page {
             MarkdownView {
                 id: markdown
 
-                workspace: pane.workspace
+                session: noteSession
                 configuration: pane.configuration
                 findText: findBar.visible && !editor.active ? findField.text : ""
                 onEditRequested: pane.setEditing(true)
@@ -366,6 +375,7 @@ Page {
                 id: editor
 
                 workspace: pane.workspace
+                session: noteSession
                 configuration: pane.configuration
                 onFailed: message => pane.failed(message)
                 onNotified: message => pane.notified(message)

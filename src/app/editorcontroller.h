@@ -3,6 +3,7 @@
 #include "appconfiguration.h"
 #include "documentsaver.h"
 #include "editoractions.h"
+#include "notesession.h"
 #include "textfile.h"
 #include "textops.h"
 #include "workspace.h"
@@ -19,14 +20,14 @@
 #include <expected>
 #include <optional>
 
-// NOTE-02 and EDIT-03: edit mode of the note pane. Puts the open note of the
-// workspace into a TextEdit, saves its changes on the worker of the workspace,
-// and keeps the cursor and the lock of each note.
+// NOTE-02 and EDIT-03: edit mode of the note pane. Puts the note of a session
+// into a TextEdit, saves its changes on the worker of the workspace, and keeps
+// the cursor and the lock of each note.
 class EditorController : public QObject {
   Q_OBJECT
   QML_ELEMENT
-  Q_PROPERTY(Workspace *workspace READ workspace WRITE setWorkspace NOTIFY
-                 workspaceChanged REQUIRED FINAL)
+  Q_PROPERTY(NoteSession *session READ session WRITE setSession NOTIFY
+                 sessionChanged REQUIRED FINAL)
   Q_PROPERTY(AppConfiguration *configuration READ configuration WRITE
                  setConfiguration NOTIFY configurationChanged REQUIRED FINAL)
   // The TextEdit or the TextArea that shows the text.
@@ -40,7 +41,8 @@ class EditorController : public QObject {
   Q_PROPERTY(
       bool locked READ isLocked WRITE setLocked NOTIFY lockedChanged FINAL)
   // The text takes no change: the note is locked, its last save went to a
-  // conflict copy, or the editor cannot keep its text.
+  // conflict copy, the editor cannot keep its text, or the read of the next
+  // note is on its way.
   Q_PROPERTY(bool readOnly READ isReadOnly NOTIFY readOnlyChanged FINAL)
   // NOTE-20: in the state Conflict, the file that got the text.
   Q_PROPERTY(QString conflictCopy READ conflictCopy NOTIFY stateChanged FINAL)
@@ -52,8 +54,8 @@ class EditorController : public QObject {
 public:
   explicit EditorController(QObject *parent = nullptr);
 
-  [[nodiscard]] Workspace *workspace() const;
-  void setWorkspace(Workspace *workspace);
+  [[nodiscard]] NoteSession *session() const;
+  void setSession(NoteSession *session);
   [[nodiscard]] AppConfiguration *configuration() const;
   void setConfiguration(AppConfiguration *configuration);
   [[nodiscard]] QQuickItem *editor() const;
@@ -108,7 +110,7 @@ public:
   Q_INVOKABLE [[nodiscard]] int positionOfLine(int line) const;
 
 Q_SIGNALS:
-  void workspaceChanged();
+  void sessionChanged();
   void configurationChanged();
   void editorChanged();
   void activeChanged();
@@ -123,6 +125,8 @@ Q_SIGNALS:
   void failed(const QString &message);
 
 private:
+  // Follows the workspace of the session.
+  void takeWorkspace();
   void takeNote();
   void follow();
   void load(const NoteContent &note);
@@ -148,7 +152,11 @@ private:
   [[nodiscard]] QString text() const;
   [[nodiscard]] bool differsFrom(const QString &text) const;
   [[nodiscard]] bool keepsTheText() const;
+  // True between a documentChanged of another document and the end of its
+  // read.
+  [[nodiscard]] bool isReading() const;
 
+  QPointer<NoteSession> m_session;
   QPointer<Workspace> m_workspace;
   QPointer<AppConfiguration> m_configuration;
   QPointer<QQuickItem> m_editor;

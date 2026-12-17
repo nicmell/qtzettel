@@ -2,6 +2,7 @@
 #include "appdata.h"
 #include "editorcontroller.h"
 #include "noteformats.h"
+#include "notesession.h"
 #include "testhelpers.h"
 #include "workspace.h"
 
@@ -37,12 +38,14 @@ public:
     m_configuration.setAutoSavePause(20);
     m_component.setData("import QtQuick\nTextEdit {}"_ba, QUrl());
     m_text.reset(qobject_cast<QQuickItem *>(m_component.create()));
-    m_controller.setWorkspace(&m_workspace);
+    m_session.setWorkspace(&m_workspace);
+    m_controller.setSession(&m_session);
     m_controller.setConfiguration(&m_configuration);
     m_controller.setEditor(m_text.get());
   }
 
   Workspace &workspace() { return m_workspace; }
+  NoteSession &session() { return m_session; }
   AppConfiguration &configuration() { return m_configuration; }
   EditorController &controller() { return m_controller; }
   [[nodiscard]] QQuickItem *text() const { return m_text.get(); }
@@ -54,8 +57,7 @@ public:
       return false;
     }
     m_workspace.setDocumentPath(path);
-    if (!QTest::qWaitFor(
-            [this, &path] { return m_workspace.documentPath() == path; })) {
+    if (!QTest::qWaitFor([this, &path] { return m_session.path() == path; })) {
       return false;
     }
     m_controller.setActive(true);
@@ -75,6 +77,7 @@ public:
 private:
   Workspace m_workspace;
   AppConfiguration m_configuration;
+  NoteSession m_session;
   QQmlEngine m_engine;
   QQmlComponent m_component{&m_engine};
   std::unique_ptr<QQuickItem> m_text;
@@ -122,6 +125,7 @@ private Q_SLOTS:
   void textTypedBeforeARenameGoesToTheNewName();
   void textTypedBeforeAMoveGoesWithTheNote();
   void conflictCopyOfALeftNoteShowsAMessage();
+  void keyTypedDuringTheReadStaysOutOfTheNewNote();
   void largeNoteDrawsOnlyTheLinesThatShow();
 };
 
@@ -142,7 +146,7 @@ void tst_EditorController::saveAfterASyncChangeMakesAConflictCopy() {
                    thursdayMorning().addDays(1)));
   // As a sync does, the workspace reads the note again.
   editing.workspace().refresh();
-  QTRY_COMPARE(editing.workspace().noteText(), u"theirs\n"_s);
+  QTRY_COMPARE(editing.session().text(), u"theirs\n"_s);
 
   editing.controller().save();
 
@@ -370,7 +374,7 @@ void tst_EditorController::textTypedDuringAConflictingSaveIsSaved() {
   QVERIFY(data.put(*repository, u"note.md"_s, "theirs\n",
                    thursdayMorning().addDays(1)));
   editing.workspace().refresh();
-  QTRY_COMPARE(editing.workspace().noteText(), u"theirs\n"_s);
+  QTRY_COMPARE(editing.session().text(), u"theirs\n"_s);
   editing.controller().save();
   // While the save is on its way.
   QVERIFY(editing.type(0, u"more "_s));
@@ -477,7 +481,7 @@ void tst_EditorController::conflictCopyOfALeftNoteShowsAMessage() {
   QVERIFY(data.put(*repository, u"note.md"_s, "theirs\n",
                    thursdayMorning().addDays(1)));
   editing.workspace().refresh();
-  QTRY_COMPARE(editing.workspace().noteText(), u"theirs\n"_s);
+  QTRY_COMPARE(editing.session().text(), u"theirs\n"_s);
   QSignalSpy messages(&editing.controller(), &EditorController::notified);
 
   editing.workspace().setDocumentPath(u"other.md"_s);
@@ -489,6 +493,40 @@ void tst_EditorController::conflictCopyOfALeftNoteShowsAMessage() {
   QCOMPARE(messages.count(), 1);
   QVERIFY(messages.constFirst().constFirst().toString().contains(
       copies.constFirst()));
+}
+
+void tst_EditorController::keyTypedDuringTheReadStaysOutOfTheNewNote() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "first\n"));
+  QVERIFY(data.put(*repository, u"b.md"_s, "second\n"));
+  Editing editing(data);
+  // Edit mode stays on when b.md opens.
+  editing.configuration().setOpensInEditMode(true);
+  QVERIFY(editing.open(u"a.md"_s));
+  QTRY_COMPARE(editing.shown(), u"first\n"_s);
+  const QObject receiver;
+  bool typed = false;
+  // The key comes after the signal of the open of b.md, before the end of
+  // its read.
+  QObject::connect(&editing.workspace(), &Workspace::documentChanged, &receiver,
+                   [&editing, &typed] {
+                     if (!typed &&
+                         editing.workspace().documentPath() == u"b.md"_s) {
+                       typed = editing.type(0, u"key "_s);
+                     }
+                   });
+
+  editing.workspace().setDocumentPath(u"b.md"_s);
+
+  QTRY_VERIFY(typed);
+  QTRY_COMPARE(contentOf(data.filePath(*repository, u"a.md"_s)),
+               "key first\n"_ba);
+  QVERIFY(workerIsIdle(editing.workspace()));
+  QCOMPARE(contentOf(data.filePath(*repository, u"b.md"_s)), "second\n"_ba);
+  QCOMPARE(conflictCopiesIn(data, *repository), QStringList());
 }
 
 void tst_EditorController::largeNoteDrawsOnlyTheLinesThatShow() {

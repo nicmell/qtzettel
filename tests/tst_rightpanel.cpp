@@ -1,6 +1,7 @@
 #include "appdata.h"
 #include "noteformats.h"
 #include "notelinkmodels.h"
+#include "notesession.h"
 #include "opennote.h"
 #include "testhelpers.h"
 #include "workspace.h"
@@ -20,7 +21,8 @@ class Panel {
 public:
   explicit Panel(const AppData &data)
       : m_workspace(data.path(), noteFormats(), thursdayMorning) {
-    m_note.setWorkspace(&m_workspace);
+    m_session.setWorkspace(&m_workspace);
+    m_note.setSession(&m_session);
     m_backlinks.setWorkspace(&m_workspace);
   }
 
@@ -35,12 +37,12 @@ public:
       return false;
     }
     m_workspace.setDocumentPath(path);
-    return QTest::qWaitFor(
-        [this, &path] { return m_workspace.documentPath() == path; });
+    return QTest::qWaitFor([this, &path] { return m_session.path() == path; });
   }
 
 private:
   Workspace m_workspace;
+  NoteSession m_session;
   OpenNote m_note;
   BacklinkModel m_backlinks;
   QAbstractItemModelTester m_tester{&m_backlinks};

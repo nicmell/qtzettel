@@ -2,21 +2,20 @@
 
 OutlineModel::OutlineModel(QObject *parent) : QAbstractListModel(parent) {}
 
-Workspace *OutlineModel::workspace() const { return m_workspace; }
+NoteSession *OutlineModel::session() const { return m_session; }
 
-void OutlineModel::setWorkspace(Workspace *workspace) {
-  if (workspace == m_workspace) {
+void OutlineModel::setSession(NoteSession *session) {
+  if (session == m_session) {
     return;
   }
-  if (m_workspace) {
-    disconnect(m_workspace, nullptr, this, nullptr);
+  if (m_session) {
+    disconnect(m_session, nullptr, this, nullptr);
   }
-  m_workspace = workspace;
-  if (m_workspace) {
-    connect(m_workspace, &Workspace::documentChanged, this,
-            &OutlineModel::load);
+  m_session = session;
+  if (m_session) {
+    connect(m_session, &NoteSession::noteChanged, this, &OutlineModel::load);
   }
-  Q_EMIT workspaceChanged();
+  Q_EMIT sessionChanged();
   load();
 }
 
@@ -49,7 +48,7 @@ QHash<int, QByteArray> OutlineModel::roleNames() const {
 
 void OutlineModel::load() {
   beginResetModel();
-  m_headings = m_workspace ? m_workspace->note().metadata.headings
-                           : QList<NoteHeading>();
+  m_headings =
+      m_session ? m_session->note().metadata.headings : QList<NoteHeading>();
   endResetModel();
 }

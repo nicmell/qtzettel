@@ -136,8 +136,10 @@ EditorController::EditorController(QObject *parent) : QObject(parent) {
           &EditorController::stateChanged);
   connect(&m_saver, &DocumentSaver::conflictCopyChanged, this,
           &EditorController::readOnlyChanged);
-  connect(&m_saver, &DocumentSaver::settled, this, [this] {
-    if (m_active) {
+  // After a write, the note of the session is older than the write until the
+  // read that documentChanged starts.
+  connect(&m_saver, &DocumentSaver::settled, this, [this](bool wrote) {
+    if (m_active && !wrote) {
       follow();
     }
   });
@@ -156,9 +158,28 @@ EditorController::EditorController(QObject *parent) : QObject(parent) {
   }
 }
 
-Workspace *EditorController::workspace() const { return m_workspace; }
+NoteSession *EditorController::session() const { return m_session; }
 
-void EditorController::setWorkspace(Workspace *workspace) {
+void EditorController::setSession(NoteSession *session) {
+  if (session == m_session) {
+    return;
+  }
+  if (m_session) {
+    disconnect(m_session, nullptr, this, nullptr);
+  }
+  m_session = session;
+  if (m_session) {
+    connect(m_session, &NoteSession::noteChanged, this,
+            &EditorController::takeNote);
+    connect(m_session, &NoteSession::workspaceChanged, this,
+            &EditorController::takeWorkspace);
+  }
+  takeWorkspace();
+  Q_EMIT sessionChanged();
+}
+
+void EditorController::takeWorkspace() {
+  Workspace *workspace = m_session ? m_session->workspace() : nullptr;
   if (workspace == m_workspace) {
     return;
   }
@@ -166,19 +187,16 @@ void EditorController::setWorkspace(Workspace *workspace) {
     disconnect(m_workspace, nullptr, this, nullptr);
   }
   m_workspace = workspace;
-  // Before the connections of the controller: the saver saves the text of the
-  // note that the editor leaves before takeNote() puts in the next one.
   m_saver.setWorkspace(workspace);
   if (m_workspace) {
     connect(m_workspace, &Workspace::documentChanged, this,
-            &EditorController::takeNote);
+            &EditorController::readOnlyChanged);
     connect(m_workspace, &Workspace::aboutToChangeDocument, this, [this] {
       if (m_active) {
         storeState();
       }
     });
   }
-  Q_EMIT workspaceChanged();
 }
 
 AppConfiguration *EditorController::configuration() const {
@@ -222,7 +240,7 @@ void EditorController::setEditor(QQuickItem *editor) {
             });
   }
   m_textFile = {};
-  m_saver.setDocument(-1, {});
+  m_saver.setDocument(-1, {}, std::make_shared<SaveChain>());
   Q_EMIT editorChanged();
 }
 
@@ -262,7 +280,8 @@ void EditorController::setLocked(bool locked) {
 }
 
 bool EditorController::isReadOnly() const {
-  return m_locked || !m_saver.conflictCopy().isEmpty() || !keepsTheText();
+  return m_locked || !m_saver.conflictCopy().isEmpty() || !keepsTheText() ||
+         isReading();
 }
 
 QString EditorController::conflictCopy() const {
@@ -479,15 +498,17 @@ int EditorController::positionOfLine(int line) const {
 }
 
 void EditorController::takeNote() {
-  const NoteContent &note = m_workspace->note();
+  Q_EMIT readOnlyChanged();
   // A read again, a save, a rename or a move. The saver took the path.
-  if (m_workspace->documentLoad() == m_saver.load()) {
+  if (m_session->load() == m_saver.load()) {
     if (m_active) {
       follow();
     }
     return;
   }
-  // The saver saved the text that the user typed after the last leave.
+  // The text that the user typed during the read goes to the note that showed.
+  m_saver.save();
+  const NoteContent &note = m_session->note();
   const bool edit = !note.path.isEmpty() &&
                     (note.path == m_copyToOpen ||
                      (m_configuration && m_configuration->opensInEditMode()));
@@ -500,11 +521,11 @@ void EditorController::takeNote() {
 }
 
 void EditorController::follow() {
-  if (!m_workspace || !m_document) {
+  if (!m_session || !m_document) {
     return;
   }
-  const NoteContent &note = m_workspace->note();
-  if (m_workspace->documentLoad() != m_saver.load()) {
+  const NoteContent &note = m_session->note();
+  if (m_session->load() != m_saver.load()) {
     load(note);
     return;
   }
@@ -526,12 +547,12 @@ void EditorController::follow() {
 
 void EditorController::load(const NoteContent &note) {
   m_textFile = static_cast<const TextFile &>(note.file);
-  m_saver.setDocument(
-      m_workspace->documentLoad(),
-      {.repository = QUuid::fromString(m_workspace->repositoryId()),
-       .path = note.path,
-       .stamp = note.file.stamp,
-       .bytes = note.bytes});
+  m_saver.setDocument(m_session->load(),
+                      {.repository = m_session->repository(),
+                       .path = note.path,
+                       .stamp = note.file.stamp,
+                       .bytes = note.bytes},
+                      m_session->chain());
   m_locked = note.editor.locked;
   putText(note.text);
   if (m_configuration) {
@@ -642,10 +663,10 @@ void EditorController::addLinkedNote(const QString &title,
 void EditorController::storeState() {
   // The state of a note of another repository went before the switch.
   const SavedFile &note = m_saver.file();
-  if (m_workspace && !note.path.isEmpty() &&
+  if (m_session && m_workspace && !note.path.isEmpty() &&
       note.repository == QUuid::fromString(m_workspace->repositoryId())) {
-    m_workspace->setEditorState(
-        note.path, {.cursor = cursorPosition(), .locked = m_locked});
+    m_session->setEditorState(note.path,
+                              {.cursor = cursorPosition(), .locked = m_locked});
   }
 }
 
@@ -733,4 +754,9 @@ bool EditorController::differsFrom(const QString &text) const {
 
 bool EditorController::keepsTheText() const {
   return m_textFile.lossless && m_exact;
+}
+
+bool EditorController::isReading() const {
+  return m_session && m_workspace &&
+         m_workspace->documentLoad() != m_session->load();
 }

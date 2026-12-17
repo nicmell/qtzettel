@@ -51,31 +51,6 @@ struct FolderContent {
   QList<FolderEntry> files;
 };
 
-// The read of a note: how its bytes give its text, and the stamp that a save
-// checks.
-struct NoteFile : TextFile {
-  FileStamp stamp;
-};
-
-// A note as the note pane shows it.
-struct NoteContent {
-  QString path;
-  QString text;
-  // The read of the file, with the stamp that a save checks.
-  NoteFile file;
-  QByteArray bytes;
-  NoteMetadata metadata;
-  // NOTE-12: the opens of the note, with this one.
-  int openCount = 0;
-  // The notes that a link of the note can name, at the read.
-  LinkResolver links{QList<LinkableNote>()};
-  // VIEW-14: each image source of the note with no URI scheme, and the path of
-  // its file in the repository, or an empty path for a missing file.
-  QHash<QString, QString> images;
-  // EDIT-02: what edit mode kept of the note.
-  EditorState editor;
-};
-
 // NAV-04 and NAV-14: notes and folders of the open repository that go to a
 // folder of a repository.
 struct Transfer {
@@ -200,7 +175,9 @@ class Workspace : public QObject, public SyncHost {
                  documentChanged FINAL)
   Q_PROPERTY(
       QString documentTitle READ documentTitle NOTIFY documentChanged FINAL)
-  Q_PROPERTY(QString noteText READ noteText NOTIFY documentChanged FINAL)
+  // The ID of the format of the open document, or an empty ID.
+  Q_PROPERTY(
+      QString documentFormat READ documentFormat NOTIFY documentChanged FINAL)
 
 public:
   // Opens a repository of `dataFolder`: the start repository, or else the
@@ -230,14 +207,12 @@ public:
   // Relative to the root of the repository, and empty for the root.
   [[nodiscard]] QString folder() const;
   void setFolder(const QString &folder);
-  // Empty while no document is open. The new document shows when its read
-  // ends, and an empty path closes the document.
+  // Empty while no document is open. The new document shows when the read of
+  // its index row ends, and an empty path closes the document.
   [[nodiscard]] QString documentPath() const;
   void setDocumentPath(const QString &path);
   [[nodiscard]] QString documentTitle() const;
-  [[nodiscard]] QString noteText() const;
-  // The open note, or an empty note.
-  [[nodiscard]] const NoteContent &note() const;
+  [[nodiscard]] QString documentFormat() const;
   // The number of the open that shows the open document. Each open and each
   // close gives a new number. A read again, a save, a rename or a move keeps
   // it.
@@ -270,14 +245,6 @@ public:
   void rename(const Renaming &renaming);
   // NAV-15
   void moveToBin(const QStringList &paths);
-  // VIEW-02: turns the task mark on `line` of the open note as it shows, and
-  // saves the note with the stamp of that read. A note that changed outside
-  // the app after its read keeps the change, and the turn goes to a conflict
-  // copy. A note that the app read again after it keeps the change too, and
-  // the tap fails and shows that read.
-  void toggleTask(int line);
-  // EDIT-02
-  void setEditorState(const QString &path, EditorState state);
   // NAV-16: sets or clears `mark` in each note.
   void setMark(const QStringList &paths, Mark mark, bool marked);
   void transfer(const Transfer &transfer);
@@ -394,6 +361,8 @@ Q_SIGNALS:
   void binExpiryDaysChanged();
   void repositoriesChanged();
   void folderChanged();
+  // The open document changed: a new documentLoad() for another document or a
+  // close, the same one when its path or its file changed.
   void documentChanged();
   // The documents or the folders of the open repository changed.
   void documentsChanged();
@@ -413,10 +382,9 @@ private:
   queueWork(QUuid repository, std::function<void(DocumentWork &)> task);
   QFuture<void> queueAppWork(std::function<void(const AppPaths &)> task);
   void start();
-  void showNote(const NoteContent &note);
   // Also drops the answers of the opens on their way.
-  void closeNote();
-  void reloadNote(const QString &path);
+  void closeDocument();
+  void reloadDocument(const QString &path);
   void finish(const std::expected<NotesChange, QString> &change);
   void show(const WorkerView &view);
   // Shows `view`, and gives its error to the caller only.
@@ -432,10 +400,12 @@ private:
   std::optional<QUuid> m_startRepository;
   Repository m_repository;
   QString m_folder;
-  NoteContent m_note;
+  QString m_documentPath;
+  QString m_documentTitle;
+  QString m_documentFormat;
   // The number of the last open or close. An open with an older number is
   // dropped.
   int m_documentRequest = 0;
-  // The number of the open or the close that m_note comes from.
+  // The number of the open or the close that m_documentPath comes from.
   int m_documentLoad = 0;
 };

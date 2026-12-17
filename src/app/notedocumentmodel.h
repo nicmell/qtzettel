@@ -4,8 +4,8 @@
 #include "frontmatter.h"
 #include "markdowndocument.h"
 #include "notemetadata.h"
+#include "notesession.h"
 #include "richtextwriter.h"
-#include "workspace.h"
 
 #include <QAbstractListModel>
 #include <QByteArray>
@@ -22,15 +22,15 @@
 
 #include <vector>
 
-// D3: the open note of a workspace in view mode, with one row for each block
+// D3: the note of a session in view mode, with one row for each block
 // that the view draws. A row inside a list or a quote has the depths of both. A
 // text row gives its content as rich text, in which each link is an `a` tag.
 class NoteDocumentModel : public QAbstractListModel {
   Q_OBJECT
   QML_ELEMENT
   Q_CLASSINFO("RegisterEnumClassesUnscoped", "false")
-  Q_PROPERTY(Workspace *workspace READ workspace WRITE setWorkspace NOTIFY
-                 workspaceChanged REQUIRED FINAL)
+  Q_PROPERTY(NoteSession *session READ session WRITE setSession NOTIFY
+                 sessionChanged REQUIRED FINAL)
   Q_PROPERTY(AppConfiguration *configuration READ configuration WRITE
                  setConfiguration NOTIFY configurationChanged REQUIRED FINAL)
   // False while the view of the rows is hidden: a change of the note then
@@ -116,8 +116,8 @@ public:
 
   explicit NoteDocumentModel(QObject *parent = nullptr);
 
-  [[nodiscard]] Workspace *workspace() const;
-  void setWorkspace(Workspace *workspace);
+  [[nodiscard]] NoteSession *session() const;
+  void setSession(NoteSession *session);
   [[nodiscard]] AppConfiguration *configuration() const;
   void setConfiguration(AppConfiguration *configuration);
   [[nodiscard]] bool shown() const;
@@ -169,7 +169,7 @@ public:
   [[nodiscard]] QHash<int, QByteArray> roleNames() const override;
 
 Q_SIGNALS:
-  void workspaceChanged();
+  void sessionChanged();
   void configurationChanged();
   void shownChanged();
   void colorsChanged();
@@ -254,9 +254,9 @@ private:
   [[nodiscard]] int rowOf(int number, int Row::*first, int Row::*count) const;
   [[nodiscard]] QString contentsHtml() const;
 
-  QPointer<Workspace> m_workspace;
+  QPointer<NoteSession> m_session;
   QPointer<AppConfiguration> m_configuration;
-  // The Workspace::documentLoad() of the rows.
+  // The NoteSession::load() of the rows.
   int m_documentLoad = -1;
   bool m_shown = true;
   // True when the rows wait for the view to show.

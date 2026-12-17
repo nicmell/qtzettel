@@ -12,6 +12,7 @@ Item {
     id: noteEditor
 
     required property Workspace workspace
+    required property NoteSession session
     required property AppConfiguration configuration
     // True in edit mode.
     property alias active: controller.active
@@ -178,7 +179,7 @@ Item {
     EditorController {
         id: controller
 
-        workspace: noteEditor.workspace
+        session: noteEditor.session
         configuration: noteEditor.configuration
         editor: sourceText
         onFailed: message => noteEditor.failed(message)
@@ -189,7 +190,7 @@ Item {
     LinkRouter {
         id: router
 
-        workspace: noteEditor.workspace
+        session: noteEditor.session
         onFailed: message => noteEditor.failed(message)
     }
 

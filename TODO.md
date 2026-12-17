@@ -70,7 +70,7 @@ starts.
   - [x] Step 36: index version 4
 - [ ] Phase 12: Markdown module and shell (`plans/phase-12-markdown-module.md`)
   - [x] Step 37: Markdown without QML
-  - [ ] Step 38: `Workspace` without the note
+  - [x] Step 38: `Workspace` without the note
   - [ ] Step 39: modules and shell
 - [ ] Phase 13: CSV data (`plans/phase-13-csv-data.md`)
   - [ ] Step 40: reader and detector

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "notemetadata.h"
-#include "workspace.h"
+#include "notesession.h"
 
 #include <QAbstractListModel>
 #include <QByteArray>
@@ -12,13 +12,13 @@
 #include <QVariant>
 #include <QtQmlIntegration/qqmlintegration.h>
 
-// NAV-27: the headings of the open note of a workspace. NAV-28: a code block
+// NAV-27: the headings of the note of a session. NAV-28: a code block
 // holds none.
 class OutlineModel : public QAbstractListModel {
   Q_OBJECT
   QML_ELEMENT
-  Q_PROPERTY(Workspace *workspace READ workspace WRITE setWorkspace NOTIFY
-                 workspaceChanged REQUIRED FINAL)
+  Q_PROPERTY(NoteSession *session READ session WRITE setSession NOTIFY
+                 sessionChanged REQUIRED FINAL)
 
 public:
   enum Role {
@@ -31,8 +31,8 @@ public:
 
   explicit OutlineModel(QObject *parent = nullptr);
 
-  [[nodiscard]] Workspace *workspace() const;
-  void setWorkspace(Workspace *workspace);
+  [[nodiscard]] NoteSession *session() const;
+  void setSession(NoteSession *session);
 
   [[nodiscard]] int rowCount(const QModelIndex &parent = {}) const override;
   [[nodiscard]] QVariant data(const QModelIndex &index,
@@ -40,11 +40,11 @@ public:
   [[nodiscard]] QHash<int, QByteArray> roleNames() const override;
 
 Q_SIGNALS:
-  void workspaceChanged();
+  void sessionChanged();
 
 private:
   void load();
 
-  QPointer<Workspace> m_workspace;
+  QPointer<NoteSession> m_session;
   QList<NoteHeading> m_headings;
 };

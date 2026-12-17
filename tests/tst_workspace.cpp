@@ -6,6 +6,7 @@
 #include "destinationmodel.h"
 #include "noteformats.h"
 #include "notelistmodel.h"
+#include "notesession.h"
 #include "testhelpers.h"
 #include "workspace.h"
 
@@ -227,6 +228,8 @@ void tst_Workspace::renameOfAFolderKeepsTheOpenNote() {
   QVERIFY2(repository, errorOf(repository).constData());
   QVERIFY(data.put(*repository, u"Projects/plan.md"_s, "# Plan\n\nSteps\n"));
   Session session(data);
+  NoteSession note;
+  note.setWorkspace(&session.workspace());
   QTRY_COMPARE(pathsOf(session.notes()), QStringList{u"Projects"_s});
   session.workspace().setDocumentPath(u"Projects/plan.md"_s);
   QTRY_COMPARE(session.workspace().documentPath(), u"Projects/plan.md"_s);
@@ -235,7 +238,7 @@ void tst_Workspace::renameOfAFolderKeepsTheOpenNote() {
 
   QTRY_COMPARE(pathsOf(session.notes()), QStringList{u"Work"_s});
   QCOMPARE(session.workspace().documentPath(), u"Work/plan.md"_s);
-  QCOMPARE(session.workspace().noteText(), u"# Plan\n\nSteps\n"_s);
+  QTRY_COMPARE(note.text(), u"# Plan\n\nSteps\n"_s);
 }
 
 void tst_Workspace::fleetingNoteGetsANameFromTheClock() {

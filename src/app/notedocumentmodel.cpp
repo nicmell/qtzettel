@@ -376,21 +376,21 @@ NoteDocumentModel::NoteDocumentModel(QObject *parent)
   m_context.codeFamily = ::codeFont().family();
 }
 
-Workspace *NoteDocumentModel::workspace() const { return m_workspace; }
+NoteSession *NoteDocumentModel::session() const { return m_session; }
 
-void NoteDocumentModel::setWorkspace(Workspace *workspace) {
-  if (workspace == m_workspace) {
+void NoteDocumentModel::setSession(NoteSession *session) {
+  if (session == m_session) {
     return;
   }
-  if (m_workspace) {
-    disconnect(m_workspace, nullptr, this, nullptr);
+  if (m_session) {
+    disconnect(m_session, nullptr, this, nullptr);
   }
-  m_workspace = workspace;
-  if (m_workspace) {
-    connect(m_workspace, &Workspace::documentChanged, this,
+  m_session = session;
+  if (m_session) {
+    connect(m_session, &NoteSession::noteChanged, this,
             &NoteDocumentModel::rebuild);
   }
-  Q_EMIT workspaceChanged();
+  Q_EMIT sessionChanged();
   rebuild();
 }
 
@@ -508,9 +508,9 @@ void NoteDocumentModel::findNext() { moveCurrentMatch(1); }
 void NoteDocumentModel::findPrevious() { moveCurrentMatch(-1); }
 
 void NoteDocumentModel::toggleTask(int row) {
-  if (m_workspace && row >= 0 && row < rowCount() &&
+  if (m_session && row >= 0 && row < rowCount() &&
       rowAt(row).task != Task::None) {
-    m_workspace->toggleTask(rowAt(row).taskLine);
+    m_session->toggleTask(rowAt(row).taskLine);
   }
 }
 
@@ -647,8 +647,8 @@ void NoteDocumentModel::rebuild() {
   m_stale = false;
   std::vector<Row> rows;
   QList<NoteHeading> headings;
-  const QString path = m_workspace ? m_workspace->documentPath() : QString();
-  const int load = m_workspace ? m_workspace->documentLoad() : -1;
+  const QString path = m_session ? m_session->path() : QString();
+  const int load = m_session ? m_session->load() : -1;
   const bool sameNote = load == m_documentLoad;
   if (!sameNote) {
     m_context.shownSpoilers.clear();
@@ -656,7 +656,7 @@ void NoteDocumentModel::rebuild() {
   m_documentLoad = load;
   m_context.notePath = path;
   if (!path.isEmpty()) {
-    const NoteContent &note = m_workspace->note();
+    const NoteContent &note = m_session->note();
     const MarkdownDocument document = MarkdownParser::parse(
         note.text, m_configuration && !m_configuration->inlineMath()
                        ? InlineMath::Off
@@ -679,11 +679,13 @@ void NoteDocumentModel::rebuild() {
 
 void NoteDocumentModel::takeNote(const NoteContent &note,
                                  const Frontmatter &frontmatter) {
+  const Workspace *workspace = m_session->workspace();
   m_context.links = note.links;
   m_context.imageFiles.clear();
   for (const auto [source, file] : note.images.asKeyValueRange()) {
-    m_context.imageFiles.insert(
-        source, file.isEmpty() ? QUrl() : m_workspace->fileUrl(file));
+    m_context.imageFiles.insert(source, file.isEmpty() || workspace == nullptr
+                                            ? QUrl()
+                                            : workspace->fileUrl(file));
   }
   m_context.variables = {.frontmatter = frontmatter,
                          .id = note.metadata.noteId,
@@ -692,7 +694,8 @@ void NoteDocumentModel::takeNote(const NoteContent &note,
                          .modified = note.file.stamp.modified,
                          .openCount = note.openCount,
                          .words = note.metadata.words,
-                         .now = m_workspace->now()};
+                         .now = workspace != nullptr ? workspace->now()
+                                                     : QDateTime()};
 }
 
 void NoteDocumentModel::setColor(QColor RichTextColors::*color,

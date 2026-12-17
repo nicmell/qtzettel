@@ -159,8 +159,10 @@ bool openNote(Screen screen, const QString &path) {
   }
   workspace.setDocumentPath(path);
   auto *view = named(screen, u"markdownView"_s);
-  return view != nullptr && QTest::qWaitFor([&workspace, view, &path] {
-           return workspace.documentPath() == path &&
+  const NoteSession *session = screen.app->session();
+  return view != nullptr && session != nullptr &&
+         QTest::qWaitFor([session, view, &path] {
+           return session->path() == path &&
                   view->property("count").toInt() > 0;
          });
 }

@@ -12,6 +12,7 @@ Item {
     id: panel
 
     required property Workspace workspace
+    required property NoteSession session
     readonly property MapTokens maps: Theme.maps as MapTokens
 
     // NAV-27: a line of the open note to show.
@@ -25,7 +26,7 @@ Item {
     OpenNote {
         id: openNote
 
-        workspace: panel.workspace
+        session: panel.session
         onFailed: message => panel.failed(message)
     }
 
@@ -64,7 +65,7 @@ Item {
                 objectName: "outlineList"
                 emptyText: qsTr("No headings")
                 model: OutlineModel {
-                    workspace: panel.workspace
+                    session: panel.session
                 }
 
                 delegate: ItemDelegate {

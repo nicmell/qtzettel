@@ -10,6 +10,7 @@
 #include "gitlibrary.h"
 #include "notedocumentmodel.h"
 #include "noteformats.h"
+#include "notesession.h"
 #include "repository.h"
 #include "repositoryregistry.h"
 #include "searchquery.h"
@@ -221,8 +222,10 @@ bool measureLargeNote(const BenchData &data) {
   {
     Workspace workspace(data.path(), noteFormats(),
                         [] { return QDateTime::currentDateTime(); });
+    NoteSession session;
+    session.setWorkspace(&workspace);
     NoteDocumentModel model;
-    model.setWorkspace(&workspace);
+    model.setSession(&session);
     model.setShown(true);
     QSignalSpy rebuilt(&model, &NoteDocumentModel::rowsRebuilt);
     if (!QTest::qWaitFor(

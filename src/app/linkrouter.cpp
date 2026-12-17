@@ -35,9 +35,28 @@ QString titleOf(const QString &target, const FormatRegistry &formats) {
 
 LinkRouter::LinkRouter(QObject *parent) : QObject(parent) {}
 
-Workspace *LinkRouter::workspace() const { return m_workspace; }
+NoteSession *LinkRouter::session() const { return m_session; }
 
-void LinkRouter::setWorkspace(Workspace *workspace) {
+void LinkRouter::setSession(NoteSession *session) {
+  if (session == m_session) {
+    return;
+  }
+  if (m_session) {
+    disconnect(m_session, nullptr, this, nullptr);
+  }
+  m_session = session;
+  if (m_session) {
+    connect(m_session, &NoteSession::noteChanged, this,
+            &LinkRouter::showPendingHeading);
+    connect(m_session, &NoteSession::workspaceChanged, this,
+            &LinkRouter::takeWorkspace);
+  }
+  takeWorkspace();
+  Q_EMIT sessionChanged();
+}
+
+void LinkRouter::takeWorkspace() {
+  Workspace *workspace = m_session ? m_session->workspace() : nullptr;
   if (workspace == m_workspace) {
     return;
   }
@@ -46,12 +65,9 @@ void LinkRouter::setWorkspace(Workspace *workspace) {
   }
   m_workspace = workspace;
   if (m_workspace) {
-    connect(m_workspace, &Workspace::documentChanged, this,
-            &LinkRouter::showPendingHeading);
     connect(m_workspace, &Workspace::failed, this,
             [this] { m_pending.reset(); });
   }
-  Q_EMIT workspaceChanged();
 }
 
 void LinkRouter::activate(const QString &href) {
@@ -113,7 +129,7 @@ void LinkRouter::createNote(const QString &title) {
 }
 
 void LinkRouter::openTarget(const QString &target) {
-  const NoteContent &note = m_workspace->note();
+  const NoteContent &note = m_session->note();
   const ResolvedLink link =
       note.links.resolve({.target = target, .notePath = note.path});
   switch (link.kind) {
@@ -163,16 +179,16 @@ void LinkRouter::openOutside(const QString &target) {
 }
 
 void LinkRouter::showPendingHeading() {
-  if (!m_pending || m_workspace->documentLoad() == m_pending->load) {
+  if (!m_pending || m_session->load() == m_pending->load) {
     return;
   }
   const PendingHeading pending = *m_pending;
   m_pending.reset();
-  if (m_workspace->documentPath() != pending.path) {
+  if (m_session->path() != pending.path) {
     return;
   }
   const QString heading = pending.heading;
-  // The rows of the note are new only after each receiver of documentChanged().
+  // The rows of the note are new only after each receiver of noteChanged().
   QMetaObject::invokeMethod(
       this, [this, heading] { Q_EMIT headingRequested(heading); },
       Qt::QueuedConnection);

@@ -9,25 +9,25 @@ using namespace Qt::StringLiterals;
 
 OpenNote::OpenNote(QObject *parent) : QObject(parent) {}
 
-Workspace *OpenNote::workspace() const { return m_workspace; }
+NoteSession *OpenNote::session() const { return m_session; }
 
-void OpenNote::setWorkspace(Workspace *workspace) {
-  if (workspace == m_workspace) {
+void OpenNote::setSession(NoteSession *session) {
+  if (session == m_session) {
     return;
   }
-  if (m_workspace) {
-    disconnect(m_workspace, nullptr, this, nullptr);
+  if (m_session) {
+    disconnect(m_session, nullptr, this, nullptr);
   }
-  m_workspace = workspace;
-  if (m_workspace) {
-    connect(m_workspace, &Workspace::documentChanged, this, &OpenNote::changed);
+  m_session = session;
+  if (m_session) {
+    connect(m_session, &NoteSession::noteChanged, this, &OpenNote::changed);
   }
-  Q_EMIT workspaceChanged();
+  Q_EMIT sessionChanged();
   Q_EMIT changed();
 }
 
 QString OpenNote::path() const {
-  return m_workspace ? m_workspace->documentPath() : QString();
+  return m_session ? m_session->path() : QString();
 }
 
 QString OpenNote::noteId() const { return metadata().noteId; }
@@ -53,34 +53,41 @@ QString OpenNote::editableName() const {
 }
 
 void OpenNote::rename(const QString &newName) {
-  if (m_workspace && !path().isEmpty()) {
-    m_workspace->rename({.path = path(), .newName = newName});
+  if (Workspace *workspace = this->workspace();
+      workspace != nullptr && !path().isEmpty()) {
+    workspace->rename({.path = path(), .newName = newName});
   }
 }
 
 void OpenNote::moveToBin() {
-  if (m_workspace && !path().isEmpty()) {
-    m_workspace->moveToBin({path()});
+  if (Workspace *workspace = this->workspace();
+      workspace != nullptr && !path().isEmpty()) {
+    workspace->moveToBin({path()});
   }
 }
 
 void OpenNote::showInFolder() {
-  if (!m_workspace || path().isEmpty()) {
+  const Workspace *workspace = this->workspace();
+  if (workspace == nullptr || path().isEmpty()) {
     return;
   }
-  const QUrl folder = m_workspace->fileUrl(parentOf(path()));
+  const QUrl folder = workspace->fileUrl(parentOf(path()));
   if (!QDesktopServices::openUrl(folder)) {
     Q_EMIT failed(tr("No app opens %1").arg(folder.toLocalFile()));
   }
 }
 
 void OpenNote::searchTag(const QString &tag) {
-  if (m_workspace) {
-    m_workspace->requestSearch({.attribute = u"tags"_s, .value = tag});
+  if (Workspace *workspace = this->workspace()) {
+    workspace->requestSearch({.attribute = u"tags"_s, .value = tag});
   }
 }
 
 const NoteMetadata &OpenNote::metadata() const {
   static const NoteMetadata none;
-  return m_workspace ? m_workspace->note().metadata : none;
+  return m_session ? m_session->note().metadata : none;
+}
+
+Workspace *OpenNote::workspace() const {
+  return m_session ? m_session->workspace() : nullptr;
 }

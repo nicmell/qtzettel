@@ -13,6 +13,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonObject>
 #include <QList>
 #include <QSqlQuery>
 #include <QString>
@@ -528,7 +529,8 @@ void tst_DocumentIndex::renameMovesTheStateOfTheNote() {
   QVERIFY(state->recordOpen(opened));
   QVERIFY(state->recordOpen(opened));
   QVERIFY(state->recordOpen(u"Plans.md"_s));
-  QVERIFY(state->setEditorState(opened, {.cursor = 3, .locked = true}));
+  QVERIFY(state->setDocumentState(
+      opened, QJsonObject{{u"cursor"_s, 3}, {u"locked"_s, true}}));
 
   const auto changed = state->move({.from = from, .to = target});
 
@@ -536,10 +538,10 @@ void tst_DocumentIndex::renameMovesTheStateOfTheNote() {
   const auto counts = state->openCounts();
   QVERIFY2(counts, errorOf(counts).constData());
   QCOMPARE(*counts, (OpenCounts{{moved, 2}, {u"Plans.md"_s, 1}}));
-  const auto editor = state->editorState(moved);
+  const auto editor = state->documentState(moved);
   QVERIFY2(editor, errorOf(editor).constData());
-  QCOMPARE(editor->cursor, 3);
-  QVERIFY(editor->locked);
+  QCOMPARE(editor->value(u"cursor"_s).toInt(), 3);
+  QVERIFY(editor->value(u"locked"_s).toBool());
 }
 
 void tst_DocumentIndex::indexOfVersion3IsBuiltAgain() {

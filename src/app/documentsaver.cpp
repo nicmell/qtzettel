@@ -98,13 +98,15 @@ void DocumentSaver::setEndInput(std::function<void()> endInput) {
   m_endInput = std::move(endInput);
 }
 
-void DocumentSaver::setDocument(int load, const SavedFile &file) {
+void DocumentSaver::setDocument(int load, const SavedFile &file,
+                                std::shared_ptr<SaveChain> chain) {
   m_autoSave.stop();
   m_load = load;
   m_file = file;
-  m_chain = std::make_shared<SaveChain>();
+  m_chain = std::move(chain);
   m_saving = 0;
   m_sentBytes.clear();
+  m_wrote = false;
   m_failed = false;
   m_modified = false;
   if (m_copy) {
@@ -236,7 +238,7 @@ void DocumentSaver::take(const SavedFile &sent, int load,
     send();
   }
   if (m_saving == 0) {
-    Q_EMIT settled();
+    Q_EMIT settled(std::exchange(m_wrote, false));
   }
   updateState();
 }
@@ -261,6 +263,7 @@ void DocumentSaver::takeOwn(const SavedFile &sent,
   }
   m_failed = false;
   SavedFile &saved = m_copy && sent.path == m_copy->path ? *m_copy : m_file;
+  m_wrote = m_wrote || &saved == &m_file;
   saved.bytes = sent.bytes;
   // A save on its way starts from the stamp that it knows, and the chain
   // gives it the stamp of the save before it.

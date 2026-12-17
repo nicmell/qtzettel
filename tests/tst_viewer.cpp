@@ -3,6 +3,7 @@
 #include "linkrouter.h"
 #include "notedocumentmodel.h"
 #include "noteformats.h"
+#include "notesession.h"
 #include "testhelpers.h"
 #include "workspace.h"
 
@@ -37,8 +38,9 @@ public:
       : m_workspace(data.path(), noteFormats(), thursdayMorning),
         m_configuration(data.configurationPath()) {
     m_rows.setConfiguration(&m_configuration);
-    m_rows.setWorkspace(&m_workspace);
-    m_router.setWorkspace(&m_workspace);
+    m_session.setWorkspace(&m_workspace);
+    m_rows.setSession(&m_session);
+    m_router.setSession(&m_session);
   }
 
   Workspace &workspace() { return m_workspace; }
@@ -52,8 +54,7 @@ public:
       return false;
     }
     m_workspace.setDocumentPath(path);
-    return QTest::qWaitFor(
-        [this, &path] { return m_workspace.documentPath() == path; });
+    return QTest::qWaitFor([this, &path] { return m_session.path() == path; });
   }
 
   [[nodiscard]] QString textAt(int row) const {
@@ -64,6 +65,7 @@ public:
 private:
   Workspace m_workspace;
   AppConfiguration m_configuration;
+  NoteSession m_session;
   NoteDocumentModel m_rows;
   LinkRouter m_router;
   QAbstractItemModelTester m_tester{&m_rows};
@@ -117,6 +119,7 @@ private Q_SLOTS:
   void twoQuickTapsMakeNoConflictCopy();
   void taskTapAfterALateReadOfTheNoteBeforeSaves();
   void taskTapDuringAReadWithMoreLinesTogglesNoOtherTask();
+  void taskTapAfterAPinChangesNothing();
   void folderLinkShowsTheFolder();
   void headingOfAFailedOpenIsForgotten();
   void outsideLinkLeavesTheApp();
@@ -231,6 +234,29 @@ void tst_Viewer::taskTapDuringAReadWithMoreLinesTogglesNoOtherTask() {
   const QByteArray text = contentOf(data.filePath(*repository, u"note.md"_s));
   QVERIFY(text.contains("pin: true"));
   QVERIFY(!text.contains("[x]"));
+}
+
+void tst_Viewer::taskTapAfterAPinChangesNothing() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "- [ ] task\n"));
+  Viewer viewer(data);
+  QVERIFY(viewer.open(u"note.md"_s));
+  QSignalSpy failures(&viewer.workspace(), &Workspace::failed);
+  // The pane shows the note before the pin when the tap comes.
+  viewer.workspace().setMark({u"note.md"_s}, Mark::Pinned, true);
+
+  viewer.rows().toggleTask(0);
+
+  QTRY_COMPARE(failures.count(), 1);
+  const QByteArray text = contentOf(data.filePath(*repository, u"note.md"_s));
+  QVERIFY(text.contains("pin: true"));
+  QVERIFY(!text.contains("[x]"));
+  QCOMPARE(QDir(data.filePath(*repository, {}))
+               .entryList({u"note (conflict*"_s}, QDir::Files),
+           QStringList());
 }
 
 void tst_Viewer::folderLinkShowsTheFolder() {

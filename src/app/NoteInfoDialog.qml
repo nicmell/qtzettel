@@ -10,6 +10,7 @@ AdaptiveDialog {
     id: dialog
 
     required property Workspace workspace
+    required property NoteSession session
 
     signal renameRequested
     signal deleteRequested
@@ -22,7 +23,7 @@ AdaptiveDialog {
     OpenNote {
         id: openNote
 
-        workspace: dialog.workspace
+        session: dialog.session
     }
 
     BacklinkModel {

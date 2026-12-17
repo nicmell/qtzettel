@@ -4,6 +4,7 @@
 #include "appdata.h"
 #include "githubcontroller.h"
 #include "noteformats.h"
+#include "notesession.h"
 #include "secretstore.h"
 #include "synccontroller.h"
 #include "syncservice.h"
@@ -62,6 +63,13 @@ public:
   SyncService &service() { return m_service; }
   GitHubController &github() { return m_github; }
   [[nodiscard]] const MemoryStore &secrets() const { return m_secrets; }
+  // The session of the note pane, after load().
+  [[nodiscard]] NoteSession *session() const {
+    return m_engine.rootObjects().isEmpty() ? nullptr
+                                            : m_engine.rootObjects()
+                                                  .constFirst()
+                                                  ->findChild<NoteSession *>();
+  }
 
   QQuickWindow *load(QSize size) {
     m_engine.setInitialProperties(

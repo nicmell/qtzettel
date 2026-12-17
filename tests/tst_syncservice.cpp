@@ -6,6 +6,7 @@
 #include "gitrepository.h"
 #include "gittesting.h"
 #include "noteformats.h"
+#include "notesession.h"
 #include "secretstore.h"
 #include "synccontroller.h"
 #include "syncservice.h"
@@ -341,12 +342,20 @@ public:
     m_configuration.setAutoSave(false);
     m_component.setData("import QtQuick\nTextEdit {}"_ba, QUrl());
     m_text.reset(qobject_cast<QQuickItem *>(m_component.create()));
-    m_controller.setWorkspace(&workspace);
+    m_session.setWorkspace(&workspace);
+    m_controller.setSession(&m_session);
     m_controller.setConfiguration(&m_configuration);
     m_controller.setEditor(m_text.get());
   }
 
-  void activate() { m_controller.setActive(true); }
+  // Edit mode, after the session read the open note.
+  void activate() {
+    if (QTest::qWaitFor([this] {
+          return m_session.load() == m_session.workspace()->documentLoad();
+        })) {
+      m_controller.setActive(true);
+    }
+  }
   void save() { m_controller.save(); }
 
   [[nodiscard]] QString shown() const {
@@ -359,6 +368,7 @@ public:
 
 private:
   AppConfiguration m_configuration;
+  NoteSession m_session;
   QQmlEngine m_engine;
   QQmlComponent m_component{&m_engine};
   std::unique_ptr<QQuickItem> m_text;

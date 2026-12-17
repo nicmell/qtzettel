@@ -41,6 +41,7 @@ qt_add_qml_module(qtzettel_ui
         notedocumentmodel.cpp notedocumentmodel.h
         notelinkmodels.cpp notelinkmodels.h
         notelistmodel.cpp notelistmodel.h
+        notesession.cpp notesession.h
         opennote.cpp opennote.h
         outlinemodel.cpp outlinemodel.h
         pickermodel.cpp pickermodel.h

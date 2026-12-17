@@ -370,6 +370,7 @@ ApplicationWindow {
         parent: window.rightPanelFixed ? rightColumn : rightDrawer.contentItem
         anchors.fill: parent
         workspace: window.workspace
+        session: notePane.session
         onLineRequested: line => {
             notePane.showLine(line);
             shell.rightPanelOpen = false;

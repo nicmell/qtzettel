@@ -1,6 +1,7 @@
 #include "localstate.h"
 
 #include <QDir>
+#include <QJsonDocument>
 #include <QSqlQuery>
 #include <QVariant>
 
@@ -19,8 +20,10 @@ LocalState::open(const AppPaths &paths, QUuid repository, Clock clock) {
   for (const QString &table :
        {u"CREATE TABLE IF NOT EXISTS opens (path TEXT PRIMARY KEY, count "
         "INTEGER NOT NULL, last_open INTEGER NOT NULL)"_s,
-        u"CREATE TABLE IF NOT EXISTS editors (path TEXT PRIMARY KEY, cursor "
-        "INTEGER NOT NULL, locked INTEGER NOT NULL)"_s}) {
+        u"CREATE TABLE IF NOT EXISTS document_state (path TEXT PRIMARY KEY, "
+        "state TEXT NOT NULL)"_s,
+        // The editor states of version 1.
+        u"DROP TABLE IF EXISTS editors"_s}) {
     if (const auto made = connection->run(table); !made) {
       return std::unexpected(
           tr("Could not make the tables of %1: %2")
@@ -89,31 +92,30 @@ std::expected<std::optional<NoteOpen>, QString> LocalState::lastOpen() const {
       .time = QDateTime::fromMSecsSinceEpoch(query->value(1).toLongLong())};
 }
 
-std::expected<EditorState, QString>
-LocalState::editorState(const QString &path) const {
+std::expected<QJsonObject, QString>
+LocalState::documentState(const QString &path) const {
   auto query = m_connection.run(
-      u"SELECT cursor, locked FROM editors WHERE path = ?"_s, {path});
+      u"SELECT state FROM document_state WHERE path = ?"_s, {path});
   if (!query) {
-    return std::unexpected(tr("Could not read the editor state of %1: %2")
-                               .arg(path, query.error()));
+    return std::unexpected(
+        tr("Could not read the state of %1: %2").arg(path, query.error()));
   }
   if (!query->next()) {
-    return EditorState{};
+    return QJsonObject();
   }
-  return EditorState{.cursor = query->value(0).toInt(),
-                     .locked = query->value(1).toBool()};
+  return QJsonDocument::fromJson(query->value(0).toString().toUtf8()).object();
 }
 
-std::expected<void, QString> LocalState::setEditorState(const QString &path,
-                                                        EditorState state) {
+std::expected<void, QString>
+LocalState::setDocumentState(const QString &path, const QJsonObject &state) {
   const auto stored = m_connection.run(
-      u"INSERT INTO editors (path, cursor, locked) VALUES (?, ?, ?) ON "
-      "CONFLICT (path) DO UPDATE SET cursor = excluded.cursor, locked = "
-      "excluded.locked"_s,
-      {path, state.cursor, state.locked});
+      u"INSERT INTO document_state (path, state) VALUES (?, ?) ON CONFLICT "
+      "(path) DO UPDATE SET state = excluded.state"_s,
+      {path,
+       QString::fromUtf8(QJsonDocument(state).toJson(QJsonDocument::Compact))});
   if (!stored) {
-    return std::unexpected(tr("Could not keep the editor state of %1: %2")
-                               .arg(path, stored.error()));
+    return std::unexpected(
+        tr("Could not keep the state of %1: %2").arg(path, stored.error()));
   }
   return {};
 }
@@ -121,7 +123,7 @@ std::expected<void, QString> LocalState::setEditorState(const QString &path,
 std::expected<void, QString> LocalState::move(const PathChange &change) {
   // The path itself, and each path below it when it is a folder. SQLite counts
   // the characters of length() and substr() in the same way.
-  for (const QString &table : {u"opens"_s, u"editors"_s}) {
+  for (const QString &table : {u"opens"_s, u"document_state"_s}) {
     const auto moved = m_connection.run(
         u"UPDATE OR REPLACE %1 SET path = ? || substr(path, length(?) + 1) "
         "WHERE path = ? OR substr(path, 1, length(?) + 1) = ? || '/'"_s.arg(

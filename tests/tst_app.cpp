@@ -110,8 +110,9 @@ QQuickItem *viewOfNote(App &app, const QQuickWindow *window,
     return nullptr;
   }
   app.workspace().setDocumentPath(path);
-  if (!QTest::qWaitFor(
-          [&app, &path] { return app.workspace().documentPath() == path; })) {
+  if (!QTest::qWaitFor([&app, &path] {
+        return app.session() != nullptr && app.session()->path() == path;
+      })) {
     return nullptr;
   }
   return window->findChild<QQuickItem *>(u"markdownView"_s);
@@ -1570,11 +1571,11 @@ void tst_App::renameKeepsThePlaceInTheNote() {
   QVERIFY(view->setProperty("contentY", 4000.0));
   QTRY_COMPARE_GT(topRow(view), 50);
   const int top = topRow(view);
-  QSignalSpy shown(&app.workspace(), &Workspace::documentChanged);
+  QSignalSpy shown(app.session(), &NoteSession::noteChanged);
 
   app.workspace().rename({.path = u"a.md"_s, .newName = u"b"_s});
 
-  // The new path, then the read of the note at that path.
+  // The read at the new path, then the read after the reload of its row.
   QTRY_COMPARE(shown.count(), 2);
   QCOMPARE(app.workspace().documentPath(), u"b.md"_s);
   QCOMPARE(topRow(view), top);
@@ -1600,7 +1601,7 @@ void tst_App::taskTapKeepsThePlaceInATallRow() {
   QQuickItem *task = itemsNamed(view, u"taskBox"_s).value(0);
   QVERIFY(task);
   QVERIFY(sceneRect(view).contains(sceneRect(task)));
-  QSignalSpy shown(&app.workspace(), &Workspace::documentChanged);
+  QSignalSpy shown(app.session(), &NoteSession::noteChanged);
 
   click(window, task);
 
@@ -2098,7 +2099,7 @@ void tst_App::viewTakesTheSavedTextOnlyWhenItShows() {
 
   QTRY_COMPARE(contentOf(data.filePath(*repository, u"note.md"_s)),
                "xText\n"_ba);
-  QTRY_COMPARE(app.workspace().noteText(), u"xText\n"_s);
+  QTRY_COMPARE(app.session()->text(), u"xText\n"_s);
   QCOMPARE(rebuilds.count(), 0);
 
   click(window, window->findChild<QQuickItem *>(u"editButton"_s));
