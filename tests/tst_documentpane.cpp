@@ -67,6 +67,7 @@ private Q_SLOTS:
   void textTypedBeforeASwitchOfFormatIsSaved();
   void formatWithNoViewOpensInTheSystemApp();
   void viewThatFailsToLoadShowsTheFile();
+  void tabStaysAcrossASwitchOfFormat();
 };
 
 void tst_DocumentPane::initTestCase() { QQuickStyle::setStyle(u"QtUiLib"_s); }
@@ -176,6 +177,37 @@ void tst_DocumentPane::viewThatFailsToLoadShowsTheFile() {
   QQuickItem *error = shown(window, u"viewError"_s);
   QVERIFY(error);
   QCOMPARE(error->property("text").toString(), u"c"_s);
+}
+
+void tst_DocumentPane::tabStaysAcrossASwitchOfFormat() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "# Note\n"));
+  QVERIFY(data.put(*repository, u"a.fake"_s, "fake"));
+  App app(data, QUrl(u"http://127.0.0.1:1"_s), addFakeFormats);
+  QVERIFY2(app.formatError().isEmpty(), qPrintable(app.formatError()));
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+  app.workspace().setDocumentPath(u"note.md"_s);
+  QQuickItem *tagsTab = shown(window, u"tagsTab"_s);
+  QVERIFY(tagsTab);
+  auto *tabs = window->findChild<QQuickItem *>(u"rightPanelTabs"_s);
+  QVERIFY(tabs);
+  click(window, tagsTab);
+  QTRY_COMPARE(tabs->property("currentIndex").toInt(), 2);
+  app.workspace().setDocumentPath(u"a.fake"_s);
+  QVERIFY(shown(window, u"fakeView"_s));
+  QTRY_VERIFY(!window->findChild<QQuickItem *>(u"tagsTab"_s));
+
+  app.workspace().setDocumentPath(u"note.md"_s);
+
+  QVERIFY(shown(window, u"tagsTab"_s));
+  QCOMPARE(tabs->property("currentItem").value<QQuickItem *>(),
+           window->findChild<QQuickItem *>(u"tagsTab"_s));
 }
 
 QTEST_MAIN(tst_DocumentPane)

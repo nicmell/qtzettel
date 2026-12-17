@@ -17,6 +17,11 @@ Item {
     required property list<formatPanel> panels
     // The sources of the tabs that makeTabs() made.
     property string tabSources
+    // The name of the tab that the user picked last. A new set of tabs with
+    // that name shows it.
+    property string pickedTab
+    // True while makeTabs() changes the tabs, which is no pick of the user.
+    property bool makingTabs
 
     // NAV-27: a place of the open document to show.
     signal placeRequested(place: int)
@@ -33,7 +38,7 @@ Item {
             sources += panel.panels[index].source + " ";
         if (sources === panel.tabSources)
             return;
-        const current = tabs.currentIndex;
+        panel.makingTabs = true;
         while (tabs.count > 0)
             tabs.removeItem(tabs.itemAt(0));
         for (let index = tabPages.children.length - 1; index >= 0; --index)
@@ -41,8 +46,10 @@ Item {
         panel.tabSources = "";
         // The list of the TabBar of QtUiLib scrolls its first tab off its
         // start if the tab comes while the bar has no width.
-        if (panel.width <= 0)
+        if (panel.width <= 0) {
+            panel.makingTabs = false;
             return;
+        }
         panel.tabSources = sources;
         for (let index = 0; index < panel.panels.length; ++index) {
             const tab = panel.panels[index];
@@ -54,8 +61,13 @@ Item {
                 tabSource: tab.source
             });
         }
-        if (current >= tabs.count)
-            tabs.currentIndex = tabs.count - 1;
+        let picked = 0;
+        for (let index = 0; index < panel.panels.length; ++index) {
+            if (panel.panels[index].name === panel.pickedTab)
+                picked = index;
+        }
+        tabs.currentIndex = picked;
+        panel.makingTabs = false;
     }
 
     objectName: "rightPanel"
@@ -116,6 +128,10 @@ Item {
             id: tabs
 
             objectName: "rightPanelTabs"
+            onCurrentIndexChanged: {
+                if (!panel.makingTabs && tabs.currentIndex >= 0 && tabs.currentIndex < panel.panels.length)
+                    panel.pickedTab = panel.panels[tabs.currentIndex].name;
+            }
             Layout.fillWidth: true
         }
 
