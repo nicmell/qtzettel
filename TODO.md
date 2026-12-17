@@ -64,10 +64,10 @@ starts.
 
 `plans/version-2-sessions.md` has the order of the phases and the lanes.
 
-- [ ] Phase 11: formats and index (`plans/phase-11-formats-and-index.md`)
+- [x] Phase 11: formats and index (`plans/phase-11-formats-and-index.md`)
   - [x] Step 34: formats
   - [x] Step 35: `FileStore`
-  - [ ] Step 36: index version 4
+  - [x] Step 36: index version 4
 - [ ] Phase 12: Markdown module and shell (`plans/phase-12-markdown-module.md`)
   - [ ] Step 37: Markdown without QML
   - [ ] Step 38: `Workspace` without the note

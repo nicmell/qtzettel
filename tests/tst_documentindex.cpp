@@ -1,21 +1,135 @@
+#include "documentfacts.h"
+#include "documentformat.h"
 #include "documentindex.h"
+#include "formatregistry.h"
 #include "indexfixture.h"
 #include "localstate.h"
+#include "sqlconnection.h"
 #include "testhelpers.h"
 
+#include <QByteArray>
 #include <QDate>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QList>
+#include <QSqlQuery>
+#include <QString>
+#include <QStringList>
+#include <QStringView>
 #include <QTest>
 #include <QTime>
+
+#include <array>
+#include <memory>
+#include <tuple>
+#include <utility>
 
 using namespace Qt::StringLiterals;
 
 namespace {
 
 QDateTime dayOf2026(int day) { return {QDate(2026, 1, day), QTime(12, 0)}; }
+
+// The SQL of the index of version 1, whose schema had the version 3.
+constexpr auto version3Schema = std::to_array<QStringView>({
+    u"CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, path TEXT NOT "
+    u"NULL UNIQUE, folder TEXT NOT NULL, file_name TEXT NOT NULL, title TEXT "
+    u"NOT NULL, note_id TEXT NOT NULL, created INTEGER NOT NULL, modified "
+    u"INTEGER NOT NULL, size INTEGER NOT NULL, words INTEGER NOT NULL, "
+    u"characters INTEGER NOT NULL, preview TEXT NOT NULL, pinned INTEGER NOT "
+    u"NULL, bookmarked INTEGER NOT NULL)",
+    u"CREATE INDEX IF NOT EXISTS notes_by_folder ON notes (folder)",
+    u"CREATE INDEX IF NOT EXISTS notes_by_note_id ON notes (note_id)",
+    u"CREATE TABLE IF NOT EXISTS tags (note INTEGER NOT NULL, tag TEXT NOT "
+    u"NULL)",
+    u"CREATE INDEX IF NOT EXISTS tags_by_note ON tags (note)",
+    u"CREATE INDEX IF NOT EXISTS tags_by_tag ON tags (tag)",
+    u"CREATE TABLE IF NOT EXISTS tag_names (tag TEXT PRIMARY KEY, display TEXT "
+    u"NOT NULL)",
+    u"CREATE TABLE IF NOT EXISTS authors (note INTEGER NOT NULL, author TEXT "
+    u"NOT NULL, display TEXT NOT NULL)",
+    u"CREATE INDEX IF NOT EXISTS authors_by_note ON authors (note)",
+    u"CREATE INDEX IF NOT EXISTS authors_by_author ON authors (author)",
+    u"CREATE TABLE IF NOT EXISTS attributes (note INTEGER NOT NULL, key TEXT "
+    u"NOT NULL, value TEXT NOT NULL)",
+    u"CREATE INDEX IF NOT EXISTS attributes_by_note ON attributes (note)",
+    u"CREATE INDEX IF NOT EXISTS attributes_by_key ON attributes (key)",
+    u"CREATE TABLE IF NOT EXISTS links (source INTEGER NOT NULL, target TEXT "
+    u"NOT NULL, heading TEXT NOT NULL DEFAULT '', resolved INTEGER)",
+    u"CREATE INDEX IF NOT EXISTS links_by_source ON links (source)",
+    u"CREATE INDEX IF NOT EXISTS links_by_resolved ON links (resolved)",
+    u"CREATE TABLE IF NOT EXISTS headings (note INTEGER NOT NULL, position "
+    u"INTEGER NOT NULL, level INTEGER NOT NULL, text TEXT NOT NULL, slug TEXT "
+    u"NOT NULL, line INTEGER NOT NULL)",
+    u"CREATE INDEX IF NOT EXISTS headings_by_note ON headings (note)",
+    u"CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT "
+    u"NOT NULL)",
+    u"CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5 (title, body, "
+    u"tokenize = 'porter unicode61 remove_diacritics 2')",
+    u"CREATE VIRTUAL TABLE IF NOT EXISTS words_fts USING fts5 (title, body, "
+    u"content = '', contentless_delete = 1, tokenize = 'unicode61 "
+    u"remove_diacritics 2')",
+});
+
+// A format of these tests, with a facts limit of 10 bytes.
+struct CountingSpec {
+  QString id;
+  QString extension;
+  // What factsVersion() gives.
+  QByteArray version;
+  // Counts the calls of readFacts().
+  int *reads = nullptr;
+};
+
+// Its facts hold its ID as title.
+class CountingFormat final : public DocumentFormat {
+public:
+  explicit CountingFormat(CountingSpec spec) : m_spec(std::move(spec)) {}
+
+  [[nodiscard]] QString id() const override { return m_spec.id; }
+  [[nodiscard]] QStringList extensions() const override {
+    return {m_spec.extension};
+  }
+  [[nodiscard]] qint64 factsLimit() const override { return 10; }
+  [[nodiscard]] QByteArray factsVersion(const FactsContext &) const override {
+    return m_spec.version;
+  }
+  [[nodiscard]] DocumentFacts readFacts(const FactsSource &,
+                                        const FactsContext &) const override {
+    ++*m_spec.reads;
+    DocumentFacts facts;
+    facts.title = m_spec.id;
+    return facts;
+  }
+
+private:
+  CountingSpec m_spec;
+};
+
+FormatRegistry registryOf(const QList<CountingSpec> &specs) {
+  FormatRegistry registry;
+  for (const CountingSpec &spec : specs) {
+    // The tests give each format its own ID and extension: nothing refuses it.
+    std::ignore = registry.add(std::make_unique<CountingFormat>(spec));
+  }
+  return registry;
+}
+
+// Scans the files of `data` with `formats` in an index that closes after it.
+std::expected<void, QString> scanWith(const IndexFixture &data,
+                                      const FormatRegistry &formats) {
+  auto index = data.openIndex(formats);
+  if (!index) {
+    return std::unexpected(index.error());
+  }
+  const auto scanned = index->scan();
+  if (!scanned) {
+    return std::unexpected(scanned.error());
+  }
+  return {};
+}
 
 } // namespace
 
@@ -41,6 +155,11 @@ private Q_SLOTS:
   void scanSkipsASymbolicLinkToAFolder();
   void renameMovesTheStateOfTheNote_data();
   void renameMovesTheStateOfTheNote();
+  void indexOfVersion3IsBuiltAgain();
+  void newFactsVersionReadsOnlyItsFormat();
+  void fileOverTheLimitIsNotRead();
+  void fileOverTheLimitStaysInTheList();
+  void fileThatChangesItsFormatIsReadAgain();
 };
 
 void tst_DocumentIndex::init() { QTest::failOnWarning(); }
@@ -421,6 +540,126 @@ void tst_DocumentIndex::renameMovesTheStateOfTheNote() {
   QVERIFY2(editor, errorOf(editor).constData());
   QCOMPARE(editor->cursor, 3);
   QVERIFY(editor->locked);
+}
+
+void tst_DocumentIndex::indexOfVersion3IsBuiltAgain() {
+  const IndexFixture data;
+  QVERIFY(data.isValid());
+  QVERIFY(data.put(u"Plan.md"_s, "# Plan\n"));
+  {
+    const auto old = SqlConnection::open(data.indexPath());
+    QVERIFY2(old, errorOf(old).constData());
+    for (const QStringView statement : version3Schema) {
+      const auto ran = old->run(statement.toString());
+      QVERIFY2(ran, errorOf(ran).constData());
+    }
+  }
+
+  const auto index = data.scannedIndex();
+
+  QVERIFY2(index, errorOf(index).constData());
+  const auto documents = index->documentsIn({}, {}, {});
+  QVERIFY2(documents, errorOf(documents).constData());
+  QCOMPARE(pathsOf(*documents), QStringList{u"Plan.md"_s});
+}
+
+void tst_DocumentIndex::newFactsVersionReadsOnlyItsFormat() {
+  const IndexFixture data;
+  QVERIFY(data.isValid());
+  QVERIFY(data.put(u"x.a"_s, "A\n"));
+  QVERIFY(data.put(u"y.b"_s, "B\n"));
+  int alphaReads = 0;
+  int betaReads = 0;
+  const FormatRegistry before = registryOf({{.id = u"alpha"_s,
+                                             .extension = u"a"_s,
+                                             .version = "1",
+                                             .reads = &alphaReads},
+                                            {.id = u"beta"_s,
+                                             .extension = u"b"_s,
+                                             .version = "1",
+                                             .reads = &betaReads}});
+  const auto first = scanWith(data, before);
+  QVERIFY2(first, errorOf(first).constData());
+  const FormatRegistry after = registryOf({{.id = u"alpha"_s,
+                                            .extension = u"a"_s,
+                                            .version = "1",
+                                            .reads = &alphaReads},
+                                           {.id = u"beta"_s,
+                                            .extension = u"b"_s,
+                                            .version = "2",
+                                            .reads = &betaReads}});
+
+  const auto second = scanWith(data, after);
+
+  QVERIFY2(second, errorOf(second).constData());
+  QCOMPARE(betaReads, 2);
+  QCOMPARE(alphaReads, 1);
+}
+
+void tst_DocumentIndex::fileOverTheLimitIsNotRead() {
+  const IndexFixture data;
+  QVERIFY(data.isValid());
+  QVERIFY(data.put(u"small.a"_s, "10 bytes.\n"));
+  QVERIFY(data.put(u"large.a"_s, "11 bytes..\n"));
+  int reads = 0;
+  const FormatRegistry formats = registryOf({{.id = u"alpha"_s,
+                                              .extension = u"a"_s,
+                                              .version = "1",
+                                              .reads = &reads}});
+
+  const auto scanned = scanWith(data, formats);
+
+  QVERIFY2(scanned, errorOf(scanned).constData());
+  QCOMPARE(reads, 1);
+}
+
+void tst_DocumentIndex::fileOverTheLimitStaysInTheList() {
+  const IndexFixture data;
+  QVERIFY(data.isValid());
+  QVERIFY(data.put(u"large.a"_s, "11 bytes..\n"));
+  int reads = 0;
+  const FormatRegistry formats = registryOf({{.id = u"alpha"_s,
+                                              .extension = u"a"_s,
+                                              .version = "1",
+                                              .reads = &reads}});
+  auto index = data.openIndex(formats);
+  QVERIFY2(index, errorOf(index).constData());
+
+  const auto scanned = index->scan();
+
+  QVERIFY2(scanned, errorOf(scanned).constData());
+  const auto documents = index->documentsIn({}, {}, {});
+  QVERIFY2(documents, errorOf(documents).constData());
+  QCOMPARE(pathsOf(*documents), QStringList{u"large.a"_s});
+  QCOMPARE(documents->value(0).title, u"large"_s);
+}
+
+void tst_DocumentIndex::fileThatChangesItsFormatIsReadAgain() {
+  const IndexFixture data;
+  QVERIFY(data.isValid());
+  QVERIFY(data.put(u"data.txt"_s, "A\n"));
+  int reads = 0;
+  const FormatRegistry before = registryOf({{.id = u"first"_s,
+                                             .extension = u"txt"_s,
+                                             .version = "1",
+                                             .reads = &reads}});
+  const auto first = scanWith(data, before);
+  QVERIFY2(first, errorOf(first).constData());
+  const FormatRegistry after = registryOf({{.id = u"second"_s,
+                                            .extension = u"txt"_s,
+                                            .version = "1",
+                                            .reads = &reads}});
+  auto index = data.openIndex(after);
+  QVERIFY2(index, errorOf(index).constData());
+
+  const auto scanned = index->scan();
+
+  QVERIFY2(scanned, errorOf(scanned).constData());
+  const auto document = index->documentAt(u"data.txt"_s);
+  QVERIFY2(document, errorOf(document).constData());
+  QVERIFY(document->has_value());
+  QCOMPARE(document->value().title, u"second"_s);
+  QCOMPARE(document->value().format, u"second"_s);
 }
 
 QTEST_GUILESS_MAIN(tst_DocumentIndex)

@@ -4,6 +4,7 @@
 #include "clock.h"
 #include "documentindex.h"
 #include "filestore.h"
+#include "formatregistry.h"
 #include "localstate.h"
 #include "noteformats.h"
 #include "repository.h"
@@ -59,6 +60,13 @@ public:
 
   [[nodiscard]] std::expected<DocumentIndex, QString>
   openIndex(TitleSource titleSource = TitleSource::Default) const {
+    return openIndex(noteFormats(), titleSource);
+  }
+
+  // The index of the files of `formats`, which must outlive it.
+  [[nodiscard]] std::expected<DocumentIndex, QString>
+  openIndex(const FormatRegistry &formats,
+            TitleSource titleSource = TitleSource::Default) const {
     RepositoryProperties properties;
     properties.titleSource = titleSource;
     return DocumentIndex::open(AppPaths(m_data.path()),
@@ -67,7 +75,7 @@ public:
                                 .hidden = false,
                                 .properties = properties,
                                 .sync = {}},
-                               noteFormats(), [] { return thursdayMorning(); });
+                               formats, [] { return thursdayMorning(); });
   }
 
   // The index after one scan.

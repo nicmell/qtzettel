@@ -119,6 +119,7 @@ QT_QPA_PLATFORM=offscreen build-release/tests/bench_core
 
 The repository has 10,000 notes of about 300 words in 10 folders, with 1,000 tags, from a fixed
 seed. Measured on 2026-12-12 on an Apple M5 with 16 GB, macOS 26.6.2, release build, offscreen.
+The list and the scan of 200 MB were measured again on 2026-12-17, after phase 11.
 
 | Measure | Target | Result |
 |---|---|---|
@@ -131,21 +132,21 @@ seed. Measured on 2026-12-12 on an Apple M5 with 16 GB, macOS 26.6.2, release bu
 | Search `alph*`, 9,387 hits | 95th percentile under 100 ms | median 25.3 ms, 95th percentile 25.7 ms |
 | Search `#tag`, 14 hits | 95th percentile under 100 ms | median 0.8 ms, 95th percentile 0.9 ms |
 | Search for a word in every note, 10,000 hits | 95th percentile under 100 ms | median 25.5 ms, 95th percentile 25.9 ms |
-| List of a folder of 1,000 notes, each of the six sort keys | under 50 ms | 1.5 to 1.6 ms |
+| List of a folder of 1,000 notes, each of the six sort keys | under 50 ms | 1.7 to 1.8 ms |
 | Read, parse and build the view model of a note of 5 MB, 26,015 rows | none | 504 ms |
 | Open a note of 5 MB in the editor, to the first frame | none | 4.3 s |
 | A key in the editor in a note of 5 MB | none | 17.6 ms, 23.9 ms to the next frame |
 | Sidebar with 1,000 tags, from the load of the window | none | 608 ms |
 | Sidebar rebuild after one `notesChanged`, or one step of the bin expiry | none | 292 ms, 284 ms |
-| Scan of a repository with one note of 200 MB | none | 23.0 s, with a peak of 5.7 GB of memory |
+| Scan of a repository with one note of 200 MB | none | 0.6 ms: the note is over the limit of 16 MiB, so the scan reads only its name. Version 1 took 23.0 s, with a peak of 5.7 GB of memory |
 
 A search gives a snippet to its first 200 rows only. With a snippet for each row, the search of
 9,967 hits took 216 ms at the 95th percentile, and 25 ms with no snippet. A later row shows the
 preview of its note.
 
-The emulator was a Pixel 8a with 2 GB, with `bench_core large`. There the low-memory killer
-stopped the scan of the note of 200 MB before it gave a number. The scan then used about 1.4 GB of
-RSS and 1.5 GB of swap.
+In version 1, the emulator was a Pixel 8a with 2 GB, with `bench_core large`. There the
+low-memory killer stopped the scan of the note of 200 MB before it gave a number. The scan then
+used about 1.4 GB of RSS and 1.5 GB of swap.
 
 ## Dependencies
 

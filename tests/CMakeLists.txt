@@ -105,6 +105,7 @@ set_tests_properties(tst_editorcontroller tst_markdownhighlighter tst_notedocume
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_LOGGING_RULES=qt.qpa.fonts.warning=false")
 
 qtzettel_core_test(tst_documentindex)
+target_link_libraries(tst_documentindex PRIVATE Qt6::Sql)
 qtzettel_core_test(tst_filenames)
 qtzettel_core_test(tst_filestore)
 qtzettel_core_test(tst_formatregistry)

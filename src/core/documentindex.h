@@ -2,11 +2,11 @@
 
 #include "apppaths.h"
 #include "clock.h"
+#include "documentfacts.h"
 #include "filestore.h"
 #include "formatregistry.h"
 #include "linkresolver.h"
 #include "localstate.h"
-#include "notemetadata.h"
 #include "repository.h"
 #include "repositoryconfig.h"
 #include "searchquery.h"
@@ -43,6 +43,8 @@ struct DocumentOrder {
 struct IndexedDocument {
   QString path;
   QString fileName;
+  // The ID of its format.
+  QString format;
   QString title;
   QString noteId;
   QDateTime created;
@@ -83,15 +85,17 @@ class DocumentIndex {
   Q_DECLARE_TR_FUNCTIONS(DocumentIndex)
 
 public:
-  // Makes the file when it is missing. FMT-04: the index holds the files of
+  // Makes the file when it is missing, and makes it again when it has the
+  // tables of another version (FMT-06). FMT-04: the index holds the files of
   // `formats`. `clock` gives the time to the store of the files.
   static std::expected<DocumentIndex, QString>
   open(const AppPaths &paths, const Repository &repository,
        const FormatRegistry &formats, Clock clock);
 
-  // Reads each document that is new or changed since the last scan, and
-  // removes the documents that are gone or excluded. A failure keeps the index
-  // as it was. Returns the paths of the documents that it could not read.
+  // Reads each document that is new or changed since the last scan, or whose
+  // format or facts version changed (FMT-05), and removes the documents that
+  // are gone or excluded. A failure keeps the index as it was. Returns the
+  // paths of the documents that it could not read.
   std::expected<QStringList, QString> scan();
   // SRCH-08: reads the document at `path` again after a save, or removes it
   // when it is gone or excluded.
@@ -137,10 +141,6 @@ private:
   std::expected<QStringList, QString> scanIn(const RepositoryConfig &config);
   std::expected<void, QString> updateIn(const QString &path,
                                         const RepositoryConfig &config);
-  std::expected<void, QString> writeDocument(const QString &path,
-                                             const FileContent &content,
-                                             const RepositoryConfig &config);
-  std::expected<void, QString> finishScan(const QString &fingerprint);
   [[nodiscard]] std::expected<void, QString>
   addSnippets(const SearchQuery &query, QList<SearchResult> &results) const;
 
