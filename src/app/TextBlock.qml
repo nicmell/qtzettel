@@ -87,6 +87,7 @@ Item {
         y: block.topGap
         font.pixelSize: Math.round(block.fontSize * block.zoom)
         text: block.marker
+        textFormat: Text.PlainText
         color: block.maps.colors.text.colorTextSecondary
     }
 
