@@ -5,6 +5,7 @@
 #include <QByteArray>
 #include <QList>
 #include <QModelIndex>
+#include <QPersistentModelIndex>
 #include <QRandomGenerator>
 #include <QSignalSpy>
 #include <QString>
@@ -49,6 +50,8 @@ CsvSelection rows(const QList<int> &items) {
 CsvSelection columns(const QList<int> &items) {
   return {.kind = CsvSelection::Kind::Columns, .items = items};
 }
+
+enum class Move { RowDown, RowUp, ColumnRight, ColumnLeft };
 
 // A command of the grid, with a random selection and current cell.
 class RandomCommands {
@@ -167,6 +170,8 @@ private Q_SLOTS:
   void deleteSelectsTheColumnAtItsPlace_data();
   void deleteSelectsTheColumnAtItsPlace();
   void renamedColumnShowsItsTitle();
+  void movedItemKeepsItsPersistentIndex_data();
+  void movedItemKeepsItsPersistentIndex();
   void undoAfterEachCommandGivesTheFileBack();
 };
 
@@ -297,6 +302,49 @@ void tst_CsvTableModel::renamedColumnShowsItsTitle() {
   QCOMPARE(headerChanged.count(), 1);
   QCOMPARE(model.table().bytes().value_or(QByteArray()),
            "Name,Qty\napple,3\n"_ba);
+}
+
+void tst_CsvTableModel::movedItemKeepsItsPersistentIndex_data() {
+  QTest::addColumn<Move>("move");
+  QTest::addColumn<int>("item");
+  QTest::addColumn<int>("place");
+
+  QTest::newRow("row down") << Move::RowDown << 0 << 1;
+  QTest::newRow("row up") << Move::RowUp << 1 << 0;
+  QTest::newRow("column right") << Move::ColumnRight << 0 << 1;
+  QTest::newRow("column left") << Move::ColumnLeft << 1 << 0;
+}
+
+void tst_CsvTableModel::movedItemKeepsItsPersistentIndex() {
+  QFETCH(Move, move);
+  QFETCH(int, item);
+  QFETCH(int, place);
+  CsvTableModel model;
+  const QAbstractItemModelTester tester(
+      &model, QAbstractItemModelTester::FailureReportingMode::QtTest);
+  model.read("a,b,c\nd,e,f\ng,h,i\n", CsvFormat());
+  const bool rowMove = move == Move::RowDown || move == Move::RowUp;
+  const QPersistentModelIndex moved =
+      rowMove ? model.index(item, 0) : model.index(0, item);
+  const QString value = moved.data().toString();
+
+  switch (move) {
+  case Move::RowDown:
+    model.moveRowsDown(rows({item}), {});
+    break;
+  case Move::RowUp:
+    model.moveRowsUp(rows({item}), {});
+    break;
+  case Move::ColumnRight:
+    model.moveColumnsRight(columns({item}), {});
+    break;
+  case Move::ColumnLeft:
+    model.moveColumnsLeft(columns({item}), {});
+    break;
+  }
+
+  QCOMPARE(rowMove ? moved.row() : moved.column(), place);
+  QCOMPARE(moved.data().toString(), value);
 }
 
 void tst_CsvTableModel::undoAfterEachCommandGivesTheFileBack() {
