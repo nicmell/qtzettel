@@ -137,8 +137,6 @@ private:
   int m_load = 0;
   // The documentLoad() of the document that the file shows.
   std::optional<int> m_documentLoad;
-  // The documentLoad() whose fragment the file asked for.
-  std::optional<int> m_fragmentLoad;
   FileStamp m_stamp;
   // What each load of the document reads, with the password of the user.
   PdfSource m_source;

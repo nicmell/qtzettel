@@ -179,10 +179,6 @@ void PdfFile::read() {
   const QString path = m_workspace->documentPath();
   const QUrl url = m_workspace->fileUrl(path);
   const int documentLoad = m_workspace->documentLoad();
-  if (documentLoad != m_fragmentLoad) {
-    m_fragmentLoad = documentLoad;
-    requestFragment(m_workspace->documentFragment());
-  }
   m_workspace
       ->work<Read>(
           QUuid::fromString(m_workspace->repositoryId()),
@@ -237,6 +233,9 @@ void PdfFile::took(int documentLoad, const QUrl &url,
     m_source.password.clear();
     emptyPages();
     setState(State::Loading, false);
+    if (m_workspace) {
+      requestFragment(m_workspace->documentFragment());
+    }
   }
   if (!read) {
     m_loading.cancel();

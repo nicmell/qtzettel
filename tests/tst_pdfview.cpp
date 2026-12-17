@@ -264,6 +264,7 @@ private Q_SLOTS:
   void positionGoesWithARename();
   void placeOnATurnedPageShowsItsPage();
   void reopenedFindKeepsItsTerm();
+  void linkFromAnotherPdfShowsItsPage();
 };
 
 void tst_PdfView::initTestCase() { QQuickStyle::setStyle(u"QtUiLib"_s); }
@@ -682,6 +683,28 @@ void tst_PdfView::reopenedFindKeepsItsTerm() {
 
   QCOMPARE(field->property("text").toString(), u"third"_s);
   QTRY_COMPARE(finder->property("count").toInt(), 4);
+}
+
+void tst_PdfView::linkFromAnotherPdfShowsItsPage() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Papers"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"book.pdf"_s, filledPdf(10, Qt::gray)));
+  QVERIFY(data.put(*repository, u"short.pdf"_s, filledPdf(3, Qt::gray)));
+  App app(data);
+  QQuickWindow *window = openPdf(app, u"short.pdf"_s);
+  QVERIFY(window);
+  const auto *list = window->findChild<QQuickItem *>(u"pdfPageList"_s);
+  QVERIFY(list);
+
+  // As a link to book.pdf#page=8.
+  app.workspace().openDocument(u"book.pdf"_s, u"page=8"_s);
+
+  QTRY_COMPARE(list->property("count").toInt(), 10);
+  QTRY_COMPARE(currentPageOf(window), 7);
+  QVERIFY(settled(window));
+  QCOMPARE(currentPageOf(window), 7);
 }
 
 int main(int argc, char *argv[]) {

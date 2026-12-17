@@ -219,8 +219,10 @@ once before a rename or a move.
 
 A link to `x.pdf#page=12` opens page 12. A result of the search opens its PDF file with the
 fragment `search=<term>`, and the view starts the find with the first word of the query.
-`PdfFile` reads the fragment at each open and at `Workspace::fragmentRequested`. The view shows
-the page or the find when its pages are there and the last place is back.
+`PdfFile` asks for the fragment of an open when the read of the file comes, and at
+`Workspace::fragmentRequested`. The view shows the page or the find when its pages are there and
+the last place is back. A request in the handler of `documentChanged` went to the file before
+when `PdfFile` connected before `PdfLastPlace`, as with `PdfLastPlace` first in `PdfView.qml`.
 
 Under 600 px, the bar of a PDF file keeps the page and Find, and its menu holds the zoom. With the
 zoom buttons on the bar, the menu button was at 334 to 382 px in a window of 360 px. At any width,
