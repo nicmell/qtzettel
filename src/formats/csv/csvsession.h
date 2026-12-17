@@ -318,6 +318,8 @@ private:
   [[nodiscard]] bool readyForCommand();
   [[nodiscard]] CsvSelection selected() const;
   void select(const CsvSelection &selection);
+  // Makes `index` current, and keeps the selected lines.
+  void keepLinesAt(const QModelIndex &index);
   // The message of "Convert…" for `refusal`, with the cell that it names.
   [[nodiscard]] QString refusalOf(const CsvRefusal &refusal) const;
 

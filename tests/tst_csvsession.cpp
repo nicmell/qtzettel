@@ -188,6 +188,7 @@ private Q_SLOTS:
   void commandsAfterSelectAllAreQuick();
   void refusedTextAtASwitchSaysSo();
   void renameAfterARefusedTextDoesNothing();
+  void menuOfACellInSelectedRowsAddsAColumnThere();
 };
 
 void tst_CsvSession::newTableOpensWithThreeColumns() {
@@ -1113,6 +1114,29 @@ void tst_CsvSession::renameAfterARefusedTextDoesNothing() {
   QVERIFY(session.isCellOpen());
   QCOMPARE(session.openRow(), 0);
   QCOMPARE(session.typed(), u"a,b"_s);
+}
+
+void tst_CsvSession::menuOfACellInSelectedRowsAddsAColumnThere() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository =
+      withFile(data, u"table.csv"_s, "a,b,c\n1,2,3\n4,5,6\n7,8,9\n");
+  QVERIFY2(repository, errorOf(repository).constData());
+  Fixture fixture(data);
+  QVERIFY(fixture.open(u"table.csv"_s));
+  CsvSession &session = fixture.session();
+  session.setCurrent(0, 0);
+  session.selectLine(Qt::Vertical, 0, Qt::NoModifier);
+  session.selectLine(Qt::Vertical, 1, Qt::ShiftModifier);
+
+  session.selectForMenu(1, 2);
+  session.addColumnLeft();
+
+  QCOMPARE(fixture.model().columnCount(), 4);
+  QCOMPARE(fixture.model().index(0, 0).data().toString(), u"1"_s);
+  QCOMPARE(fixture.model().index(0, 1).data().toString(), u"2"_s);
+  QCOMPARE(fixture.model().index(0, 2).data().toString(), QString());
+  QCOMPARE(fixture.model().index(0, 3).data().toString(), u"3"_s);
 }
 
 QTEST_MAIN(tst_CsvSession)

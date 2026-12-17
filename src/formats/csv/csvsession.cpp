@@ -488,19 +488,34 @@ bool CsvSession::hasCurrent() const {
 }
 
 void CsvSession::selectForMenu(int row, int column) {
+  const QModelIndex current = m_selection.currentIndex();
   if (row < 0 && column >= 0 && column < m_model.columnCount()) {
     if (m_lineKind != CsvSelection::Kind::Columns ||
         !m_selection.isColumnSelected(column)) {
       selectLine(Qt::Horizontal, column, Qt::NoModifier);
+    } else {
+      keepLinesAt(m_model.index(std::max(current.row(), 0), column));
     }
   } else if (column < 0 && row >= 0 && row < m_model.rowCount()) {
     if (m_lineKind != CsvSelection::Kind::Rows ||
         !m_selection.isRowSelected(row)) {
       selectLine(Qt::Vertical, row, Qt::NoModifier);
+    } else {
+      keepLinesAt(m_model.index(row, std::max(current.column(), 0)));
     }
   } else if (!m_selection.isSelected(m_model.index(row, column))) {
     setCurrent(row, column);
+  } else {
+    // A command that the lines do not give, such as a new column, takes the
+    // cell of the menu.
+    keepLinesAt(m_model.index(row, column));
   }
+}
+
+void CsvSession::keepLinesAt(const QModelIndex &index) {
+  m_selectingLines = true;
+  m_selection.setCurrentIndex(index, QItemSelectionModel::NoUpdate);
+  m_selectingLines = false;
 }
 
 void CsvSession::openCurrent() {
