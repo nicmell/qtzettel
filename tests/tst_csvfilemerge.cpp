@@ -171,7 +171,7 @@ private:
   }
 
   void editValue(CsvTable &table, CsvCell cell) {
-    if (table.setValue(cell, newText())) {
+    if (made(table, table.setValue(cell, newText()))) {
       touch(cell.record);
     }
   }
@@ -194,13 +194,13 @@ private:
         values.append(table.value({.record = source, .column = column}));
       }
     }
-    if (table.paste(place, {values})) {
+    if (made(table, table.paste(place, {values}))) {
       m_origins.insert(place, -1);
     }
   }
 
   void removeRow(CsvTable &table, qsizetype record) {
-    if (table.removeRows({.first = record, .count = 1})) {
+    if (made(table, table.removeRows({.first = record, .count = 1}))) {
       touch(record);
       m_origins.remove(record);
     }
@@ -208,7 +208,8 @@ private:
 
   void moveRow(CsvTable &table, qsizetype record) {
     const qsizetype destination = below(table.recordCount());
-    if (table.moveRows({.first = record, .count = 1}, destination)) {
+    if (made(table,
+             table.moveRows({.first = record, .count = 1}, destination))) {
       touch(record);
       m_origins.move(record, destination);
     }
@@ -229,7 +230,7 @@ private:
                                  below(columns));
       break;
     }
-    if (change) {
+    if (made(table, change)) {
       m_touched.fill(true);
     }
   }

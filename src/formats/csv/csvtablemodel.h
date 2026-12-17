@@ -24,13 +24,17 @@ struct CsvSelection {
 };
 
 // A CsvTable for a view, with undo and redo. With "Header" on, the first
-// record gives the titles and is no row.
+// record gives the titles and is no row. The history keeps the last
+// maxHistory commands. It drops the oldest ones while the text that they wrote
+// passes maxHistoryText, but never the last one.
 //
 // A command takes the selection of the view and its current cell, and gives
 // the selection that follows it. A selection of kind None keeps the one of the
 // view. A command that the table refuses changes nothing and emits refused().
 class CsvTableModel : public QAbstractTableModel {
   Q_OBJECT
+  Q_PROPERTY(bool canUndo READ canUndo NOTIFY historyChanged FINAL)
+  Q_PROPERTY(bool canRedo READ canRedo NOTIFY historyChanged FINAL)
 
 public:
   enum Role {
@@ -41,6 +45,9 @@ public:
   };
 
   explicit CsvTableModel(QObject *parent = nullptr);
+
+  static constexpr qsizetype maxHistory = 100;
+  static constexpr qsizetype maxHistoryText = qsizetype{64} * 1024 * 1024;
 
   // Reads `bytes` in `format`, and ends the history.
   void read(QByteArrayView bytes, const CsvFormat &format);
@@ -96,41 +103,46 @@ public:
 
 Q_SIGNALS:
   void refused(const QString &message);
+  void historyChanged();
 
 private:
+  // The changes that revert one command, an undo or a redo, in the order that
+  // they were made.
+  struct HistoryEntry {
+    QList<CsvChange> changes;
+    // The bytes of the text that the command wrote.
+    qsizetype textSize = 0;
+  };
+
   [[nodiscard]] int titleRecords() const;
   [[nodiscard]] QList<int> rowsOf(const CsvSelection &selection,
                                   const QModelIndex &current) const;
   [[nodiscard]] QList<int> columnsOf(const CsvSelection &selection,
                                      const QModelIndex &current) const;
   [[nodiscard]] QString copiedRow(int row, const QList<int> &columns) const;
-  // Takes a command that the table made, and makes it again with the signals
-  // of the model. False if the table refused it.
-  bool take(const std::expected<CsvChange, CsvRefusal> &made,
-            QList<CsvChange> &entry, CsvSelection &selection);
+  // Makes a change that the table gave for a command, with the signals of the
+  // model. False if the table refused the command.
+  bool take(const std::expected<CsvChange, CsvRefusal> &change,
+            HistoryEntry &entry, CsvSelection &selection);
   // Puts the changes of a command into the history.
-  CsvSelection commit(QList<CsvChange> entry, const CsvSelection &selection);
+  CsvSelection commit(HistoryEntry entry, const CsvSelection &selection);
   // Makes `change` with the signals of the model, and gives its inverse.
   CsvChange applyWithSignals(const CsvChange &change, CsvSelection &selection);
   CsvChange applyToRows(const CsvChange &change, CsvSelection &selection);
   CsvChange applyToColumns(const CsvChange &change, CsvSelection &selection);
-  void emitValuesChanged(CsvRange records);
+  void emitValuesChanged(CsvRange records, CsvRange columns);
   void updateColumnCount();
   CsvSelection insertRow(int row);
   CsvSelection insertColumn(int column);
   CsvSelection moveRowsBy(const QList<int> &rows, int step);
   CsvSelection moveColumnsBy(const QList<int> &columns, int step);
-  CsvSelection setValues(const QList<CsvCell> &cells, const QString &value);
   // Makes the changes of a history entry, and gives the entry that reverts
   // them.
-  QList<CsvChange> replay(const QList<CsvChange> &entry,
-                          CsvSelection &selection);
+  HistoryEntry replay(const HistoryEntry &entry, CsvSelection &selection);
 
   CsvTable m_table;
   // The columns that the views know.
   int m_columnCount = 0;
-  // Each command or undo gives one entry: the changes that revert it, in the
-  // order that they were made.
-  QList<QList<CsvChange>> m_undo;
-  QList<QList<CsvChange>> m_redo;
+  QList<HistoryEntry> m_undo;
+  QList<HistoryEntry> m_redo;
 };
