@@ -134,6 +134,7 @@ if(TARGET qtzettel_csv)
     qtzettel_csv_test(tst_csvdetector)
     qtzettel_csv_test(tst_csvreader)
     qtzettel_csv_test(tst_csvtable)
+    qtzettel_csv_test(tst_csvtablemodel)
 endif()
 
 # The project of tests/cmake/formatlinks has a format that links another one through a library.
