@@ -2,7 +2,6 @@
 
 #include "filenames.h"
 #include "filestore.h"
-#include "frontmatter.h"
 
 #include <QDesktopServices>
 #include <QLocale>
@@ -13,8 +12,10 @@ using namespace Qt::StringLiterals;
 
 namespace {
 
-FrontmatterChange flagChange(const QString &key, bool value) {
-  return {.key = key, .value = value ? u"true"_s : u"false"_s};
+// The ID of the format of a new note.
+QString noteFormatId(const Workspace &workspace) {
+  const DocumentFormat *format = workspace.formats().noteFormat();
+  return format != nullptr ? format->id() : QString();
 }
 
 } // namespace
@@ -148,18 +149,23 @@ QString NoteListModel::newNoteFileName(const QString &title) const {
     return {};
   }
   FileNames names(m_names);
-  return names.takeFileName(workspace()->newNoteName(title));
+  return names.takeFileName(
+      workspace()->newFileName(noteFormatId(*workspace()), title));
 }
 
 void NoteListModel::createNote(const QString &title) {
   if (workspace() != nullptr) {
-    workspace()->createNote(title);
+    workspace()->createDocument({.formatId = noteFormatId(*workspace()),
+                                 .folder = workspace()->folder(),
+                                 .title = title});
   }
 }
 
 void NoteListModel::createFleetingNote() {
   if (workspace() != nullptr) {
-    workspace()->createFleetingNote();
+    workspace()->createDocument({.formatId = noteFormatId(*workspace()),
+                                 .folder = workspace()->folder(),
+                                 .title = {}});
   }
 }
 
@@ -184,15 +190,14 @@ void NoteListModel::moveToBin(const QStringList &paths) {
 void NoteListModel::setPinned(const QStringList &paths, bool pinned) {
   const QStringList notes = notePathsIn(paths);
   if (workspace() != nullptr && !notes.isEmpty()) {
-    workspace()->changeFrontmatter(notes, flagChange(u"pin"_s, pinned));
+    workspace()->setMark(notes, Mark::Pinned, pinned);
   }
 }
 
 void NoteListModel::setBookmarked(const QStringList &paths, bool bookmarked) {
   const QStringList notes = notePathsIn(paths);
   if (workspace() != nullptr && !notes.isEmpty()) {
-    workspace()->changeFrontmatter(notes,
-                                   flagChange(u"bookmark"_s, bookmarked));
+    workspace()->setMark(notes, Mark::Bookmarked, bookmarked);
   }
 }
 

@@ -70,6 +70,10 @@ ApplicationWindow {
             window.report(message);
         }
 
+        function onNotified(message: string) {
+            window.notify(message);
+        }
+
         // LINK-05: under 600 px the list shows only with no note open.
         function onFolderChanged() {
             if (window.compact)

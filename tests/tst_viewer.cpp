@@ -199,8 +199,7 @@ void tst_Viewer::taskTapAfterALateReadOfTheNoteBeforeSaves() {
   Viewer viewer(data);
   QVERIFY(viewer.open(u"a.md"_s));
   // The worker reads a.md again after the open of b.md.
-  viewer.workspace().changeFrontmatter({u"a.md"_s},
-                                       {.key = u"pin"_s, .value = u"true"_s});
+  viewer.workspace().setMark({u"a.md"_s}, Mark::Pinned, true);
   QVERIFY(viewer.open(u"b.md"_s));
   QSignalSpy failures(&viewer.workspace(), &Workspace::failed);
 
@@ -224,8 +223,7 @@ void tst_Viewer::taskTapDuringAReadWithMoreLinesTogglesNoOtherTask() {
   QSignalSpy failures(&viewer.workspace(), &Workspace::failed);
   // The pin adds frontmatter lines before the tasks, and the pane shows the
   // note before the pin.
-  viewer.workspace().changeFrontmatter({u"note.md"_s},
-                                       {.key = u"pin"_s, .value = u"true"_s});
+  viewer.workspace().setMark({u"note.md"_s}, Mark::Pinned, true);
 
   viewer.rows().toggleTask(7);
 

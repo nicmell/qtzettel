@@ -1,6 +1,7 @@
 #include "markdownformat.h"
 
 #include "filenames.h"
+#include "frontmatter.h"
 #include "notemetadata.h"
 #include "textfile.h"
 #include "textvariables.h"
@@ -59,12 +60,39 @@ DocumentFacts MarkdownFormat::readFacts(const FactsSource &source,
   return std::move(static_cast<DocumentFacts &>(metadata));
 }
 
+std::expected<QByteArray, QString>
+MarkdownFormat::withMark(QByteArrayView bytes, Mark mark, bool marked) const {
+  const DecodedText decoded = decodeText(bytes);
+  const auto text = Frontmatter::withValue(
+      decoded.text, {.key = mark == Mark::Pinned ? u"pin"_s : u"bookmark"_s,
+                     .value = marked ? u"true"_s : u"false"_s});
+  if (!text) {
+    return std::unexpected(text.error());
+  }
+  return encodeText(*text, decoded.file);
+}
+
+std::expected<NewFile, QString>
+MarkdownFormat::newFile(const NewFileRequest &request) const {
+  const RepositoryProperties &properties = *request.properties;
+  if (request.title.trimmed().isEmpty() && properties.dateFormat.isEmpty()) {
+    return std::unexpected(tr("A new note needs a title"));
+  }
+  const NewNoteName name =
+      FileNames::newNoteName(request.title, properties, request.now);
+  const QString fileName = FileNames(request.names).takeFileName(name.fileName);
+  return NewFile{
+      .fileName = fileName,
+      .bytes = replaceVariables(properties.defaultText, {.title = request.title,
+                                                         .id = name.id,
+                                                         .fileName = fileName,
+                                                         .now = request.now})
+                   .toUtf8()};
+}
+
 std::expected<QString, QString>
 createNote(FileStore &store, const NewNote &note,
            const RepositoryProperties &properties, const QDateTime &now) {
-  if (note.title.trimmed().isEmpty() && properties.dateFormat.isEmpty()) {
-    return std::unexpected(MarkdownFormat::tr("A new note needs a title"));
-  }
   const auto entries = store.list(note.folder);
   if (!entries) {
     return std::unexpected(entries.error());
@@ -74,10 +102,13 @@ createNote(FileStore &store, const NewNote &note,
   for (const StorageKit::FileInfo &entry : *entries) {
     names.append(entry.fileName());
   }
-  const NewNoteName name = FileNames::newNoteName(note.title, properties, now);
-  const QString fileName = FileNames(names).takeFileName(name.fileName);
-  const QString text = note.text.value_or(replaceVariables(
-      properties.defaultText,
-      {.title = note.title, .id = name.id, .fileName = fileName, .now = now}));
-  return store.create(note.folder, fileName, text.toUtf8());
+  const auto file = MarkdownFormat().newFile({.title = note.title,
+                                              .properties = &properties,
+                                              .now = now,
+                                              .names = names});
+  if (!file) {
+    return std::unexpected(file.error());
+  }
+  return store.create(note.folder, file->fileName,
+                      note.text ? note.text->toUtf8() : file->bytes);
 }

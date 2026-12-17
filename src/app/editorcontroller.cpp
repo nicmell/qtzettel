@@ -4,6 +4,7 @@
 #include "fileoperations.h"
 #include "linkformatter.h"
 #include "linkresolver.h"
+#include "markdownformat.h"
 #include "pickermodel.h"
 #include "richtextwriter.h"
 #include "triggerdetector.h"
@@ -668,24 +669,40 @@ void EditorController::addLinkedNote(const QString &title,
   const QString held =
       this->text().sliced(range.start, range.end - range.start);
   const QString from = m_note.path;
-  m_workspace->addNote({.folder = parentOf(from), .title = title}, text)
-      .then(this, [this, title, held, from, range, load = m_note.load](
-                      const std::expected<QString, QString> &path) {
-        if (!path) {
-          Q_EMIT failed(path.error());
-          return;
-        }
-        const QString current = this->text();
-        if (load != m_note.load || isReadOnly() || range.end > current.size() ||
-            current.sliced(range.start, range.end - range.start) != held) {
-          return;
-        }
-        apply(TextOps::insert(
-            {}, range,
-            LinkFormatter::noteLink({.path = *path, .title = title}, from,
-                                    m_configuration->linkFormat(),
-                                    m_configuration->linksFromRoot())));
-      });
+  const QString folder = parentOf(from);
+  const QString formatId = MarkdownFormat().id();
+  QFuture<std::expected<QString, QString>> added =
+      text ? m_workspace->addFile(folder,
+                                  m_workspace->newFileName(formatId, title),
+                                  text->toUtf8())
+           : m_workspace->work<QString>(
+                 m_note.repository,
+                 [note = NewNote{.folder = folder, .title = title},
+                  now = m_workspace->now()](DocumentWork &work) {
+                   auto path = createNote(*work.files, note,
+                                          work.repository->properties, now);
+                   if (path) {
+                     work.written.append(*path);
+                   }
+                   return path;
+                 });
+  added.then(this, [this, title, held, from, range, load = m_note.load](
+                       const std::expected<QString, QString> &path) {
+    if (!path) {
+      Q_EMIT failed(path.error());
+      return;
+    }
+    const QString current = this->text();
+    if (load != m_note.load || isReadOnly() || range.end > current.size() ||
+        current.sliced(range.start, range.end - range.start) != held) {
+      return;
+    }
+    apply(TextOps::insert(
+        {}, range,
+        LinkFormatter::noteLink({.path = *path, .title = title}, from,
+                                m_configuration->linkFormat(),
+                                m_configuration->linksFromRoot())));
+  });
 }
 
 void EditorController::autoSave() {

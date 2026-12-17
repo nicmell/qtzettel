@@ -5,10 +5,13 @@
 #include "repositoryconfig.h"
 
 #include <QByteArray>
+#include <QByteArrayView>
 #include <QDateTime>
 #include <QIODevice>
 #include <QString>
 #include <QStringList>
+
+#include <expected>
 
 // The file that a format reads for the index.
 struct FactsSource {
@@ -23,6 +26,28 @@ struct FactsSource {
 struct FactsContext {
   const RepositoryConfig *config = nullptr;
   TitleSource titleSource = TitleSource::Default;
+};
+
+// D25: a mark that a note keeps in its file.
+enum class Mark {
+  Pinned,
+  Bookmarked,
+};
+
+// What a new file starts from.
+struct NewFileRequest {
+  // Empty when the date format of the repository names the file.
+  QString title;
+  const RepositoryProperties *properties = nullptr;
+  QDateTime now;
+  // The names that the folder of the new file holds.
+  QStringList names;
+};
+
+// A new file: a name that its folder does not hold yet, and its content.
+struct NewFile {
+  QString fileName;
+  QByteArray bytes;
 };
 
 // What the core asks a format of files. The worker thread of the workspace
@@ -50,4 +75,11 @@ public:
   // Gives facts also for broken content, with the file name as title.
   [[nodiscard]] virtual DocumentFacts
   readFacts(const FactsSource &source, const FactsContext &context) const = 0;
+  // The bytes of a file with `mark` set or cleared. A format with no marks
+  // refuses.
+  [[nodiscard]] virtual std::expected<QByteArray, QString>
+  withMark(QByteArrayView bytes, Mark mark, bool marked) const;
+  // A format that makes no new files refuses.
+  [[nodiscard]] virtual std::expected<NewFile, QString>
+  newFile(const NewFileRequest &request) const;
 };

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "appconfiguration.h"
+#include "frontmatter.h"
 #include "markdowndocument.h"
 #include "notemetadata.h"
 #include "richtextwriter.h"

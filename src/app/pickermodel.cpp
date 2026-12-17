@@ -199,9 +199,11 @@ void PickerModel::loadAttributes(int load) {
 }
 
 void PickerModel::loadSnippets(int load) {
-  workspace()->snippets().then(
-      this,
-      [this, load](const std::expected<QList<Snippet>, QString> &snippets) {
+  workspace()
+      ->appWork<QList<Snippet>>(
+          [](const AppPaths &paths) { return SnippetStore::load(paths); })
+      .then(this, [this, load](
+                      const std::expected<QList<Snippet>, QString> &snippets) {
         if (!snippets) {
           Q_EMIT failed(snippets.error());
           return;

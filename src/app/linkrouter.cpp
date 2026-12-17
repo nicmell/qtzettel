@@ -4,6 +4,7 @@
 #include "fileoperations.h"
 #include "htmlentities.h"
 #include "linkresolver.h"
+#include "markdownformat.h"
 #include "richtextwriter.h"
 
 #include <QClipboard>
@@ -104,8 +105,10 @@ int LinkRouter::spoilerOf(const QString &href) {
 
 void LinkRouter::createNote(const QString &title) {
   if (m_workspace) {
-    m_workspace->createNote(NewNote{
-        .folder = parentOf(m_workspace->documentPath()), .title = title});
+    m_workspace->createDocument(
+        {.formatId = MarkdownFormat().id(),
+         .folder = parentOf(m_workspace->documentPath()),
+         .title = title});
   }
 }
 

@@ -404,8 +404,7 @@ void tst_Workspace::pinOfTheSelectionChangesOnlyNotes() {
   }
 
   session.notes().setPinned(session.notes().selectedPaths(), true);
-  session.workspace().changeFrontmatter({u"paper.pdf"_s},
-                                        {.key = u"pin"_s, .value = u"true"_s});
+  session.workspace().setMark({u"paper.pdf"_s}, Mark::Pinned, true);
 
   QTRY_VERIFY(session.notes()
                   .data(session.notes().index(1), NoteListModel::PinnedRole)
@@ -426,8 +425,7 @@ void tst_Workspace::pinOfANoteThatIsNotValidTextNamesIt() {
   QSignalSpy failures(&session.workspace(), &Workspace::failed);
   QTRY_COMPARE(pathsOf(session.notes()), QStringList{u"Latin.md"_s});
 
-  session.workspace().changeFrontmatter({u"Latin.md"_s},
-                                        {.key = u"pin"_s, .value = u"true"_s});
+  session.workspace().setMark({u"Latin.md"_s}, Mark::Pinned, true);
 
   QTRY_COMPARE(failures.count(), 1);
   QVERIFY2(failures.constFirst().constFirst().toString().contains(u"Latin.md"),

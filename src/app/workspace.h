@@ -5,16 +5,14 @@
 #include "documentindex.h"
 #include "filestore.h"
 #include "formatregistry.h"
-#include "frontmatter.h"
 #include "keymanager.h"
 #include "knownhosts.h"
 #include "linkresolver.h"
 #include "localstate.h"
-#include "markdownformat.h"
 #include "notemetadata.h"
 #include "recyclebin.h"
 #include "repository.h"
-#include "snippetstore.h"
+#include "repositoryconfig.h"
 #include "syncservice.h"
 #include "textfile.h"
 
@@ -100,6 +98,14 @@ struct Transfer {
   Mode mode = Mode::Copy;
 };
 
+// A document that the user asks for.
+struct NewDocument {
+  QString formatId;
+  QString folder;
+  // Empty: a name from the clock.
+  QString title;
+};
+
 // What an action changed in the open repository.
 struct NotesChange {
   // A new note to open.
@@ -164,6 +170,18 @@ struct NoteSearch {
   // the whole repository.
   QString folder;
   DocumentOrder order;
+};
+
+// What a task of a format uses on the worker thread.
+struct DocumentWork {
+  FileStore *files = nullptr;
+  const RepositoryConfig *config = nullptr;
+  const Repository *repository = nullptr;
+  // Null when the repository of the task is not the open one.
+  DocumentIndex *index = nullptr;
+  LocalState *state = nullptr;
+  // The task puts the path of each file that it wrote here.
+  QStringList written;
 };
 
 // The open repository with its current folder, and the open note. All file and
@@ -240,23 +258,22 @@ public:
   [[nodiscard]] QUrl fileUrl(const QString &path) const;
   // D2: the folder of a repository.
   [[nodiscard]] QUrl repositoryUrl(QUuid id) const;
-  // The file name of a new note with `title` in the open repository, before
-  // the number that makes it free in its folder.
-  [[nodiscard]] QString newNoteName(const QString &title) const;
+  // The file name of a new document of `formatId` with `title` in the open
+  // repository, before the number that makes it free in its folder.
+  [[nodiscard]] QString newFileName(const QString &formatId,
+                                    const QString &title) const;
 
   // NAV-12: reads the files of the repository again.
   void refresh();
-  // NOTE-04: makes a note in the current folder, and opens it.
-  void createNote(const QString &title);
-  // Q-06: makes the note, and opens it.
-  void createNote(const NewNote &note);
-  // EDIT-16 and LINK-15: makes the note with `text`, or with the default
-  // text, and leaves the open note open. Gives the path of the new note.
+  // NOTE-04 and Q-06: makes the document, and opens it. A document with no
+  // title takes a name from the clock, in the date format of the repository
+  // or in yyyyMMddHHmmss.
+  void createDocument(const NewDocument &document);
+  // LINK-15: writes `bytes` under `fileName`, or under the next free name, and
+  // leaves the open document open. Gives the path of the new file.
   [[nodiscard]] QFuture<std::expected<QString, QString>>
-  addNote(const NewNote &note, const std::optional<QString> &text);
-  // A note named after the clock, in the date format of the repository or in
-  // yyyyMMddHHmmss.
-  void createFleetingNote();
+  addFile(const QString &folder, const QString &fileName,
+          const QByteArray &bytes);
   void makeFolder(const QString &name);
   void rename(const Renaming &renaming);
   // NAV-15
@@ -275,9 +292,8 @@ public:
   saveNote(const NoteEdit &edit);
   // EDIT-02
   void setEditorState(const QString &path, EditorState state);
-  // NAV-16: changes the line of one key of each note.
-  void changeFrontmatter(const QStringList &paths,
-                         const FrontmatterChange &change);
+  // NAV-16: sets or clears `mark` in each note.
+  void setMark(const QStringList &paths, Mark mark, bool marked);
   void transfer(const Transfer &transfer);
   void restore(QUuid item);
   void deleteForever(QUuid item);
@@ -303,6 +319,46 @@ public:
                                                  const SyncSettings &sync);
   // For tests: runs `task` on the worker thread, after the work before it.
   void runOnWorker(std::function<void()> task);
+  // Runs `task` on the worker thread, after the work before it. The error is
+  // the one of the repository, when it does not open. After a task that wrote
+  // a file, the index reads each written file, and `documentSaved` and
+  // `documentsChanged` come before the answer.
+  template <typename Result>
+  QFuture<std::expected<Result, QString>>
+  work(QUuid repository,
+       std::function<std::expected<Result, QString>(DocumentWork &)> task) {
+    auto result = std::make_shared<std::expected<Result, QString>>(
+        std::unexpected(QString()));
+    auto run = std::make_shared<
+        std::function<std::expected<Result, QString>(DocumentWork &)>>(
+        std::move(task));
+    return queueWork(
+               repository,
+               [run, result](DocumentWork &work) { *result = (*run)(work); })
+        .then([result](const std::expected<void, QString> &opened)
+                  -> std::expected<Result, QString> {
+          if (!opened) {
+            return std::unexpected(opened.error());
+          }
+          return std::move(*result);
+        });
+  }
+  // The same with the data folder of the app, for data of no repository.
+  template <typename Result>
+  QFuture<std::expected<Result, QString>> appWork(
+      std::function<std::expected<Result, QString>(const AppPaths &)> task) {
+    auto result = std::make_shared<std::expected<Result, QString>>(
+        std::unexpected(QString()));
+    auto run = std::make_shared<
+        std::function<std::expected<Result, QString>(const AppPaths &)>>(
+        std::move(task));
+    return queueAppWork([run, result](const AppPaths &paths) {
+             *result = (*run)(paths);
+           })
+        .then([result] { return std::move(*result); });
+  }
+  // A close of the window: an editor saves its text now.
+  void leaveDocument();
 
   // The editor saves, and the future ends after its save.
   QFuture<void> beforeSync(QUuid repository) override;
@@ -328,10 +384,6 @@ public:
   // Each note of the open repository.
   [[nodiscard]] QFuture<std::expected<QList<IndexedDocument>, QString>>
   allNotes();
-  // SNIP-01
-  [[nodiscard]] QFuture<std::expected<QList<Snippet>, QString>> snippets();
-  // SNIP-03
-  void saveSnippets(const QList<Snippet> &snippets);
   // KEY-01 to KEY-03: the SSH keys of the key manager. A change gives the
   // new list.
   [[nodiscard]] QFuture<std::expected<QList<SshKey>, QString>> sshKeys();
@@ -360,6 +412,8 @@ Q_SIGNALS:
   void documentsChanged();
   void binChanged();
   void failed(const QString &message);
+  // A message that is not an error.
+  void notified(const QString &message);
   // The value of an attribute that the user asked to search for.
   void searchRequested(const QString &attribute, const QString &value);
   // NAV-12: the user asked to read the files again.
@@ -368,6 +422,9 @@ Q_SIGNALS:
   void documentSaved(QUuid repository);
 
 private:
+  QFuture<std::expected<void, QString>>
+  queueWork(QUuid repository, std::function<void(DocumentWork &)> task);
+  QFuture<void> queueAppWork(std::function<void(const AppPaths &)> task);
   void start();
   void showNote(const NoteContent &note);
   // Also drops the answers of the opens on their way.

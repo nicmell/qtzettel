@@ -62,17 +62,20 @@ void SnippetModel::load() {
   if (workspace() == nullptr) {
     return;
   }
-  workspace()->snippets().then(
-      this, [this](const std::expected<QList<Snippet>, QString> &snippets) {
-        if (!snippets) {
-          Q_EMIT failed(snippets.error());
-          return;
-        }
-        beginResetModel();
-        m_snippets = *snippets;
-        m_loaded = true;
-        endResetModel();
-      });
+  workspace()
+      ->appWork<QList<Snippet>>(
+          [](const AppPaths &paths) { return SnippetStore::load(paths); })
+      .then(this,
+            [this](const std::expected<QList<Snippet>, QString> &snippets) {
+              if (!snippets) {
+                Q_EMIT failed(snippets.error());
+                return;
+              }
+              beginResetModel();
+              m_snippets = *snippets;
+              m_loaded = true;
+              endResetModel();
+            });
 }
 
 bool SnippetModel::refusesChanges() {
@@ -83,7 +86,18 @@ bool SnippetModel::refusesChanges() {
 }
 
 void SnippetModel::save() {
-  if (workspace() != nullptr) {
-    workspace()->saveSnippets(m_snippets);
+  Workspace *const target = workspace();
+  if (target == nullptr) {
+    return;
   }
+  // The page can close before the save ends.
+  target
+      ->appWork<void>([snippets = m_snippets](const AppPaths &paths) {
+        return SnippetStore::save(paths, snippets);
+      })
+      .then(target, [target](const std::expected<void, QString> &saved) {
+        if (!saved) {
+          Q_EMIT target->failed(saved.error());
+        }
+      });
 }

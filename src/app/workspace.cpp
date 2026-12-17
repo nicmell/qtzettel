@@ -1,12 +1,10 @@
 #include "workspace.h"
 
 #include "apppaths.h"
-#include "filenames.h"
 #include "fileoperations.h"
 #include "filestore.h"
 #include "htmlentities.h"
 #include "localstate.h"
-#include "markdownformat.h"
 #include "notemetadata.h"
 #include "recyclebin.h"
 #include "repositoryconfig.h"
@@ -708,17 +706,52 @@ EditorSaveDone saveOn(WorkerState &state, const NoteEdit &edit) {
   return done;
 }
 
+// The names that `folder` of `store` holds.
+std::expected<QStringList, QString> namesIn(const FileStore &store,
+                                            const QString &folder) {
+  const auto entries = store.list(folder);
+  if (!entries) {
+    return std::unexpected(entries.error());
+  }
+  QStringList names;
+  names.reserve(entries->size());
+  for (const StorageKit::FileInfo &entry : *entries) {
+    names.append(entry.fileName());
+  }
+  return names;
+}
+
 std::expected<NotesChange, QString> createOn(WorkerState &state,
-                                             const NewNote &note) {
+                                             const NewDocument &document) {
   if (!state.open) {
     return std::unexpected(noRepository());
   }
-  auto path = createNote(state.open->store, note,
-                         state.open->repository.properties, state.clock());
+  OpenRepository &open = *state.open;
+  const DocumentFormat *format = state.formats->format(document.formatId);
+  if (format == nullptr) {
+    return std::unexpected(
+        Workspace::tr("No format has the ID %1").arg(document.formatId));
+  }
+  const QDateTime now = state.clock();
+  const RepositoryProperties &properties = open.repository.properties;
+  const QString title =
+      document.title.isEmpty() && properties.dateFormat.isEmpty()
+          ? now.toString(u"yyyyMMddHHmmss")
+          : document.title;
+  const auto names = namesIn(open.store, document.folder);
+  if (!names) {
+    return std::unexpected(names.error());
+  }
+  const auto file = format->newFile(
+      {.title = title, .properties = &properties, .now = now, .names = *names});
+  if (!file) {
+    return std::unexpected(file.error());
+  }
+  auto path = open.store.create(document.folder, file->fileName, file->bytes);
   if (!path) {
     return std::unexpected(path.error());
   }
-  if (const auto updated = state.open->index.updateDocument(*path); !updated) {
+  if (const auto updated = open.index.updateDocument(*path); !updated) {
     return std::unexpected(updated.error());
   }
   return NotesChange{
@@ -779,22 +812,22 @@ std::expected<NotesChange, QString> binOn(WorkerState &state,
       .created = {}, .moved = {}, .removed = paths, .changed = {}};
 }
 
-std::expected<void, QString> changeOn(OpenRepository &open, const QString &path,
-                                      const FrontmatterChange &change) {
+std::expected<void, QString> markOn(OpenRepository &open, const QString &path,
+                                    Mark mark, bool marked) {
   const DocumentFormat *format = open.store.formats().formatOf(nameOf(path));
   if (format == nullptr || !format->isNote()) {
     return std::unexpected(
         Workspace::tr("%1 is not a note, so it has no frontmatter").arg(path));
   }
-  const auto note = readText(open.store, path);
-  if (!note) {
-    return std::unexpected(note.error());
+  const auto content = open.store.read(path);
+  if (!content) {
+    return std::unexpected(content.error());
   }
-  const auto text = Frontmatter::withValue(note->text, change);
-  if (!text) {
-    return std::unexpected(text.error());
+  const auto bytes = format->withMark(content->bytes, mark, marked);
+  if (!bytes) {
+    return std::unexpected(Workspace::tr("%1: %2").arg(path, bytes.error()));
   }
-  const auto saved = saveText(open.store, path, *text, note->file);
+  const auto saved = open.store.save(path, *bytes, content->stamp);
   if (!saved) {
     return std::unexpected(saved.error());
   }
@@ -806,14 +839,15 @@ std::expected<void, QString> changeOn(OpenRepository &open, const QString &path,
   return open.index.updateDocument(path);
 }
 
-std::expected<NotesChange, QString>
-changeAllOn(WorkerState &state, const QStringList &paths,
-            const FrontmatterChange &change) {
+std::expected<NotesChange, QString> markAllOn(WorkerState &state,
+                                              const QStringList &paths,
+                                              Mark mark, bool marked) {
   if (!state.open) {
     return std::unexpected(noRepository());
   }
   for (const QString &path : paths) {
-    if (const auto changed = changeOn(*state.open, path, change); !changed) {
+    if (const auto changed = markOn(*state.open, path, mark, marked);
+        !changed) {
       return std::unexpected(changed.error());
     }
   }
@@ -943,6 +977,74 @@ std::expected<QStringList, QString> foldersOn(const WorkerState &state,
                       return collator.compare(left, right) < 0;
                     });
   return folders;
+}
+
+// What the worker did around a task of Workspace::work().
+struct WorkDone {
+  // The error of the repository of the task, when it did not open.
+  std::expected<void, QString> opened;
+  QStringList written;
+  // True when the task ran in the open repository.
+  bool open = false;
+  // The first error of the index after the task.
+  QString indexError;
+};
+
+WorkDone workOn(WorkerState &state, QUuid id,
+                const std::function<void(DocumentWork &)> &task) {
+  if (state.open && state.open->repository.id == id) {
+    OpenRepository &open = *state.open;
+    const auto config = RepositoryConfig::load(open.root);
+    if (!config) {
+      return {.opened = std::unexpected(config.error()),
+              .written = {},
+              .open = false,
+              .indexError = {}};
+    }
+    DocumentWork work{.files = &open.store,
+                      .config = &*config,
+                      .repository = &open.repository,
+                      .index = &open.index,
+                      .state = &open.state,
+                      .written = {}};
+    task(work);
+    WorkDone done{
+        .opened = {}, .written = work.written, .open = true, .indexError = {}};
+    for (const QString &path : std::as_const(done.written)) {
+      if (const auto updated = open.index.updateDocument(path);
+          !updated && done.indexError.isEmpty()) {
+        done.indexError = updated.error();
+      }
+    }
+    return done;
+  }
+  // The index of a repository that is not open reads the files at its next
+  // open.
+  const auto repository = repositoryWithId(state, id);
+  if (!repository) {
+    return {.opened = std::unexpected(repository.error()),
+            .written = {},
+            .open = false,
+            .indexError = {}};
+  }
+  const QUrl root = rootOf(state.paths, id);
+  const auto config = RepositoryConfig::load(root);
+  if (!config) {
+    return {.opened = std::unexpected(config.error()),
+            .written = {},
+            .open = false,
+            .indexError = {}};
+  }
+  FileStore store(root, *state.formats, state.clock);
+  DocumentWork work{.files = &store,
+                    .config = &*config,
+                    .repository = &*repository,
+                    .index = nullptr,
+                    .state = nullptr,
+                    .written = {}};
+  task(work);
+  return {
+      .opened = {}, .written = work.written, .open = false, .indexError = {}};
 }
 
 // `path` after `change`, or `path` itself when the change does not touch it.
@@ -1109,6 +1211,41 @@ Workspace::saveRepository(const RepositorySettings &settings) {
         return {};
       });
 }
+
+QFuture<std::expected<void, QString>>
+Workspace::queueWork(QUuid repository,
+                     std::function<void(DocumentWork &)> task) {
+  return onWorker(m_pool, *m_state,
+                  [repository, run = std::move(task)](WorkerState &state) {
+                    return workOn(state, repository, run);
+                  })
+      .then(this,
+            [this,
+             repository](const WorkDone &done) -> std::expected<void, QString> {
+              if (!done.opened) {
+                return done.opened;
+              }
+              if (!done.indexError.isEmpty()) {
+                Q_EMIT failed(done.indexError);
+              }
+              if (!done.written.isEmpty()) {
+                Q_EMIT documentSaved(repository);
+                if (done.open) {
+                  Q_EMIT documentsChanged();
+                }
+              }
+              return {};
+            });
+}
+
+QFuture<void>
+Workspace::queueAppWork(std::function<void(const AppPaths &)> task) {
+  return onWorker(
+      m_pool, *m_state,
+      [run = std::move(task)](const WorkerState &state) { run(state.paths); });
+}
+
+void Workspace::leaveDocument() { Q_EMIT aboutToChangeDocument(); }
 
 void Workspace::runOnWorker(std::function<void()> task) {
   onWorker(m_pool, *m_state,
@@ -1310,9 +1447,18 @@ QUrl Workspace::fileUrl(const QString &path) const {
 
 QUrl Workspace::repositoryUrl(QUuid id) const { return rootOf(m_paths, id); }
 
-QString Workspace::newNoteName(const QString &title) const {
-  return FileNames::newNoteName(title, m_repository.properties, m_clock())
-      .fileName;
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+QString Workspace::newFileName(const QString &formatId,
+                               const QString &title) const {
+  const DocumentFormat *format = m_formats->format(formatId);
+  if (format == nullptr) {
+    return {};
+  }
+  const auto file = format->newFile({.title = title,
+                                     .properties = &m_repository.properties,
+                                     .now = m_clock(),
+                                     .names = {}});
+  return file ? file->fileName : QString();
 }
 
 void Workspace::refresh() {
@@ -1335,32 +1481,25 @@ void Workspace::refresh() {
       });
 }
 
-void Workspace::createNote(const QString &title) {
-  createNote(NewNote{.folder = m_folder, .title = title});
-}
-
-void Workspace::createNote(const NewNote &note) {
-  onWorker(m_pool, *m_state, [note](WorkerState &state) {
-    return createOn(state, note);
+void Workspace::createDocument(const NewDocument &document) {
+  onWorker(m_pool, *m_state, [document](WorkerState &state) {
+    return createOn(state, document);
   }).then(this, [this](const std::expected<NotesChange, QString> &change) {
     finish(change);
   });
 }
 
 QFuture<std::expected<QString, QString>>
-Workspace::addNote(const NewNote &note, const std::optional<QString> &text) {
+Workspace::addFile(const QString &folder, const QString &fileName,
+                   const QByteArray &bytes) {
   return onWorker(
              m_pool, *m_state,
-             [note,
-              text](WorkerState &state) -> std::expected<QString, QString> {
+             [folder, fileName,
+              bytes](WorkerState &state) -> std::expected<QString, QString> {
                if (!state.open) {
                  return std::unexpected(noRepository());
                }
-               NewNote withText = note;
-               withText.text = text;
-               auto path = ::createNote(state.open->store, withText,
-                                        state.open->repository.properties,
-                                        state.clock());
+               auto path = state.open->store.create(folder, fileName, bytes);
                if (!path) {
                  return std::unexpected(path.error());
                }
@@ -1374,19 +1513,6 @@ Workspace::addNote(const NewNote &note, const std::optional<QString> &text) {
         Q_EMIT documentsChanged();
         return path;
       });
-}
-
-void Workspace::createFleetingNote() {
-  onWorker(m_pool, *m_state, [folder = m_folder](WorkerState &state) {
-    const bool dated =
-        state.open && !state.open->repository.properties.dateFormat.isEmpty();
-    return createOn(
-        state, {.folder = folder,
-                .title = dated ? QString()
-                               : state.clock().toString(u"yyyyMMddHHmmss")});
-  }).then(this, [this](const std::expected<NotesChange, QString> &change) {
-    finish(change);
-  });
 }
 
 void Workspace::makeFolder(const QString &name) {
@@ -1425,11 +1551,10 @@ void Workspace::moveToBin(const QStringList &paths) {
   });
 }
 
-void Workspace::changeFrontmatter(const QStringList &paths,
-                                  const FrontmatterChange &change) {
+void Workspace::setMark(const QStringList &paths, Mark mark, bool marked) {
   Q_EMIT aboutToChangeDocument();
-  onWorker(m_pool, *m_state, [paths, change](WorkerState &state) {
-    return changeAllOn(state, paths, change);
+  onWorker(m_pool, *m_state, [paths, mark, marked](WorkerState &state) {
+    return markAllOn(state, paths, mark, marked);
   }).then(this, [this](const std::expected<NotesChange, QString> &result) {
     finish(result);
   });
@@ -1577,22 +1702,6 @@ Workspace::removeKnownHost(const QString &host) {
   return onWorker(m_pool, *m_state, [host](const WorkerState &state) {
     KnownHosts hosts(state.paths);
     return hosts.remove(host).and_then([&hosts] { return hosts.keys(); });
-  });
-}
-
-QFuture<std::expected<QList<Snippet>, QString>> Workspace::snippets() {
-  return onWorker(m_pool, *m_state, [](const WorkerState &state) {
-    return SnippetStore::load(state.paths);
-  });
-}
-
-void Workspace::saveSnippets(const QList<Snippet> &snippets) {
-  onWorker(m_pool, *m_state, [snippets](const WorkerState &state) {
-    return SnippetStore::save(state.paths, snippets);
-  }).then(this, [this](const std::expected<void, QString> &saved) {
-    if (!saved) {
-      Q_EMIT failed(saved.error());
-    }
   });
 }
 
