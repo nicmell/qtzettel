@@ -138,6 +138,13 @@ private Q_SLOTS:
   void refusedValueStaysInItsCell();
   void headerOnRenamesTheColumn();
   void fileOver50MiBSaysSo();
+  void changeOfSeparatorKeepsTheEdit();
+  void changeOfFormatWritesNothing();
+  void fileWithAnErrorIsReadOnly();
+  void keptFormatOpensAgain();
+  void keptFormatGoesWithARename();
+  void keptFormatWithAnErrorIsDropped();
+  void failedSaveKeepsTheFormat();
 };
 
 void tst_CsvSession::newTableOpensWithThreeColumns() {
@@ -385,6 +392,188 @@ void tst_CsvSession::fileOver50MiBSaysSo() {
   QVERIFY(fixture.session().isTooLarge());
   QVERIFY(fixture.session().isReadOnly());
   QVERIFY(fixture.model().index(0, 0).data().toString().isEmpty());
+}
+
+void tst_CsvSession::changeOfSeparatorKeepsTheEdit() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = withFile(data, u"table.csv"_s, "a,b\n1,2\n");
+  QVERIFY2(repository, errorOf(repository).constData());
+  Fixture fixture(data);
+  QVERIFY(fixture.open(u"table.csv"_s));
+  CsvSession &session = fixture.session();
+  session.openCell(0, 0);
+  session.setTyped(u"x"_s);
+
+  session.setSeparator(static_cast<int>(CsvSeparator::Semicolon));
+
+  QTRY_VERIFY(!session.isChangingFormat());
+  QCOMPARE(contentOf(data.filePath(*repository, u"table.csv"_s)),
+           "a,b\nx,2\n"_ba);
+  QCOMPARE(fixture.model().columnCount(), 1);
+  QCOMPARE(fixture.model().index(0, 0).data().toString(), u"x,2"_s);
+  QVERIFY(!session.canUndo());
+}
+
+void tst_CsvSession::changeOfFormatWritesNothing() {
+  const QByteArray bytes = "a,b\n1,2\n"_ba;
+  const QDateTime modified(QDate(2025, 1, 2), QTime(3, 4));
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"table.csv"_s, bytes, modified));
+  const QString file = data.filePath(*repository, u"table.csv"_s);
+  Fixture fixture(data);
+  QVERIFY(fixture.open(u"table.csv"_s));
+  CsvSession &session = fixture.session();
+
+  session.setSeparator(static_cast<int>(CsvSeparator::Semicolon));
+  QTRY_VERIFY(!session.isChangingFormat());
+  QCOMPARE(session.separator(), static_cast<int>(CsvSeparator::Semicolon));
+  session.save();
+  fixture.workspace().setDocumentPath({});
+  QVERIFY(fixture.settle());
+
+  QCOMPARE(contentOf(file), bytes);
+  QCOMPARE(QFileInfo(file).lastModified(), modified);
+}
+
+void tst_CsvSession::fileWithAnErrorIsReadOnly() {
+  // C13: the file of C12, then the style "" and no header.
+  const QByteArray bytes = "x,y\n\"abc,1\n"_ba;
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = withFile(data, u"table.csv"_s, bytes);
+  QVERIFY2(repository, errorOf(repository).constData());
+  Fixture fixture(data);
+  QVERIFY(fixture.open(u"table.csv"_s));
+  CsvSession &session = fixture.session();
+  CsvTableModel &model = fixture.model();
+  session.setQuotes(static_cast<int>(CsvQuotes::Doubled));
+  session.setHeader(false);
+  QTRY_VERIFY(!session.isChangingFormat());
+  QVERIFY(session.isReadOnly());
+  QVERIFY(!session.error().isEmpty());
+  QCOMPARE(model.rowCount(), 1);
+  QCOMPARE(model.index(0, 1).data().toString(), u"y"_s);
+  const QModelIndex cell = model.index(0, 0);
+  const CsvSelection row{.kind = CsvSelection::Kind::Rows, .items = {0}};
+  const CsvSelection column{.kind = CsvSelection::Kind::Columns, .items = {0}};
+
+  session.openCell(0, 0);
+  session.setTyped(u"z"_s);
+  session.commitCell();
+  model.setData(cell, u"z"_s);
+  model.addRowAbove(row, cell);
+  model.addRowBelow(row, cell);
+  model.deleteRows(row, cell);
+  model.moveRowsUp(row, cell);
+  model.moveRowsDown(row, cell);
+  model.addColumnLeft(column, cell);
+  model.addColumnRight(column, cell);
+  model.deleteColumns(column, cell);
+  model.moveColumnsLeft(column, cell);
+  model.moveColumnsRight(column, cell);
+  model.clear(row, cell);
+  model.paste(u"p\tq\nr"_s, {}, cell);
+  model.undo();
+  model.redo();
+  session.save();
+  fixture.workspace().setDocumentPath({});
+  QVERIFY(fixture.settle());
+
+  QCOMPARE(contentOf(data.filePath(*repository, u"table.csv"_s)), bytes);
+}
+
+void tst_CsvSession::keptFormatOpensAgain() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = withFile(data, u"table.csv"_s, "a,b\n1,2\n");
+  QVERIFY2(repository, errorOf(repository).constData());
+  Fixture fixture(data);
+  QVERIFY(fixture.open(u"table.csv"_s));
+  CsvSession &session = fixture.session();
+  session.setHeader(false);
+  QTRY_VERIFY(!session.isChangingFormat());
+  QVERIFY(!session.hasHeader());
+
+  fixture.workspace().setDocumentPath({});
+  QVERIFY(fixture.open(u"table.csv"_s));
+
+  QVERIFY(!session.hasHeader());
+  QCOMPARE(fixture.model().rowCount(), 2);
+}
+
+void tst_CsvSession::keptFormatGoesWithARename() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = withFile(data, u"table.csv"_s, "a,b\n1,2\n");
+  QVERIFY2(repository, errorOf(repository).constData());
+  Fixture fixture(data);
+  QVERIFY(fixture.open(u"table.csv"_s));
+  CsvSession &session = fixture.session();
+  session.setHeader(false);
+  QTRY_VERIFY(!session.isChangingFormat());
+  QVERIFY(!session.hasHeader());
+
+  fixture.workspace().rename({.path = u"table.csv"_s, .newName = u"renamed"_s});
+  QTRY_COMPARE(session.path(), u"renamed.csv"_s);
+  fixture.workspace().setDocumentPath({});
+  QVERIFY(fixture.open(u"renamed.csv"_s));
+
+  QVERIFY(!session.hasHeader());
+}
+
+void tst_CsvSession::keptFormatWithAnErrorIsDropped() {
+  const QByteArray semicolons = "a;b\n1;2\n"_ba;
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = withFile(data, u"table.csv"_s, semicolons);
+  QVERIFY2(repository, errorOf(repository).constData());
+  Fixture fixture(data);
+  QVERIFY(fixture.open(u"table.csv"_s));
+  CsvSession &session = fixture.session();
+  session.setHeader(false);
+  QTRY_VERIFY(!session.isChangingFormat());
+  QVERIFY(!session.hasHeader());
+  fixture.workspace().setDocumentPath({});
+  // With the separator ; the quote of "a,1" does not close its field.
+  QVERIFY(data.put(*repository, u"table.csv"_s, "\"a,1\",b\n\"c,2\",d\n"));
+
+  QVERIFY(fixture.open(u"table.csv"_s));
+
+  QVERIFY(session.error().isEmpty());
+  QCOMPARE(session.separator(), static_cast<int>(CsvSeparator::Comma));
+  fixture.workspace().setDocumentPath({});
+  QVERIFY(data.put(*repository, u"table.csv"_s, semicolons));
+  QVERIFY(fixture.open(u"table.csv"_s));
+  QVERIFY(session.hasHeader());
+}
+
+void tst_CsvSession::failedSaveKeepsTheFormat() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = withFile(data, u"table.csv"_s, "a,b\n1,2\n");
+  QVERIFY2(repository, errorOf(repository).constData());
+  Fixture fixture(data);
+  QVERIFY(fixture.open(u"table.csv"_s));
+  CsvSession &session = fixture.session();
+  QVERIFY(fixture.model().setData(fixture.model().index(0, 0), u"x"_s));
+  const QSignalSpy failed(&session, &CsvSession::failed);
+
+  {
+    const PermissionChange locked(
+        QFileInfo(data.filePath(*repository, u"table.csv"_s)).absolutePath(),
+        QFileDevice::ReadOwner | QFileDevice::ExeOwner);
+    QVERIFY(locked.isSet());
+    session.setSeparator(static_cast<int>(CsvSeparator::Semicolon));
+    QTRY_VERIFY(!session.isChangingFormat());
+  }
+
+  QCOMPARE(failed.count(), 1);
+  QCOMPARE(session.separator(), static_cast<int>(CsvSeparator::Comma));
+  QCOMPARE(fixture.model().index(0, 0).data().toString(), u"x"_s);
 }
 
 QTEST_MAIN(tst_CsvSession)

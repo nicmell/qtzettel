@@ -17,8 +17,10 @@
 #include <QString>
 #include <QUrl>
 #include <QUuid>
+#include <QVariantList>
 #include <QtQmlIntegration/qqmlintegration.h>
 
+#include <expected>
 #include <memory>
 #include <optional>
 
@@ -36,6 +38,10 @@ struct CsvRead {
 // The open CSV file of a workspace, as the grid shows it: its read, its save,
 // its format, its model and the open cell. After each documentChanged it reads
 // the file with Workspace::work(). Its messages go to failed() and notified().
+//
+// A change of the format saves the edits in the format before it, then reads
+// the file again in the new one. The document state of LocalState keeps the
+// format that the user chose for the next open of the file.
 class CsvSession : public QObject {
   Q_OBJECT
   QML_ELEMENT
@@ -46,14 +52,36 @@ class CsvSession : public QObject {
   Q_PROPERTY(CsvTableModel *model READ model CONSTANT FINAL)
   // The current cell and the selected rows or columns of the grid.
   Q_PROPERTY(QItemSelectionModel *selection READ selection CONSTANT FINAL)
-  // The five parts of the format, as the values of the enums of csvformat.h.
-  Q_PROPERTY(int encoding READ encoding NOTIFY formatChanged FINAL)
-  Q_PROPERTY(int separator READ separator NOTIFY formatChanged FINAL)
-  Q_PROPERTY(int quotes READ quotes NOTIFY formatChanged FINAL)
-  Q_PROPERTY(int decimal READ decimal NOTIFY formatChanged FINAL)
-  Q_PROPERTY(int header READ header NOTIFY formatChanged FINAL)
-  // No edit is possible: during a read, for a file that is too large, and for
-  // a table that CsvTable::isWritable() refuses.
+  // The five parts of the format, as the values of the enums of csvformat.h:
+  // the format of the table, or the one that the file loads again in.
+  Q_PROPERTY(
+      int encoding READ encoding WRITE setEncoding NOTIFY formatChanged FINAL)
+  Q_PROPERTY(int separator READ separator WRITE setSeparator NOTIFY
+                 formatChanged FINAL)
+  Q_PROPERTY(int quotes READ quotes WRITE setQuotes NOTIFY formatChanged FINAL)
+  Q_PROPERTY(
+      int decimal READ decimal WRITE setDecimal NOTIFY formatChanged FINAL)
+  Q_PROPERTY(
+      bool header READ hasHeader WRITE setHeader NOTIFY formatChanged FINAL)
+  // From a change of the format to the end of the read in it.
+  Q_PROPERTY(
+      bool changingFormat READ isChangingFormat NOTIFY readOnlyChanged FINAL)
+  // The choices of each part of the format, as objects with a text and the
+  // value of the part. UTF-16 and UTF-32 take the byte order of the file, and
+  // only the encoding of the file names its order.
+  Q_PROPERTY(
+      QVariantList encodings READ encodings NOTIFY encodingsChanged FINAL)
+  Q_PROPERTY(QVariantList separators READ separators CONSTANT FINAL)
+  Q_PROPERTY(QVariantList quoteStyles READ quoteStyles CONSTANT FINAL)
+  Q_PROPERTY(QVariantList decimalSigns READ decimalSigns CONSTANT FINAL)
+  // The format in short, such as "; · UTF-8 · Header".
+  Q_PROPERTY(
+      QString formatSummary READ formatSummary NOTIFY formatChanged FINAL)
+  // The columns and the rows, such as "5 columns, 214 rows".
+  Q_PROPERTY(QString counts READ counts NOTIFY countsChanged FINAL)
+  // No edit is possible: during a read, during a change of the format, for a
+  // file that is too large, and for a table that CsvTable::isWritable()
+  // refuses.
   Q_PROPERTY(bool readOnly READ isReadOnly NOTIFY readOnlyChanged FINAL)
   // Why the table is read-only, or an empty text.
   Q_PROPERTY(QString error READ error NOTIFY readOnlyChanged FINAL)
@@ -101,10 +129,22 @@ public:
   // The path of the file of the last read that the session took.
   [[nodiscard]] QString path() const;
   [[nodiscard]] int encoding() const;
+  void setEncoding(int encoding);
   [[nodiscard]] int separator() const;
+  void setSeparator(int separator);
   [[nodiscard]] int quotes() const;
+  void setQuotes(int quotes);
   [[nodiscard]] int decimal() const;
-  [[nodiscard]] int header() const;
+  void setDecimal(int decimal);
+  [[nodiscard]] bool hasHeader() const;
+  void setHeader(bool header);
+  [[nodiscard]] bool isChangingFormat() const;
+  [[nodiscard]] QVariantList encodings() const;
+  [[nodiscard]] static QVariantList separators();
+  [[nodiscard]] static QVariantList quoteStyles();
+  [[nodiscard]] static QVariantList decimalSigns();
+  [[nodiscard]] QString formatSummary() const;
+  [[nodiscard]] QString counts() const;
   [[nodiscard]] bool isReadOnly() const;
   [[nodiscard]] QString error() const;
   [[nodiscard]] QString status() const;
@@ -149,6 +189,8 @@ Q_SIGNALS:
   void workspaceChanged();
   void configurationChanged();
   void formatChanged();
+  void encodingsChanged();
+  void countsChanged();
   void readOnlyChanged();
   void statusChanged();
   void typedChanged();
@@ -163,14 +205,39 @@ Q_SIGNALS:
   void notified(const QString &message);
 
 private:
+  // A read on its way.
+  struct ReadRequest {
+    int number = 0;
+    int load = 0;
+    QUuid repository;
+    QString path;
+    // The read is in m_newFormat.
+    bool newFormat = false;
+  };
+
   void documentChanged();
   void read(int load, const QString &path);
+  void answer(const ReadRequest &request,
+              const std::expected<std::optional<std::shared_ptr<CsvRead>>,
+                                  QString> &result);
   // A read of another document.
   void take(int load, QUuid repository, const QString &path,
             const std::shared_ptr<CsvRead> &read);
   // A read of the document that the session shows.
   void follow(const std::shared_ptr<CsvRead> &read);
+  // Shows `table`, the table of `read`, a read of the document that the
+  // session shows, and keeps the current cell.
+  void showAgain(CsvTable table, const CsvRead &read);
   void showTable(CsvTable table);
+  [[nodiscard]] CsvFormat shownFormat() const;
+  void changeFormat(const CsvFormat &format);
+  // The saves before a change of the format came back.
+  void settleFormatSave();
+  // Shows `table`, the table of `read` in the format that the user chose.
+  void showNewFormat(const std::shared_ptr<CsvRead> &read, CsvTable table);
+  void stopFormatChange();
+  void keepFormat(const CsvFormat &format);
+  void emitFormatChanged();
   // Puts `typed` into the table, or drops it with a message, and closes the
   // cell.
   void leaveCell();
@@ -194,6 +261,10 @@ private:
   qint64 m_size = 0;
   // The last read on its way. The answer of an older one changes nothing.
   int m_read = 0;
+  // The format that the user chose, until the read in it shows.
+  std::optional<CsvFormat> m_newFormat;
+  // A change of the format waits for the saves of the edits before it.
+  bool m_formatSaving = false;
   // The last read of the document that the session shows, for a save that
   // settles with no write.
   std::shared_ptr<CsvRead> m_lastRead;

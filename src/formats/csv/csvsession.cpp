@@ -2,28 +2,149 @@
 
 #include "csvdetector.h"
 #include "csvdocumentformat.h"
+#include "csvencoding.h"
 #include "csvformat.h"
 #include "fileoperations.h"
 
+#include <QChar>
 #include <QDesktopServices>
 #include <QFileInfo>
 #include <QFontMetricsF>
+#include <QJsonObject>
+#include <QJsonValue>
 #include <QLocale>
+#include <QStringList>
 #include <QVariant>
+#include <QVariantMap>
 
 #include <algorithm>
+#include <array>
+#include <cstddef>
 #include <expected>
+#include <tuple>
 #include <utility>
+
+using namespace Qt::StringLiterals;
 
 namespace {
 
 using ReadResult = std::optional<std::shared_ptr<CsvRead>>;
 
+constexpr std::array allEncodings{
+    CsvEncoding::Utf8,    CsvEncoding::Utf16Le, CsvEncoding::Utf16Be,
+    CsvEncoding::Utf32Le, CsvEncoding::Utf32Be, CsvEncoding::Windows1252,
+    CsvEncoding::Latin1,
+};
+constexpr std::array allSeparators{CsvSeparator::Comma, CsvSeparator::Semicolon,
+                                   CsvSeparator::Tab, CsvSeparator::Pipe};
+constexpr std::array allQuotes{CsvQuotes::Doubled, CsvQuotes::Backslash,
+                               CsvQuotes::None};
+constexpr std::array allDecimals{CsvDecimal::Point, CsvDecimal::Comma};
+
 QString csvFormatId() { return CsvDocumentFormat().id(); }
 
-// The file at `path`, which is `localFile` on the disk, read in `format`,
-// or with the format of the detection. None when the repository is no
-// longer open: the workspace closed the document.
+// The value of `values` whose number is `value`.
+template <typename Value, std::size_t Count>
+std::optional<Value> enumValue(const std::array<Value, Count> &values,
+                               int value) {
+  const auto found = std::ranges::find(
+      values, value, [](Value item) { return static_cast<int>(item); });
+  return found == values.end() ? std::nullopt : std::optional(*found);
+}
+
+// The names of the parts of a format in the document state of LocalState.
+QString encodingKey(CsvEncoding encoding) {
+  switch (encoding) {
+  case CsvEncoding::Utf8:
+    return u"UTF-8"_s;
+  case CsvEncoding::Utf16Le:
+    return u"UTF-16LE"_s;
+  case CsvEncoding::Utf16Be:
+    return u"UTF-16BE"_s;
+  case CsvEncoding::Utf32Le:
+    return u"UTF-32LE"_s;
+  case CsvEncoding::Utf32Be:
+    return u"UTF-32BE"_s;
+  case CsvEncoding::Windows1252:
+    return u"windows-1252"_s;
+  case CsvEncoding::Latin1:
+    return u"ISO-8859-1"_s;
+  }
+  return {};
+}
+
+QString separatorKey(CsvSeparator separator) {
+  return QChar(separatorCharacter(separator));
+}
+
+QString quotesKey(CsvQuotes quotes) {
+  switch (quotes) {
+  case CsvQuotes::Doubled:
+    return u"\"\""_s;
+  case CsvQuotes::Backslash:
+    return u"\\\""_s;
+  case CsvQuotes::None:
+    return u"none"_s;
+  }
+  return {};
+}
+
+QString decimalKey(CsvDecimal decimal) {
+  return QChar(decimalCharacter(decimal));
+}
+
+// The value of `values` that `keyOf` names `key`.
+template <typename Value, std::size_t Count>
+std::optional<Value> valueNamed(const std::array<Value, Count> &values,
+                                QString (*keyOf)(Value),
+                                const QJsonValue &key) {
+  const auto found = std::ranges::find(values, key.toString(), keyOf);
+  return found == values.end() ? std::nullopt : std::optional(*found);
+}
+
+QJsonObject stateOf(const CsvFormat &format) {
+  return {
+      {u"encoding"_s, encodingKey(format.encoding)},
+      {u"separator"_s, separatorKey(format.separator)},
+      {u"quotes"_s, quotesKey(format.quotes)},
+      {u"decimal"_s, decimalKey(format.decimal)},
+      {u"header"_s, format.header == CsvHeader::On},
+  };
+}
+
+// The format that the user chose for a file, from its document state.
+std::optional<CsvFormat> keptFormatIn(const QJsonObject &state) {
+  const auto encoding =
+      valueNamed(allEncodings, encodingKey, state.value(u"encoding"));
+  const auto separator =
+      valueNamed(allSeparators, separatorKey, state.value(u"separator"));
+  const auto quotes = valueNamed(allQuotes, quotesKey, state.value(u"quotes"));
+  const auto decimal =
+      valueNamed(allDecimals, decimalKey, state.value(u"decimal"));
+  const QJsonValue header = state.value(u"header");
+  if (!encoding || !separator || !quotes || !decimal || !header.isBool()) {
+    return std::nullopt;
+  }
+  return CsvFormat{.encoding = *encoding,
+                   .separator = *separator,
+                   .quotes = *quotes,
+                   .decimal = *decimal,
+                   .header = header.toBool() ? CsvHeader::On : CsvHeader::Off};
+}
+
+QString separatorName(CsvSeparator separator) {
+  return separator == CsvSeparator::Tab ? CsvSession::tr("Tab")
+                                        : separatorKey(separator);
+}
+
+QVariantMap choice(const QString &text, int value) {
+  return {{u"text"_s, text}, {u"value"_s, value}};
+}
+
+// The file at `path`, which is `localFile` on the disk, read in `format`. With
+// no format: in the format that the user chose for the file, else in the one
+// of the detection. None when the repository is no longer open: the workspace
+// closed the document.
 std::expected<ReadResult, QString>
 readOn(DocumentWork &work, const QString &path, const QFileInfo &localFile,
        const std::optional<CsvFormat> &format) {
@@ -43,8 +164,21 @@ readOn(DocumentWork &work, const QString &path, const QFileInfo &localFile,
   read->stamp = content->stamp;
   read->bytes = std::move(content->bytes);
   read->size = read->bytes.size();
-  read->table.emplace(read->bytes,
-                      format ? *format : detectCsvFormat(read->bytes));
+  if (format) {
+    read->table.emplace(read->bytes, *format);
+    return read;
+  }
+  const std::optional<CsvFormat> kept =
+      keptFormatIn(work.state->documentState(path).value_or(QJsonObject()));
+  if (kept) {
+    read->table.emplace(read->bytes, *kept);
+    if (!read->table->error()) {
+      return read;
+    }
+    // Best effort: while the format stays, each open parses the file twice.
+    std::ignore = work.state->setDocumentState(path, QJsonObject());
+  }
+  read->table.emplace(read->bytes, detectCsvFormat(read->bytes));
   return read;
 }
 
@@ -63,10 +197,13 @@ CsvSession::CsvSession(QObject *parent) : QObject(parent) {
           &CsvSession::statusChanged);
   connect(&m_saver, &DocumentSaver::failed, this, &CsvSession::failed);
   connect(&m_saver, &DocumentSaver::notified, this, &CsvSession::notified);
-  // A save that went to a conflict copy, or failed, leaves the read before
-  // it as the last one.
   connect(&m_saver, &DocumentSaver::settled, this, [this](bool wrote) {
-    if (!wrote && m_lastRead) {
+    if (m_formatSaving) {
+      settleFormatSave();
+    }
+    // A save that went to a conflict copy, or failed, leaves the read before
+    // it as the last one.
+    if (!wrote && m_lastRead && !m_newFormat) {
       follow(m_lastRead);
     }
   });
@@ -80,6 +217,16 @@ CsvSession::CsvSession(QObject *parent) : QObject(parent) {
           [this](const QString &message) { m_refusal = message; });
   connect(&m_selection, &QItemSelectionModel::currentChanged, this,
           &CsvSession::currentChanged);
+  connect(&m_model, &QAbstractItemModel::rowsInserted, this,
+          &CsvSession::countsChanged);
+  connect(&m_model, &QAbstractItemModel::rowsRemoved, this,
+          &CsvSession::countsChanged);
+  connect(&m_model, &QAbstractItemModel::columnsInserted, this,
+          &CsvSession::countsChanged);
+  connect(&m_model, &QAbstractItemModel::columnsRemoved, this,
+          &CsvSession::countsChanged);
+  connect(&m_model, &QAbstractItemModel::modelReset, this,
+          &CsvSession::countsChanged);
 }
 
 Workspace *CsvSession::workspace() const { return m_workspace; }
@@ -122,27 +269,136 @@ QItemSelectionModel *CsvSession::selection() { return &m_selection; }
 QString CsvSession::path() const { return m_path; }
 
 int CsvSession::encoding() const {
-  return static_cast<int>(m_model.table().format().encoding);
+  return static_cast<int>(shownFormat().encoding);
+}
+
+void CsvSession::setEncoding(int encoding) {
+  if (const auto value = enumValue(allEncodings, encoding)) {
+    CsvFormat format = shownFormat();
+    format.encoding = *value;
+    changeFormat(format);
+  }
 }
 
 int CsvSession::separator() const {
-  return static_cast<int>(m_model.table().format().separator);
+  return static_cast<int>(shownFormat().separator);
+}
+
+void CsvSession::setSeparator(int separator) {
+  if (const auto value = enumValue(allSeparators, separator)) {
+    CsvFormat format = shownFormat();
+    format.separator = *value;
+    changeFormat(format);
+  }
 }
 
 int CsvSession::quotes() const {
-  return static_cast<int>(m_model.table().format().quotes);
+  return static_cast<int>(shownFormat().quotes);
+}
+
+void CsvSession::setQuotes(int quotes) {
+  if (const auto value = enumValue(allQuotes, quotes)) {
+    CsvFormat format = shownFormat();
+    format.quotes = *value;
+    changeFormat(format);
+  }
 }
 
 int CsvSession::decimal() const {
-  return static_cast<int>(m_model.table().format().decimal);
+  return static_cast<int>(shownFormat().decimal);
 }
 
-int CsvSession::header() const {
-  return static_cast<int>(m_model.table().format().header);
+void CsvSession::setDecimal(int decimal) {
+  if (const auto value = enumValue(allDecimals, decimal)) {
+    CsvFormat format = shownFormat();
+    format.decimal = *value;
+    changeFormat(format);
+  }
+}
+
+bool CsvSession::hasHeader() const {
+  return shownFormat().header == CsvHeader::On;
+}
+
+void CsvSession::setHeader(bool header) {
+  CsvFormat format = shownFormat();
+  format.header = header ? CsvHeader::On : CsvHeader::Off;
+  changeFormat(format);
+}
+
+bool CsvSession::isChangingFormat() const { return m_newFormat.has_value(); }
+
+QVariantList CsvSession::encodings() const {
+  const CsvEncoding shown = shownFormat().encoding;
+  const bool bigEndian =
+      shown == CsvEncoding::Utf16Be || shown == CsvEncoding::Utf32Be;
+  const CsvEncoding utf16 =
+      bigEndian ? CsvEncoding::Utf16Be : CsvEncoding::Utf16Le;
+  const CsvEncoding utf32 =
+      bigEndian ? CsvEncoding::Utf32Be : CsvEncoding::Utf32Le;
+  return {
+      choice(csvEncodingName(CsvEncoding::Utf8),
+             static_cast<int>(CsvEncoding::Utf8)),
+      choice(shown == utf16 ? csvEncodingName(utf16) : u"UTF-16"_s,
+             static_cast<int>(utf16)),
+      choice(shown == utf32 ? csvEncodingName(utf32) : u"UTF-32"_s,
+             static_cast<int>(utf32)),
+      choice(csvEncodingName(CsvEncoding::Windows1252),
+             static_cast<int>(CsvEncoding::Windows1252)),
+      choice(csvEncodingName(CsvEncoding::Latin1),
+             static_cast<int>(CsvEncoding::Latin1)),
+  };
+}
+
+QVariantList CsvSession::separators() {
+  QVariantList choices;
+  choices.reserve(allSeparators.size());
+  for (const CsvSeparator separator : allSeparators) {
+    choices.append(choice(tr("Separator: %1").arg(separatorName(separator)),
+                          static_cast<int>(separator)));
+  }
+  return choices;
+}
+
+QVariantList CsvSession::quoteStyles() {
+  return {
+      choice(tr("Quotes: \"\""), static_cast<int>(CsvQuotes::Doubled)),
+      choice(tr("Quotes: \\\""), static_cast<int>(CsvQuotes::Backslash)),
+      choice(tr("No quotes"), static_cast<int>(CsvQuotes::None)),
+  };
+}
+
+QVariantList CsvSession::decimalSigns() {
+  QVariantList choices;
+  choices.reserve(allDecimals.size());
+  for (const CsvDecimal decimal : allDecimals) {
+    choices.append(choice(tr("Decimal: %1").arg(decimalKey(decimal)),
+                          static_cast<int>(decimal)));
+  }
+  return choices;
+}
+
+QString CsvSession::formatSummary() const {
+  const CsvFormat format = shownFormat();
+  QStringList parts{separatorName(format.separator),
+                    csvEncodingName(format.encoding)};
+  if (format.header == CsvHeader::On) {
+    parts.append(tr("Header"));
+  }
+  return parts.join(u" · "_s);
+}
+
+QString CsvSession::counts() const {
+  if (m_path.isEmpty() || m_tooLarge) {
+    return {};
+  }
+  return CsvDocumentFormat::countsText(m_model.columnCount(),
+                                       m_model.rowCount());
 }
 
 bool CsvSession::isReadOnly() const {
-  return m_path.isEmpty() || m_tooLarge || !m_model.table().isWritable();
+  return m_path.isEmpty() || m_tooLarge || m_newFormat.has_value() ||
+         !m_model.table().isWritable();
 }
 
 QString CsvSession::error() const {
@@ -341,6 +597,9 @@ void CsvSession::showInFolder() {
 }
 
 void CsvSession::documentChanged() {
+  if (m_workspace->documentLoad() != m_load) {
+    stopFormatChange();
+  }
   const QString path = m_workspace->documentPath();
   if (!path.isEmpty() && m_workspace->documentFormat() == csvFormatId()) {
     read(m_workspace->documentLoad(), path);
@@ -352,50 +611,75 @@ void CsvSession::documentChanged() {
 }
 
 void CsvSession::read(int load, const QString &path) {
-  const int read = ++m_read;
-  const QUuid repository = QUuid::fromString(m_workspace->repositoryId());
+  const bool again = load == m_load && !m_tooLarge && !m_path.isEmpty();
+  const ReadRequest request{
+      .number = ++m_read,
+      .load = load,
+      .repository = QUuid::fromString(m_workspace->repositoryId()),
+      .path = path,
+      .newFormat = again && m_newFormat.has_value() && !m_formatSaving,
+  };
   // A read again keeps the format of the table.
-  const std::optional<CsvFormat> format =
-      load == m_load && !m_tooLarge && !m_path.isEmpty()
-          ? std::optional(m_model.table().format())
-          : std::nullopt;
+  std::optional<CsvFormat> format;
+  if (request.newFormat) {
+    format = m_newFormat;
+  } else if (again) {
+    format = m_model.table().format();
+  }
   m_workspace
       ->work<ReadResult>(
-          repository,
+          request.repository,
           [path, format,
            localFile = QFileInfo(m_workspace->fileUrl(path).toLocalFile())](
               DocumentWork &work) {
             return readOn(work, path, localFile, format);
           })
-      .then(this, [this, read, load, repository,
-                   path](const std::expected<ReadResult, QString> &result) {
-        if (read != m_read) {
-          return;
-        }
-        if (!result) {
-          Q_EMIT failed(result.error());
-          // The grid keeps the table that it shows.
-          if (load != m_load && m_workspace) {
-            m_workspace->cancelOpen(load);
-          }
-          return;
-        }
-        if (!*result) {
-          return;
-        }
-        if (load != m_load || (**result)->tooLarge || m_tooLarge) {
-          take(load, repository, path, **result);
-          return;
-        }
-        m_path = path;
-        follow(**result);
-      });
+      .then(this,
+            [this, request](const std::expected<ReadResult, QString> &result) {
+              answer(request, result);
+            });
+}
+
+void CsvSession::answer(const ReadRequest &request,
+                        const std::expected<ReadResult, QString> &result) {
+  if (request.number != m_read) {
+    return;
+  }
+  if (!result) {
+    Q_EMIT failed(result.error());
+    if (request.newFormat) {
+      stopFormatChange();
+    }
+    // The grid keeps the table that it shows.
+    if (request.load != m_load && m_workspace) {
+      m_workspace->cancelOpen(request.load);
+    }
+    return;
+  }
+  if (!*result) {
+    return;
+  }
+  const std::shared_ptr<CsvRead> &read = **result;
+  if (request.load != m_load || read->tooLarge || m_tooLarge) {
+    take(request.load, request.repository, request.path, read);
+    return;
+  }
+  m_path = request.path;
+  if (request.newFormat && m_newFormat && read->table) {
+    CsvTable table = *std::move(read->table);
+    read->table.reset();
+    showNewFormat(read, std::move(table));
+    return;
+  }
+  follow(read);
 }
 
 void CsvSession::take(int load, QUuid repository, const QString &path,
                       const std::shared_ptr<CsvRead> &read) {
   // The saver put the text of the open cell into the table that it saved.
   closeCell();
+  m_newFormat.reset();
+  m_formatSaving = false;
   m_load = load;
   m_repository = repository;
   m_path = path;
@@ -412,7 +696,7 @@ void CsvSession::take(int load, QUuid repository, const QString &path,
                        .bytes = read->bytes},
                       std::make_shared<SaveChain>());
   measureColumns();
-  Q_EMIT formatChanged();
+  emitFormatChanged();
   Q_EMIT readOnlyChanged();
   Q_EMIT statusChanged();
   Q_EMIT loaded(true);
@@ -431,18 +715,23 @@ void CsvSession::follow(const std::shared_ptr<CsvRead> &read) {
   if (hasUnsavedEdit() || !read->table) {
     return;
   }
+  CsvTable table = *std::move(read->table);
+  read->table.reset();
+  showAgain(std::move(table), *read);
+}
+
+void CsvSession::showAgain(CsvTable table, const CsvRead &read) {
   const QModelIndex current = m_selection.currentIndex();
   closeCell();
-  showTable(*std::move(read->table));
-  read->table.reset();
-  m_saver.takeRead(read->stamp, read->bytes);
+  showTable(std::move(table));
+  m_saver.takeRead(read.stamp, read.bytes);
   m_saver.changed(false);
   if (current.isValid() && current.row() < m_model.rowCount() &&
       current.column() < m_model.columnCount()) {
     m_selection.setCurrentIndex(m_model.index(current.row(), current.column()),
                                 QItemSelectionModel::NoUpdate);
   }
-  Q_EMIT formatChanged();
+  emitFormatChanged();
   Q_EMIT readOnlyChanged();
   Q_EMIT loaded(false);
 }
@@ -451,6 +740,107 @@ void CsvSession::showTable(CsvTable table) {
   m_reading = true;
   m_model.setTable(std::move(table));
   m_reading = false;
+}
+
+CsvFormat CsvSession::shownFormat() const {
+  return m_newFormat.value_or(m_model.table().format());
+}
+
+void CsvSession::changeFormat(const CsvFormat &format) {
+  if (format == shownFormat()) {
+    return;
+  }
+  // The workspace opens another document, or the file did not open.
+  if (!m_workspace || m_workspace->documentLoad() != m_load ||
+      m_path.isEmpty() || m_tooLarge) {
+    emitFormatChanged();
+    return;
+  }
+  // NOTE-20: each save goes to the copy, which a read in the new format would
+  // fill with the rows of the other version.
+  if (const QString copy = m_saver.conflictCopy(); !copy.isEmpty()) {
+    emitFormatChanged();
+    Q_EMIT notified(
+        tr("Your edits are in %1, so %2 keeps its format until it opens again")
+            .arg(copy, m_path));
+    return;
+  }
+  if (m_newFormat) {
+    m_newFormat = format;
+    emitFormatChanged();
+    if (!m_formatSaving) {
+      read(m_load, m_workspace->documentPath());
+    }
+    return;
+  }
+  // The text of the open cell goes into the file in the format that it was
+  // typed in.
+  leaveCell();
+  m_newFormat = format;
+  m_formatSaving = true;
+  emitFormatChanged();
+  Q_EMIT readOnlyChanged();
+  m_saver.save();
+  if (!m_saver.isSaving()) {
+    settleFormatSave();
+  }
+}
+
+void CsvSession::settleFormatSave() {
+  m_formatSaving = false;
+  // A conflict copy or a failed save: a read again would drop the edits.
+  if (!m_workspace || !m_saver.conflictCopy().isEmpty() || hasUnsavedEdit()) {
+    stopFormatChange();
+    return;
+  }
+  read(m_load, m_workspace->documentPath());
+}
+
+void CsvSession::showNewFormat(const std::shared_ptr<CsvRead> &read,
+                               CsvTable table) {
+  const CsvFormat format = table.format();
+  m_newFormat.reset();
+  m_lastRead = read;
+  showAgain(std::move(table), *read);
+  measureColumns();
+  keepFormat(format);
+}
+
+void CsvSession::stopFormatChange() {
+  m_formatSaving = false;
+  if (!m_newFormat) {
+    return;
+  }
+  m_newFormat.reset();
+  emitFormatChanged();
+  Q_EMIT readOnlyChanged();
+}
+
+void CsvSession::keepFormat(const CsvFormat &format) {
+  if (!m_workspace) {
+    return;
+  }
+  m_workspace
+      ->work<void>(m_repository,
+                   [path = m_path, state = stateOf(format)](
+                       DocumentWork &work) -> std::expected<void, QString> {
+                     // The repository closed after the read.
+                     if (work.state == nullptr) {
+                       return {};
+                     }
+                     return work.state->setDocumentState(path, state);
+                   })
+      .then(this, [this](const std::expected<void, QString> &kept) {
+        if (!kept) {
+          Q_EMIT failed(kept.error());
+        }
+      });
+}
+
+void CsvSession::emitFormatChanged() {
+  // A combo box takes its new choices before it looks for its value in them.
+  Q_EMIT encodingsChanged();
+  Q_EMIT formatChanged();
 }
 
 void CsvSession::leaveCell() {

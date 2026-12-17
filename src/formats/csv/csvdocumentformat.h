@@ -30,4 +30,7 @@ public:
   newFile(const NewFileRequest &request) const override;
   [[nodiscard]] std::optional<MergedFile>
   merged(const FileVersions &versions) const override;
+
+  // The counts of a table for the user, such as "5 columns, 214 rows".
+  [[nodiscard]] static QString countsText(qsizetype columns, qsizetype rows);
 };

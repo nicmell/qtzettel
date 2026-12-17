@@ -1,5 +1,6 @@
 #include "appdata.h"
 #include "appwindow.h"
+#include "csvformat.h"
 #include "csvsession.h"
 #include "testhelpers.h"
 #include "workspace.h"
@@ -8,6 +9,7 @@
 #include <QFont>
 #include <QFontMetricsF>
 #include <QList>
+#include <QMetaObject>
 #include <QObject>
 #include <QPointer>
 #include <QQuickItem>
@@ -88,6 +90,7 @@ private Q_SLOTS:
   void init();
   void escapeDropsTheText();
   void valueWithMarkupShowsAsText();
+  void errorLeavesTheBarActive();
 };
 
 void tst_CsvView::initTestCase() { QQuickStyle::setStyle(u"QtUiLib"_s); }
@@ -148,6 +151,44 @@ void tst_CsvView::valueWithMarkupShowsAsText() {
   QCOMPARE(titleText->property("text").toString(), u"<b>title</b>"_s);
   QVERIFY(showsPlainText(cellText));
   QVERIFY(showsPlainText(titleText));
+}
+
+void tst_CsvView::errorLeavesTheBarActive() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  // The detection reads the first 5 records, and the quote of the sixth one is
+  // not closed.
+  QVERIFY(data.put(*repository, u"table.csv"_s,
+                   "a,b\n1,2\n3,4\n5,6\n7,8\n9,\"x\n"));
+  App app(data);
+  QQuickWindow *window = openTable(app, u"table.csv"_s);
+  QVERIFY(window);
+  const auto *session = window->findChild<CsvSession *>();
+  QVERIFY(session);
+  QVERIFY(!session->error().isEmpty());
+  QQuickItem *formatButton =
+      shownItem(window->contentItem(), u"csvFormatButton"_s);
+  QVERIFY(formatButton);
+  QVERIFY(formatButton->isEnabled());
+
+  click(window, formatButton);
+  QQuickItem *quotes = nullptr;
+  QVERIFY(QTest::qWaitFor([window, &quotes] {
+    quotes = shownItem(window->contentItem(), u"csvQuotesBox"_s);
+    return quotes != nullptr;
+  }));
+  QVERIFY(quotes->isEnabled());
+  int noQuotes = -1;
+  QVERIFY(
+      QMetaObject::invokeMethod(quotes, "indexOfValue", qReturnArg(noQuotes),
+                                QVariant(static_cast<int>(CsvQuotes::None))));
+  QVERIFY(noQuotes >= 0);
+  QVERIFY(quotes->setProperty("currentIndex", noQuotes));
+  QVERIFY(QMetaObject::invokeMethod(quotes, "activated", noQuotes));
+
+  QTRY_VERIFY(session->error().isEmpty());
 }
 
 QTEST_MAIN(tst_CsvView)

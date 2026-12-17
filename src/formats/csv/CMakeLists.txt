@@ -12,6 +12,6 @@ qtzettel_add_format(csv
         csvview.cpp csvview.h
     LIBRARIES Qt6::Gui
     QML_URI QtZettel.Csv
-    QML_FILES CsvCellEditor.qml CsvGrid.qml CsvView.qml
+    QML_FILES CsvCellEditor.qml CsvFormatControls.qml CsvGrid.qml CsvView.qml
     ICONS table
 )

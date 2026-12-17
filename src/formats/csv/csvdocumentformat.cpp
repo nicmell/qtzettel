@@ -76,11 +76,15 @@ DocumentFacts CsvDocumentFormat::readFacts(const FactsSource &source,
     return facts;
   }
   const qsizetype rows = format.header == CsvHeader::On ? records - 1 : records;
+  facts.preview = countsText(columns, rows);
+  return facts;
+}
+
+QString CsvDocumentFormat::countsText(qsizetype columns, qsizetype rows) {
   const QString columnCount =
       columns == 1 ? tr("1 column") : tr("%1 columns").arg(columns);
   const QString rowCount = rows == 1 ? tr("1 row") : tr("%1 rows").arg(rows);
-  facts.preview = tr("%1, %2").arg(columnCount, rowCount);
-  return facts;
+  return tr("%1, %2").arg(columnCount, rowCount);
 }
 
 std::expected<NewFile, QString>
