@@ -80,6 +80,36 @@ contract, the criteria C13, C22, C23, C26 to C34, and these:
 | `CsvFormatControls.qml` | The five controls, for the bar and for the sheet |
 | `CsvConvertDialog.qml` | "Convert…" |
 
+### The table under the grid
+
+The reviews of phase 13 left four points in `CsvTable` and `CsvTableModel`. The grid needs them, so step 46 starts
+with them.
+
+- Memory. `CsvTable` keeps the text of all edits in one string, `m_edits`, that only grows, and each entry of the
+  history points into it. 20 column commands on 100,000 rows of 12 columns hold about 400 MB of text and 48 MB of
+  inverses (estimate of the review). A cap on the history alone frees nothing. So each command gets a text of its
+  own, and a record of a command shares that text, as a `QString` does. A text goes away with the last record that
+  uses it. The history of `CsvTableModel` keeps at most 100 entries, and at most 64 MiB of the text that their
+  commands made. The oldest entries go first. The newest entry always stays, so the last command can be undone.
+- The cost of a command. `updateColumnCount()` walks all records after each change (`csvtable.cpp:627`), and a
+  command of the model makes three such walks. A clear of a column of 100,000 rows is 100,000 changes of one cell,
+  so it walks 3 × 10^10 records (estimate). Keep the number of records for each field count, and change it only
+  for the records of a change. `moveRows` copies the whole list of records (`csvtable.cpp:541`): copy only the
+  records between the two places. `insertRows` and `insertColumns` take a count with no bound: a command that
+  would pass 1,048,576 rows or 16,384 columns is refused, with a message.
+- The model and QML. `canUndo()` and `canRedo()` have no signal, so a button of the bar cannot follow them. They
+  become properties with a NOTIFY signal, which a command, an undo, a redo, a read and the cap of the history emit.
+  `CsvSelection` is not a `Q_GADGET`, so QML cannot read the selection that a command gives. QML does not need it:
+  the session makes the `CsvSelection` from the `ItemSelectionModel` of the grid, and writes the selection that
+  the command gives back into it. A clear of a column gives one `dataChanged` for each cell, over the whole row
+  of the cell. The model also makes each change twice: the table makes it, then the model undoes it and makes it
+  again between the signals of Qt (`take()`, `csvtablemodel.cpp:413`). Make each change once: the table checks a
+  command and gives its change, and the model makes it between the signals. A clear is one change, with one
+  `dataChanged` over its rows and columns.
+- Measures. Phase 13 measured in Debug: a read of 100,000 rows of 12 columns through the model in 407 ms and
+  90 MB, an added column in 474 ms, and `bytes()` in 99 ms. Step 48 measures them again in Release. The targets
+  are in step 48.
+
 ### `CsvSession`
 
 Properties: `workspace`, `configuration`, `model` (the `CsvTableModel`), `format` in its five parts,
@@ -182,7 +212,20 @@ active.
 
 ### Step 46: grid and save
 
-Tests in `tests/tst_csvsession.cpp` and `tests/tst_csvview.cpp`.
+The step has two commits. The first one changes the table and the model, as "The table under the grid" says,
+with these tests in `tests/tst_csvtable.cpp` and `tests/tst_csvtablemodel.cpp`. It does not tick the step.
+
+| Test | Bug that it catches |
+|---|---|
+| `historyKeepsTheLast100Steps` | 1,000 edits keep 1,000 entries in the history, and the memory grows with each one |
+| `largeCommandsDropTheOldestSteps` | Column commands on a table of long rows keep all their text after it passes 64 MiB. The test also undoes each step that stays, and each undo gives back the bytes from before its command |
+| `clearOfALongColumnIsQuick` | A clear of a column of 50,000 rows walks all records three times for each cell, and the window stops. The limit is 10 times the time of the fixed code in the gate. Write both times in the report |
+| `clearOfAColumnSignalsOnce` | A clear of a column of 1,000 rows gives 1,000 `dataChanged`, each over a whole row |
+| `commandPastTheLimitsIsRefused` | `insertRows` with a count of 2^31, or a paste of 1,048,577 lines, runs out of memory and ends the app |
+| `undoFollowsTheHistory` | The button Undo stays off after an edit, or stays on after a change of format ends the history |
+
+The second commit builds the grid and the save, with the tests below in `tests/tst_csvsession.cpp` and
+`tests/tst_csvview.cpp`. It ticks the step.
 
 The loop of `src/app/CMakeLists.txt` adds the QML module of `qtzettel_csv` to the resource map as soon as
 `qtzettel_add_format(csv …)` has its `QML_URI`. The test `qmlpreview-maps-app-qml` looks for each QML file under
@@ -233,6 +276,7 @@ This step is hard: a wrong state here saves a file that the app read in a wrong 
 | `copyGivesTabsAndRows` (C29) | Another app pastes the block into one cell |
 | `refusedTextStopsTheCommand` | The open cell has a text that the table refuses. "Delete row" runs, and the text is gone |
 | `pasteOfOneValueReplacesTheCell` | One copied word makes a new row |
+| `addedRowIsSelectedInTheGrid` (C26) | The command gives a selection that QML cannot read, and the grid selects nothing |
 | `deletedRowsComeBackSelected` (C31) | The undo works, but the user does not see where |
 | `convertLeavesTheFileAlone` (C33) | "Convert…" changes the open file |
 | `convertNamesTheCellThatDoesNotFit` (C23) | The copy has `?` in place of a character |
@@ -244,6 +288,20 @@ and a file over the limit.
 
 Then measure with `bench_core csv`: open, first scroll to the end, one edit with its save, for 100,000
 rows with 12 columns. The target of the open is 1 s, from the tap to the first frame with cells.
+
+Measure these too, in Release, on the same file. They replace the measures in Debug of phase 13.
+
+| Measure | Target |
+|---|---|
+| The read through the model | Part of the 1 s of the open |
+| One edit of a cell, in the model | 1 ms |
+| One move of a row | 1 ms |
+| An added column | 100 ms |
+| `bytes()` | 16 ms, else the bytes come from the worker, as `CsvSession` says |
+| The memory of the process with the table open, over the memory before the open | 100 MB |
+| The same after 20 added columns | 200 MB |
+
+Run the measures only while the other lane does not compile: else the numbers are wrong.
 
 ## Traps
 
@@ -265,7 +323,8 @@ that stay after a close.
 
 ## Report back
 
-- The three measures of `bench_core csv`.
+- The three measures of `bench_core csv`, and the table of the measures of the table with their targets.
+- The two times of `clearOfALongColumnIsQuick`.
 - The object names of the new screens, and the keys of the commands.
 - Where the contract of phase 12 did not fit, and what changed.
 - Each criterion of the contract with its test, as a table.
