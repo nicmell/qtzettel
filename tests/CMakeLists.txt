@@ -165,10 +165,32 @@ if(TARGET qtzettel_csv)
     qtzettel_csv_test(tst_csvtable)
     qtzettel_csv_test(tst_csvtablemodel)
 
+    qt_add_executable(tst_csvsession tst_csvsession.cpp)
+    set_target_properties(tst_csvsession PROPERTIES MACOSX_BUNDLE FALSE)
+    target_link_libraries(tst_csvsession PRIVATE
+        qtzettel_csv qtzettel_markdown Qt6::Gui Qt6::Sql Qt6::Test
+    )
+    qtzettel_checks(tst_csvsession)
+    qtzettel_add_test(tst_csvsession)
+    set_tests_properties(tst_csvsession PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+
+    qt_add_executable(tst_csvview tst_csvview.cpp)
+    set_target_properties(tst_csvview PROPERTIES MACOSX_BUNDLE FALSE)
+    target_link_libraries(tst_csvview PRIVATE
+        qtzettel_formats qtzettel_ui qtzettel_uiplugin
+        QtUiLibplugin StorageKit::StorageKit StorageKitplugin
+        Qt6::QuickControls2 Qt6::QuickTest Qt6::Sql Qt6::Widgets Qt6::Test git2
+    )
+    qtzettel_checks(tst_csvview)
+    qtzettel_add_test(tst_csvview)
+    set_tests_properties(tst_csvview PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+
     target_link_libraries(tst_gitrepository PRIVATE qtzettel_csv)
     target_compile_definitions(tst_gitrepository PRIVATE QTZETTEL_FORMAT_CSV)
     target_compile_definitions(tst_searchcontroller PRIVATE QTZETTEL_FORMAT_CSV)
     target_compile_definitions(tst_app PRIVATE QTZETTEL_FORMAT_CSV)
+    target_compile_definitions(tst_screens PRIVATE QTZETTEL_FORMAT_CSV)
+    target_compile_definitions(bench_core PRIVATE QTZETTEL_FORMAT_CSV)
 endif()
 
 if(TARGET qtzettel_image)

@@ -65,6 +65,7 @@ private Q_SLOTS:
   void initTestCase();
   void init();
   void formatShowsOnlyItsOwnActions();
+  void actionOfTheMenuHasNoButton();
   void textTypedBeforeASwitchOfFormatIsSaved();
   void formatWithNoViewOpensInTheSystemApp();
   void fileWithNoViewKeepsTheOpenNote();
@@ -106,6 +107,28 @@ void tst_DocumentPane::formatShowsOnlyItsOwnActions() {
       window->findChild<QQuickItem *>(u"rightPanelButton"_s);
   QVERIFY(rightPanelButton);
   QVERIFY(!rightPanelButton->isVisible());
+}
+
+void tst_DocumentPane::actionOfTheMenuHasNoButton() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.fake"_s, "fake"));
+  App app(data, QUrl(u"http://127.0.0.1:1"_s), addFakeFormats);
+  QVERIFY2(app.formatError().isEmpty(), qPrintable(app.formatError()));
+  QQuickWindow *window = loadWindow(app);
+  QVERIFY(window);
+  app.workspace().setDocumentPath(u"a.fake"_s);
+  QQuickItem *menuButton = shown(window, u"noteMenuButton"_s);
+  QVERIFY(menuButton);
+  QVERIFY(shown(window, u"fakeButton"_s));
+
+  click(window, menuButton);
+
+  QVERIFY(shown(window, u"fakeMenuActionMenuItem"_s));
+  const auto *button = window->findChild<QQuickItem *>(u"fakeMenuAction"_s);
+  QVERIFY(button == nullptr || !button->isVisible());
 }
 
 void tst_DocumentPane::textTypedBeforeASwitchOfFormatIsSaved() {

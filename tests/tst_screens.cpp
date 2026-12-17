@@ -1,6 +1,9 @@
 #include "appdata.h"
 #include "apppaths.h"
 #include "appwindow.h"
+#ifdef QTZETTEL_FORMAT_CSV
+#include "csvsession.h"
+#endif
 #include "gitlibrary.h"
 #include "gittesting.h"
 #include "knownhosts.h"
@@ -18,6 +21,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFuture>
+#include <QIODevice>
 #include <QImage>
 #include <QImageReader>
 #include <QList>
@@ -36,6 +40,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QUrl>
+#include <QVariant>
 #include <QtQuickTest/quicktest.h>
 
 #include <algorithm>
@@ -233,6 +238,7 @@ bool openSidebar(Screen screen) {
 // Shows tab `tab` of the right panel of the open document.
 bool showRightPanelTab(Screen screen, int tab) {
   if (screen.window->width() < 1200) {
+
     auto *shell = named<QObject>(screen, u"shell"_s);
     if (shell == nullptr || !shell->setProperty("rightPanelOpen", true) ||
         !waitOpened(named<QObject>(screen, u"rightDrawer"_s))) {
@@ -396,6 +402,42 @@ bool openImage(Screen screen) {
             image->property("status").toInt() == 1) ||
            (problem != nullptr && problem->isVisible());
   });
+}
+#endif
+
+#ifdef QTZETTEL_FORMAT_CSV
+// A visible item `name`, also a delegate, which has no QObject parent.
+bool shows(Screen screen, const QString &name) {
+  return std::ranges::any_of(
+      visibleTree(screen.window->contentItem()),
+      [&name](const QQuickItem *item) { return item->objectName() == name; });
+}
+
+// The table `path` in its grid, or in the panel of a file over the limit.
+bool openTable(Screen screen, const QString &path) {
+  Workspace &workspace = screen.app->workspace();
+  if (!QTest::qWaitFor(
+          [&workspace] { return !workspace.repositoryId().isEmpty(); })) {
+    return false;
+  }
+  workspace.setDocumentPath(path);
+  return QTest::qWaitFor([&screen, &path] {
+    const auto *session = screen.window->findChild<CsvSession *>();
+    return session != nullptr && session->path() == path &&
+           (shows(screen, u"csvCell"_s) || shows(screen, u"csvTooLarge"_s));
+  });
+}
+
+// large.csv, one byte over the limit of a table. The file is sparse: the
+// session reads only its size.
+bool writeLargeTable(const Fixture &fixture) {
+  QFile large(fixture.data().filePath(fixture.repository(), u"large.csv"_s));
+  return large.open(QIODevice::WriteOnly) &&
+         large.resize((qint64{50} * 1024 * 1024) + 1);
+}
+
+bool openTableDialog(Screen screen, const QString &name) {
+  return openTable(screen, u"data.csv"_s) && openDialog(screen, name);
 }
 #endif
 
@@ -689,6 +731,66 @@ constexpr std::array screens{
                          QRegularExpression(u"Error decoding.*photo\\.png"_s));
                      return openImage(screen) &&
                             named(screen, u"imageProblem"_s)->isVisible();
+                   }},
+#endif
+#ifdef QTZETTEL_FORMAT_CSV
+    ScreenSpec{.name = "table",
+               .dialog = nullptr,
+               .synced = false,
+               .show =
+                   [](Screen screen, const Fixture &) {
+                     return openTable(screen, u"data.csv"_s);
+                   }},
+    ScreenSpec{.name = "table-open-cell",
+               .dialog = nullptr,
+               .synced = false,
+               .show =
+                   [](Screen screen, const Fixture &) {
+                     return openTable(screen, u"data.csv"_s) &&
+                            QMetaObject::invokeMethod(
+                                named(screen, u"csvGrid"_s), "openRequested",
+                                Q_ARG(int, 0), Q_ARG(int, 0),
+                                Q_ARG(QVariant, QVariant())) &&
+                            QTest::qWaitFor([&screen] {
+                              return shows(screen, u"csvCellEditor"_s);
+                            });
+                   }},
+    ScreenSpec{.name = "table-error",
+               .dialog = nullptr,
+               .synced = false,
+               .show =
+                   [](Screen screen, const Fixture &fixture) {
+                     // The quote of the sixth record is not closed.
+                     return fixture.data().put(
+                                fixture.repository(), u"broken.csv"_s,
+                                "a,b\n1,2\n3,4\n5,6\n7,8\n9,\"x\n") &&
+                            openTable(screen, u"broken.csv"_s) &&
+                            QTest::qWaitFor([&screen] {
+                              return shows(screen, u"csvErrorBanner"_s);
+                            });
+                   }},
+    ScreenSpec{.name = "table-format",
+               .dialog = "csvFormatSheet",
+               .synced = false,
+               .show =
+                   [](Screen screen, const Fixture &) {
+                     return openTableDialog(screen, u"csvFormatSheet"_s);
+                   }},
+    ScreenSpec{.name = "table-convert",
+               .dialog = "csvConvertDialog",
+               .synced = false,
+               .show =
+                   [](Screen screen, const Fixture &) {
+                     return openTableDialog(screen, u"csvConvertDialog"_s);
+                   }},
+    ScreenSpec{.name = "table-over-the-limit",
+               .dialog = nullptr,
+               .synced = false,
+               .show =
+                   [](Screen screen, const Fixture &fixture) {
+                     return writeLargeTable(fixture) &&
+                            openTable(screen, u"large.csv"_s) &&
+                            shows(screen, u"csvTooLarge"_s);
                    }},
 #endif
 #ifdef QTZETTEL_FORMAT_PDF

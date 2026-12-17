@@ -81,10 +81,10 @@ starts.
   - [x] Step 43: each format in the lists
   - [x] Step 44: import
   - [x] Step 45: images
-- [ ] Phase 15: CSV grid (`plans/phase-15-csv-grid.md`)
-  - [ ] Step 46: grid and save
-  - [ ] Step 47: format bar and errors
-  - [ ] Step 48: commands
+- [x] Phase 15: CSV grid (`plans/phase-15-csv-grid.md`)
+  - [x] Step 46: grid and save
+  - [x] Step 47: format bar and errors
+  - [x] Step 48: commands
 - [x] Phase 16: PDF (`plans/phase-16-pdf.md`)
   - [x] Step 49: document and page images
   - [x] Step 50: the view

@@ -1520,11 +1520,10 @@ void tst_App::linkToATableOpensIt() {
 
   QVERIFY(clickLink(window, text));
 
-  QTRY_COMPARE(catcher.urls(),
-               QList<QUrl>{app.workspace().fileUrl(u"data.csv"_s)});
-  auto *dialog = window->findChild<QQuickItem *>(u"createNoteDialog"_s);
-  QVERIFY(dialog);
-  QVERIFY(!dialog->property("opened").toBool());
+  QTRY_COMPARE(app.workspace().documentPath(), u"data.csv"_s);
+  QTRY_VERIFY(window->findChild<QQuickItem *>(u"csvGrid"_s) != nullptr &&
+              window->findChild<QQuickItem *>(u"csvGrid"_s)->isVisible());
+  QVERIFY(catcher.urls().isEmpty());
 }
 
 void tst_App::imageTapAsksTheSystemToOpenIt() {

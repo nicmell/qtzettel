@@ -1,6 +1,7 @@
 #include "csvdetector.h"
 #include "csvformat.h"
 #include "csvtable.h"
+#include "csvtesting.h"
 
 #include <QByteArray>
 #include <QByteArrayView>
@@ -25,38 +26,48 @@ QByteArray bytesOf(const CsvTable &table) {
 }
 
 Command setting(CsvCell cell, const QString &value) {
-  return [cell, value](CsvTable &table) { return table.setValue(cell, value); };
+  return [cell, value](CsvTable &table) {
+    return made(table, table.setValue(cell, value));
+  };
 }
 
 Command inserting(CsvRange rows) {
-  return [rows](CsvTable &table) { return table.insertRows(rows); };
+  return
+      [rows](CsvTable &table) { return made(table, table.insertRows(rows)); };
 }
 
 Command pasting(qsizetype place, const QList<QStringList> &rows) {
-  return [place, rows](CsvTable &table) { return table.paste(place, rows); };
+  return [place, rows](CsvTable &table) {
+    return made(table, table.paste(place, rows));
+  };
 }
 
 Command removing(CsvRange rows) {
-  return [rows](CsvTable &table) { return table.removeRows(rows); };
+  return
+      [rows](CsvTable &table) { return made(table, table.removeRows(rows)); };
 }
 
 Command moving(CsvRange rows, qsizetype destination) {
   return [rows, destination](CsvTable &table) {
-    return table.moveRows(rows, destination);
+    return made(table, table.moveRows(rows, destination));
   };
 }
 
 Command insertingColumns(CsvRange columns) {
-  return [columns](CsvTable &table) { return table.insertColumns(columns); };
+  return [columns](CsvTable &table) {
+    return made(table, table.insertColumns(columns));
+  };
 }
 
 Command removingColumns(CsvRange columns) {
-  return [columns](CsvTable &table) { return table.removeColumns(columns); };
+  return [columns](CsvTable &table) {
+    return made(table, table.removeColumns(columns));
+  };
 }
 
 Command movingColumns(CsvRange columns, qsizetype destination) {
   return [columns, destination](CsvTable &table) {
-    return table.moveColumns(columns, destination);
+    return made(table, table.moveColumns(columns, destination));
   };
 }
 
@@ -199,6 +210,8 @@ private Q_SLOTS:
   void convertChangesNoText();
   void convertNamesTheCellThatDoesNotFit_data();
   void convertNamesTheCellThatDoesNotFit();
+  void commandPastTheLimitsIsRefused_data();
+  void commandPastTheLimitsIsRefused();
 };
 
 void tst_CsvTable::fileWithNoEditKeepsItsBytes_data() { addFiles(); }
@@ -226,8 +239,8 @@ void tst_CsvTable::cellSetToItsOwnValueKeepsTheBytes() {
       const CsvCell cell{.record = record, .column = column};
       const QString value = table.value(cell);
       const QString other = value == u"x"_s ? u"y"_s : u"x"_s;
-      QVERIFY(table.setValue(cell, other).has_value());
-      QVERIFY(table.setValue(cell, value).has_value());
+      QVERIFY(made(table, table.setValue(cell, other)).has_value());
+      QVERIFY(made(table, table.setValue(cell, value)).has_value());
     }
   }
 
@@ -333,7 +346,7 @@ void tst_CsvTable::editChangesOneRecord() {
   QFETCH(QByteArray, expected);
   CsvTable table(bytes, format);
 
-  QVERIFY(table.setValue(cell, value).has_value());
+  QVERIFY(made(table, table.setValue(cell, value)).has_value());
 
   QCOMPARE(bytesOf(table), expected);
   QCOMPARE(table.value(cell), value);
@@ -345,8 +358,11 @@ void tst_CsvTable::newRecordTakesTheLineEndOfItsPlace_data() {
 
   QTest::newRow("C25: two rows after a last record with no line end")
       << "a,b\r\nc,d"_ba << Command([](CsvTable &table) {
-           const auto first = table.insertRows({.first = 2, .count = 1});
-           return first ? table.insertRows({.first = 3, .count = 1}) : first;
+           const auto first =
+               made(table, table.insertRows({.first = 2, .count = 1}));
+           return first
+                      ? made(table, table.insertRows({.first = 3, .count = 1}))
+                      : first;
          })
       << "a,b\r\nc,d\r\n,\r\n,\r\n"_ba;
   QTest::newRow("a row in the middle of a CR LF file")
@@ -519,7 +535,7 @@ void tst_CsvTable::quotedLineBreakStaysInItsCell() {
   QFETCH(QByteArray, expected);
   CsvTable table(bytes, CsvFormat{});
 
-  QVERIFY(table.setValue(cell, value).has_value());
+  QVERIFY(made(table, table.setValue(cell, value)).has_value());
 
   QCOMPARE(bytesOf(table), expected);
   QCOMPARE(table.recordCount(), qsizetype{2});
@@ -677,6 +693,28 @@ void tst_CsvTable::convertNamesTheCellThatDoesNotFit() {
 
   QVERIFY(!copy.has_value());
   QCOMPARE(copy.error().cell, std::optional(cell));
+}
+
+void tst_CsvTable::commandPastTheLimitsIsRefused_data() {
+  QTest::addColumn<Command>("command");
+
+  constexpr qsizetype huge = qsizetype{1} << 31;
+  constexpr qsizetype pastRowLimit = 1'048'577;
+  QTest::newRow("2^31 rows") << inserting({.first = 0, .count = huge});
+  QTest::newRow("2^31 columns")
+      << insertingColumns({.first = 0, .count = huge});
+  QTest::newRow("1,048,577 pasted lines")
+      << pasting(0, QList<QStringList>(pastRowLimit, QStringList{u"x"_s}));
+}
+
+void tst_CsvTable::commandPastTheLimitsIsRefused() {
+  QFETCH(Command, command);
+  const QByteArray file = "a,b\n"_ba;
+  CsvTable table(file, CsvFormat{});
+
+  QVERIFY(!command(table).has_value());
+
+  QCOMPARE(bytesOf(table), file);
 }
 
 QTEST_GUILESS_MAIN(tst_CsvTable)

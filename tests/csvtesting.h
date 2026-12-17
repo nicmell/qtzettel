@@ -2,11 +2,13 @@
 
 #include "csvformat.h"
 #include "csvreader.h"
+#include "csvtable.h"
 
 #include <QList>
 #include <QStringList>
 #include <QStringView>
 
+#include <expected>
 #include <optional>
 
 struct CsvReading {
@@ -34,4 +36,12 @@ inline CsvReading readCsv(QStringView text, CsvSeparator separator,
   }
   reading.error = reader.error();
   return reading;
+}
+
+// Makes the change that a command of `table` gave, and gives the change that
+// undoes it.
+inline std::expected<CsvChange, CsvRefusal>
+made(CsvTable &table, const std::expected<CsvChange, CsvRefusal> &change) {
+  return change.transform(
+      [&table](const CsvChange &made) { return table.apply(made); });
 }

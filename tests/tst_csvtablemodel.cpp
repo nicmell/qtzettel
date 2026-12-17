@@ -3,10 +3,15 @@
 
 #include <QAbstractItemModelTester>
 #include <QByteArray>
+#include <QElapsedTimer>
 #include <QList>
+#include <QMetaMethod>
+#include <QMetaObject>
+#include <QMetaProperty>
 #include <QModelIndex>
 #include <QPersistentModelIndex>
 #include <QRandomGenerator>
+#include <QRegularExpression>
 #include <QSignalSpy>
 #include <QString>
 #include <QStringList>
@@ -14,6 +19,8 @@
 #include <QVariant>
 
 #include <algorithm>
+#include <ranges>
+#include <tuple>
 
 using namespace Qt::StringLiterals;
 
@@ -191,6 +198,13 @@ private Q_SLOTS:
   void missingCellSignalsItsChange_data();
   void missingCellSignalsItsChange();
   void undoAfterEachCommandGivesTheFileBack();
+  void historyKeepsTheLast100Steps();
+  void largeCommandsDropTheOldestSteps();
+  void movesOfManyRowsDropTheOldestSteps();
+  void clearOfALongColumnIsQuick();
+  void clearOfAColumnSignalsOnce();
+  void undoFollowsTheHistory();
+  void commandsWithNoCurrentCellWarnNothing();
 };
 
 void tst_CsvTableModel::rowGoesUnderTheSelection() {
@@ -408,7 +422,7 @@ void tst_CsvTableModel::undoAfterEachCommandGivesTheFileBack() {
       &model, QAbstractItemModelTester::FailureReportingMode::QtTest);
   model.read(file, CsvFormat{.header = CsvHeader::On});
   RandomCommands commands(&model);
-  for (int command = 0; command < 200; ++command) {
+  for (qsizetype command = 0; command < CsvTableModel::maxHistory; ++command) {
     commands.runOne();
   }
   const QByteArray edited = model.table().bytes().value_or(QByteArray());
@@ -422,6 +436,170 @@ void tst_CsvTableModel::undoAfterEachCommandGivesTheFileBack() {
     model.redo();
   }
   QCOMPARE(model.table().bytes().value_or(QByteArray()), edited);
+}
+
+void tst_CsvTableModel::historyKeepsTheLast100Steps() {
+  CsvTableModel model;
+  model.read("a\n", CsvFormat());
+  for (int edit = 0; edit < 1000; ++edit) {
+    QVERIFY(model.setData(model.index(0, 0), QString::number(edit)));
+  }
+
+  int steps = 0;
+  while (model.canUndo()) {
+    model.undo();
+    ++steps;
+  }
+
+  QCOMPARE(steps, 100);
+  QCOMPARE(model.index(0, 0).data().toString(), u"899"_s);
+}
+
+void tst_CsvTableModel::largeCommandsDropTheOldestSteps() {
+  // 80 records of 65,536 characters: each column command writes 10 MiB of
+  // UTF-16 text, so 6 of them fit in the 64 MiB of the history.
+  constexpr int records = 80;
+  constexpr int commands = 10;
+  QByteArray file;
+  for (int record = 0; record < records; ++record) {
+    file += QByteArray(65'536, 'x') + '\n';
+  }
+  CsvTableModel model;
+  model.read(file, CsvFormat());
+  QList<QByteArray> before;
+  before.reserve(commands);
+  for (int command = 0; command < commands; ++command) {
+    before.append(model.table().bytes().value_or(QByteArray()));
+    QCOMPARE(model.addColumnLeft({}, {}), columns({0}));
+  }
+
+  int step = commands;
+  while (model.canUndo()) {
+    model.undo();
+    --step;
+    QVERIFY2(model.table().bytes().value_or(QByteArray()) == before.at(step),
+             qPrintable(u"undo of command %1"_s.arg(step)));
+  }
+
+  QCOMPARE(commands - step, 6);
+}
+
+void tst_CsvTableModel::movesOfManyRowsDropTheOldestSteps() {
+  // Each move of 299,999 rows writes no text, and its inverse holds a record
+  // for each of the 300,000 records of its span: far more than the text.
+  constexpr int records = 300'000;
+  constexpr int commands = 6;
+  QByteArray file;
+  QByteArray moved;
+  for (int record = 0; record < records; ++record) {
+    file += QByteArray::number(record) + '\n';
+  }
+  moved = QByteArray::number(records - 1) + '\n' +
+          file.first(file.size() - QByteArray::number(records - 1).size() - 1);
+  CsvTableModel model;
+  model.read(file, CsvFormat());
+  QList<int> top(records - 1);
+  std::ranges::copy(std::views::iota(0, records - 1), top.begin());
+  QList<int> bottom(records - 1);
+  std::ranges::copy(std::views::iota(1, records), bottom.begin());
+
+  for (int command = 0; command < commands; ++command) {
+    if (command % 2 == 0) {
+      QCOMPARE(model.moveRowsDown(rows(top), {}), rows(bottom));
+    } else {
+      QCOMPARE(model.moveRowsUp(rows(bottom), {}), rows(top));
+    }
+  }
+
+  int undone = 0;
+  while (model.canUndo()) {
+    model.undo();
+    ++undone;
+  }
+  const qsizetype entryBytes =
+      qsizetype{records} * qsizetype{sizeof(CsvTableRecord)};
+  QVERIFY2(undone >= 1 && undone < commands,
+           qPrintable(QString::number(undone)));
+  QVERIFY(undone == 1 ||
+          qsizetype{undone} * entryBytes <= CsvTableModel::maxHistoryBytes);
+  // Each undo that stayed gave back the bytes before its command.
+  QCOMPARE(model.table().bytes().value_or(QByteArray()),
+           (commands - undone) % 2 == 0 ? file : moved);
+}
+
+void tst_CsvTableModel::clearOfALongColumnIsQuick() {
+  constexpr int rowCount = 50'000;
+  constexpr qint64 limit = 3000;
+  QByteArray file;
+  for (int row = 0; row < rowCount; ++row) {
+    file += "a,b,c\n";
+  }
+  CsvTableModel model;
+  model.read(file, CsvFormat());
+  QElapsedTimer timer;
+  timer.start();
+
+  model.clear(columns({1}), {});
+
+  const qint64 elapsed = timer.elapsed();
+  QCOMPARE(model.index(rowCount - 1, 1).data().toString(), QString());
+  QVERIFY2(elapsed < limit, qPrintable(u"%1 ms"_s.arg(elapsed)));
+}
+
+void tst_CsvTableModel::clearOfAColumnSignalsOnce() {
+  constexpr int rowCount = 1000;
+  QByteArray file;
+  for (int row = 0; row < rowCount; ++row) {
+    file += "a,b,c\n";
+  }
+  CsvTableModel model;
+  const QAbstractItemModelTester tester(
+      &model, QAbstractItemModelTester::FailureReportingMode::QtTest);
+  model.read(file, CsvFormat());
+  QSignalSpy dataChanged(&model, &CsvTableModel::dataChanged);
+
+  model.clear(columns({1}), {});
+
+  QCOMPARE(dataChanged.count(), 1);
+  QCOMPARE(dataChanged.first().at(0).toModelIndex(), model.index(0, 1));
+  QCOMPARE(dataChanged.first().at(1).toModelIndex(),
+           model.index(rowCount - 1, 1));
+}
+
+void tst_CsvTableModel::undoFollowsTheHistory() {
+  CsvTableModel model;
+  model.read("a,b\n", CsvFormat());
+  const QMetaProperty canUndo = model.metaObject()->property(
+      model.metaObject()->indexOfProperty("canUndo"));
+  QVERIFY(canUndo.hasNotifySignal());
+  QSignalSpy notified(&model, canUndo.notifySignal());
+
+  QVERIFY(model.setData(model.index(0, 0), u"x"_s));
+
+  QVERIFY(!notified.isEmpty());
+  QVERIFY(canUndo.read(&model).toBool());
+  notified.clear();
+
+  model.read("a,b\n", CsvFormat{.separator = CsvSeparator::Semicolon});
+
+  QVERIFY(!notified.isEmpty());
+  QVERIFY(!canUndo.read(&model).toBool());
+}
+
+void tst_CsvTableModel::commandsWithNoCurrentCellWarnNothing() {
+  CsvTableModel model;
+  model.read("a,b\n1,2\n", CsvFormat());
+  QTest::failOnWarning(QRegularExpression(u".*"_s));
+
+  model.clear({}, {});
+  std::ignore = model.copy({}, {});
+  model.paste(u"p\tq"_s, {}, {});
+  model.deleteRows({}, {});
+  model.moveRowsDown({}, {});
+  model.deleteColumns({}, {});
+  model.moveColumnsRight({}, {});
+
+  QCOMPARE(model.rowCount(), 3);
 }
 
 QTEST_GUILESS_MAIN(tst_CsvTableModel)

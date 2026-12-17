@@ -149,7 +149,8 @@ Page {
 
                     y: parent.height
 
-                    // Under 600 px, the actions that leave the bar.
+                    // Under 600 px, the actions that leave the bar, and the
+                    // actions that stay in the menu.
                     Instantiator {
                         model: pane.view?.actions ?? []
                         onObjectAdded: (index, object) => documentMenu.insertItem(index, object as MenuItem)
@@ -159,7 +160,8 @@ Page {
                             required property DocumentAction modelData
 
                             // The view and its actions go before their items.
-                            visible: pane.narrow && !(modelData?.staysOnBar ?? true) && modelData.shown
+                            objectName: (modelData?.name ?? "") + "MenuItem"
+                            visible: (modelData?.shown ?? false) && (modelData.staysInMenu || (pane.narrow && !modelData.staysOnBar))
                             height: visible ? implicitHeight : 0
                             action: modelData
                         }
@@ -283,7 +285,7 @@ Page {
 
             // The view and its actions go before their buttons.
             objectName: documentAction?.name ?? ""
-            visible: (documentAction?.shown ?? false) && (documentAction.staysOnBar || !pane.narrow)
+            visible: (documentAction?.shown ?? false) && !documentAction.staysInMenu && (documentAction.staysOnBar || !pane.narrow)
             display: (documentAction?.showsText ?? false) ? AbstractButton.TextOnly : AbstractButton.IconOnly
             action: documentAction
         }

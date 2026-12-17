@@ -86,20 +86,34 @@ QStringView lineEndText(CsvLineEnd lineEnd) {
   return {};
 }
 
-// Rule 6 of the contract, for a record at `place` that has no line end.
-CsvLineEnd lineEndFor(const QList<CsvTableRecord> &records, qsizetype place) {
-  for (qsizetype index = place - 1; index >= 0; --index) {
-    if (records.at(index).lineEnd != CsvLineEnd::None) {
-      return records.at(index).lineEnd;
-    }
+// The text of one command, which the records that it writes share.
+class CommandText {
+public:
+  // Appends a copy of `record` with `text` to `records`. finish() gives it the
+  // text.
+  void add(QList<CsvTableRecord> &records, CsvTableRecord record,
+           QStringView text, qsizetype fieldCount) {
+    record.start = m_text.size();
+    record.length = text.size();
+    record.fieldCount = static_cast<qint32>(fieldCount);
+    m_text.append(text);
+    m_added.append(records.size());
+    records.append(std::move(record));
   }
-  for (qsizetype index = place; index < records.size(); ++index) {
-    if (records.at(index).lineEnd != CsvLineEnd::None) {
-      return records.at(index).lineEnd;
+
+  // Gives the records of add() the text, and gives its size in bytes.
+  qsizetype finish(QList<CsvTableRecord> &records) {
+    m_text.squeeze();
+    for (const qsizetype index : std::as_const(m_added)) {
+      records[index].text = m_text;
     }
+    return m_text.size() * qsizetype{sizeof(char16_t)};
   }
-  return CsvLineEnd::Lf;
-}
+
+private:
+  QString m_text;
+  QList<qsizetype> m_added;
+};
 
 // Rule 6 of the contract, for an empty record after a record that ends with
 // `previous`.
@@ -274,6 +288,18 @@ QString errorMessage(const CsvError &error) {
   return {};
 }
 
+QString tooManyRecordsMessage() {
+  return QCoreApplication::translate("CsvTable",
+                                     "A table can have at most %L1 rows")
+      .arg(CsvTable::maxRecords);
+}
+
+QString tooManyColumnsMessage() {
+  return QCoreApplication::translate("CsvTable",
+                                     "A table can have at most %L1 columns")
+      .arg(CsvTable::maxColumns);
+}
+
 QList<QStringView> withColumnsInserted(QList<QStringView> cells,
                                        CsvRange columns) {
   if (cells.size() >= columns.first) {
@@ -344,17 +370,16 @@ QList<QStringView> withColumnCommand(QList<QStringView> cells,
 
 CsvTable::CsvTable(QByteArrayView bytes, const CsvFormat &format)
     : m_format(format) {
-  CsvText decoded = decodeCsv(bytes, format.encoding);
+  const CsvText decoded = decodeCsv(bytes, format.encoding);
   m_byteOrderMark = decoded.byteOrderMark;
-  m_source = std::move(decoded.text);
   if (!decoded.valid) {
     m_error = CsvError{.kind = CsvError::Kind::Encoding};
     return;
   }
-  readRecords();
+  readRecords(decoded.text);
   if (!m_error) {
     const std::expected<QByteArray, char32_t> written =
-        encodeCsv(m_source, format.encoding, m_byteOrderMark);
+        encodeCsv(decoded.text, format.encoding, m_byteOrderMark);
     m_givesBytesBack = written.has_value() && *written == bytes;
   }
 }
@@ -458,14 +483,67 @@ std::expected<CsvChange, CsvRefusal> CsvTable::setValue(CsvCell cell,
   if (const std::optional<Misfit> misfit = misfitOf(value, m_format)) {
     return refused(editMessage(*misfit, m_format.encoding));
   }
-  const qsizetype fieldCount =
-      qMax(this->fieldCount(cell.record), cell.column + 1);
+  const qsizetype oldFieldCount = this->fieldCount(cell.record);
+  const qsizetype firstColumn = qMin(oldFieldCount, cell.column);
   CsvChange change(CsvChange::Kind::Values, {.first = cell.record, .count = 1});
+  change.m_columns = {.first = firstColumn,
+                      .count = cell.column - firstColumn + 1};
   change.m_at = cell.record;
   change.m_replaced = 1;
-  change.m_records = {addText(m_records.at(cell.record),
-                              textWithValue(cell, value), fieldCount)};
-  return applyCommand(std::move(change));
+  CommandText text;
+  text.add(change.m_records, m_records.at(cell.record),
+           textWithValue(cell, value), qMax(oldFieldCount, cell.column + 1));
+  change.m_textSize = text.finish(change.m_records);
+  keepRecordsApart(change);
+  return change;
+}
+
+std::expected<CsvChange, CsvRefusal>
+CsvTable::clear(const QList<qsizetype> &records,
+                const QList<qsizetype> &columns) {
+  if (!isWritable()) {
+    return refused(readOnlyMessage());
+  }
+  if (records.isEmpty() || columns.isEmpty() ||
+      !isRangeOf({.first = records.first(),
+                  .count = records.last() - records.first() + 1},
+                 m_records.size()) ||
+      !isRangeOf({.first = columns.first(),
+                  .count = columns.last() - columns.first() + 1},
+                 m_columnCount)) {
+    return refused(outsideMessage());
+  }
+  const qsizetype first = records.first();
+  CsvChange change(CsvChange::Kind::Values,
+                   {.first = first, .count = records.last() - first + 1});
+  change.m_columns = {.first = columns.first(),
+                      .count = columns.last() - columns.first() + 1};
+  change.m_at = first;
+  change.m_replaced = change.m_range.count;
+  change.m_records.reserve(change.m_replaced);
+  CommandText text;
+  bool changed = false;
+  qsizetype next = first;
+  for (const qsizetype index : records) {
+    if (index < next) {
+      continue;
+    }
+    change.m_records.append(m_records.sliced(next, index - next));
+    next = index + 1;
+    if (const std::optional<QString> cleared = clearedText(index, columns)) {
+      text.add(change.m_records, m_records.at(index), *cleared,
+               fieldCount(index));
+      changed = true;
+    } else {
+      change.m_records.append(m_records.at(index));
+    }
+  }
+  if (!changed) {
+    return CsvChange();
+  }
+  change.m_textSize = text.finish(change.m_records);
+  keepRecordsApart(change);
+  return change;
 }
 
 std::expected<CsvChange, CsvRefusal> CsvTable::insertRows(CsvRange rows) {
@@ -475,9 +553,16 @@ std::expected<CsvChange, CsvRefusal> CsvTable::insertRows(CsvRange rows) {
   if (rows.first < 0 || rows.first > m_records.size() || rows.count < 1) {
     return refused(outsideMessage());
   }
-  const CsvTableRecord record = addText(CsvTableRecord(), pastedText({}),
-                                        qMax(m_columnCount, qsizetype{1}));
-  return insertRecords(rows.first, QList<CsvTableRecord>(rows.count, record));
+  if (rows.count > maxRecords - m_records.size()) {
+    return refused(tooManyRecordsMessage());
+  }
+  QList<CsvTableRecord> record;
+  CommandText text;
+  text.add(record, CsvTableRecord(), pastedText({}),
+           qMax(m_columnCount, qsizetype{1}));
+  const qsizetype textSize = text.finish(record);
+  return insertRecords(
+      rows.first, QList<CsvTableRecord>(rows.count, record.first()), textSize);
 }
 
 std::expected<CsvChange, CsvRefusal>
@@ -488,7 +573,13 @@ CsvTable::paste(qsizetype place, const QList<QStringList> &rows) {
   if (place < 0 || place > m_records.size() || rows.isEmpty()) {
     return refused(outsideMessage());
   }
+  if (rows.size() > maxRecords - m_records.size()) {
+    return refused(tooManyRecordsMessage());
+  }
   for (const QStringList &row : rows) {
+    if (row.size() > maxColumns) {
+      return refused(tooManyColumnsMessage());
+    }
     for (const QString &value : row) {
       if (const std::optional<Misfit> misfit = misfitOf(value, m_format)) {
         return refused(editMessage(*misfit, m_format.encoding));
@@ -497,11 +588,13 @@ CsvTable::paste(qsizetype place, const QList<QStringList> &rows) {
   }
   QList<CsvTableRecord> records;
   records.reserve(rows.size());
+  CommandText text;
   for (const QStringList &row : rows) {
-    records.append(addText(CsvTableRecord(), pastedText(row),
-                           qMax(row.size(), m_columnCount)));
+    text.add(records, CsvTableRecord(), pastedText(row),
+             qMax(row.size(), m_columnCount));
   }
-  return insertRecords(place, std::move(records));
+  const qsizetype textSize = text.finish(records);
+  return insertRecords(place, std::move(records), textSize);
 }
 
 std::expected<CsvChange, CsvRefusal> CsvTable::removeRows(CsvRange rows) {
@@ -518,7 +611,8 @@ std::expected<CsvChange, CsvRefusal> CsvTable::removeRows(CsvRange rows) {
   CsvChange change(CsvChange::Kind::RemoveRows, rows);
   change.m_at = rows.first;
   change.m_replaced = rows.count;
-  return applyCommand(std::move(change));
+  keepRecordsApart(change);
+  return change;
 }
 
 std::expected<CsvChange, CsvRefusal> CsvTable::moveRows(CsvRange rows,
@@ -538,20 +632,20 @@ std::expected<CsvChange, CsvRefusal> CsvTable::moveRows(CsvRange rows,
   const qsizetype high = qMax(rows.first, destination) + rows.count;
   const qsizetype middle =
       destination < rows.first ? rows.first : rows.first + rows.count;
-  QList<CsvTableRecord> order = m_records;
-  std::rotate(order.begin() + low, order.begin() + middle,
-              order.begin() + high);
-  for (qsizetype index = low; index < high; ++index) {
+  QList<CsvTableRecord> order = m_records.sliced(low, high - low);
+  std::ranges::rotate(order, order.begin() + (middle - low));
+  for (qsizetype index = 0; index < order.size(); ++index) {
     if (order.at(index).lineEnd == CsvLineEnd::None &&
-        index + 1 < order.size()) {
-      order[index].lineEnd = lineEndFor(order, index);
+        low + index + 1 < m_records.size()) {
+      order[index].lineEnd = lineEndAt(order, low, index);
     }
   }
   CsvChange change(CsvChange::Kind::MoveRows, rows, destination);
   change.m_at = low;
   change.m_replaced = high - low;
-  change.m_records = order.sliced(low, high - low);
-  return applyCommand(std::move(change));
+  change.m_records = std::move(order);
+  keepRecordsApart(change);
+  return change;
 }
 
 std::expected<CsvChange, CsvRefusal> CsvTable::insertColumns(CsvRange columns) {
@@ -560,6 +654,9 @@ std::expected<CsvChange, CsvRefusal> CsvTable::insertColumns(CsvRange columns) {
   }
   if (columns.first < 0 || columns.first > m_columnCount || columns.count < 1) {
     return refused(outsideMessage());
+  }
+  if (columns.count > maxColumns - m_columnCount) {
+    return refused(tooManyColumnsMessage());
   }
   return editColumns(CsvChange(CsvChange::Kind::InsertColumns, columns));
 }
@@ -602,50 +699,54 @@ CsvChange CsvTable::apply(const CsvChange &change) {
                                     .count = change.m_range.count}
                          : change.m_range,
                     move ? change.m_range.first : 0);
+  inverse.m_columns = change.m_columns;
   inverse.m_at = change.m_at;
   inverse.m_replaced = change.m_records.size();
   inverse.m_records = m_records.sliced(change.m_at, change.m_replaced);
   replaceRecords(change);
-  updateColumnCount();
   return inverse;
 }
 
-void CsvTable::readRecords() {
-  CsvReader reader(m_source, m_format.separator, m_format.quotes);
+void CsvTable::readRecords(const QString &source) {
+  CsvReader reader(source, m_format.separator, m_format.quotes);
   while (const std::optional<CsvRecord> record = reader.next()) {
     m_records.append(CsvTableRecord{
+        .text = source,
         .start = record->start,
         .length = record->length,
         .fieldCount = static_cast<qint32>(record->fields.size()),
-        .lineEnd = lineEndOf(m_source, *record),
+        .lineEnd = lineEndOf(source, *record),
     });
+    countFields(std::as_const(m_records).last(), 1);
   }
   m_error = reader.error();
-  updateColumnCount();
 }
 
-void CsvTable::updateColumnCount() {
-  m_columnCount = 0;
-  for (const CsvTableRecord &record : std::as_const(m_records)) {
-    m_columnCount = qMax(m_columnCount, qsizetype{record.fieldCount});
+void CsvTable::countFields(const CsvTableRecord &record, qsizetype step) {
+  const auto counted = m_fieldCounts.find(record.fieldCount);
+  if (counted == m_fieldCounts.end()) {
+    m_fieldCounts.emplace(record.fieldCount, step);
+  } else if (counted->second + step == 0) {
+    m_fieldCounts.erase(counted);
+  } else {
+    counted->second += step;
   }
+  m_columnCount =
+      m_fieldCounts.empty() ? 0 : qsizetype{m_fieldCounts.rbegin()->first};
 }
 
-QStringView CsvTable::textOf(const CsvTableRecord &record) const {
-  return QStringView(record.edited ? m_edits : m_source)
-      .sliced(record.start, record.length);
+QStringView CsvTable::textOf(const CsvTableRecord &record) {
+  return QStringView(record.text).sliced(record.start, record.length);
 }
 
 QList<CsvField> CsvTable::fieldsOf(qsizetype index) const {
-  const CsvTableRecord &record = m_records.at(index);
   CachedFields &cached =
       m_fieldCache.at(static_cast<std::size_t>(index) % cachedRecords);
-  if (cached.start != record.start || cached.length != record.length ||
-      cached.edited != record.edited) {
-    cached = CachedFields{.start = record.start,
-                          .length = record.length,
-                          .edited = record.edited,
-                          .fields = fieldsIn(textOf(record), m_format)};
+  if (cached.record != index || cached.changes != m_changes) {
+    cached =
+        CachedFields{.record = index,
+                     .changes = m_changes,
+                     .fields = fieldsIn(textOf(m_records.at(index)), m_format)};
   }
   return cached.fields;
 }
@@ -669,6 +770,26 @@ QString CsvTable::textWithValue(CsvCell cell, QStringView value) const {
       quoted ? quotedField(value, m_format.quotes) : fieldText(value, m_format);
   cells.resize(qMax(cells.size(), cell.column + 1));
   cells[cell.column] = field;
+  return joined(cells, separatorCharacter(m_format.separator));
+}
+
+std::optional<QString>
+CsvTable::clearedText(qsizetype index, const QList<qsizetype> &columns) const {
+  const QString emptyQuoted = quotedField({}, m_format.quotes);
+  QList<QStringView> cells = cellsOf(index);
+  bool cleared = false;
+  for (const qsizetype column : columns) {
+    if (column < cells.size() &&
+        !csvValue(cells.at(column), m_format.quotes).isEmpty()) {
+      cells[column] = hasQuotes(cells.at(column), m_format.quotes)
+                          ? QStringView(emptyQuoted)
+                          : QStringView();
+      cleared = true;
+    }
+  }
+  if (!cleared) {
+    return std::nullopt;
+  }
   return joined(cells, separatorCharacter(m_format.separator));
 }
 
@@ -717,19 +838,36 @@ CsvTable::convertedRecord(qsizetype index, const CsvFormat &format) const {
   return fields.join(QChar(separatorCharacter(format.separator))) + u'\n';
 }
 
-CsvTableRecord CsvTable::addText(CsvTableRecord record, const QString &text,
-                                 qsizetype fieldCount) {
-  record.start = m_edits.size();
-  record.length = text.size();
-  record.fieldCount = static_cast<qint32>(fieldCount);
-  record.edited = true;
-  m_edits.append(text);
-  return record;
+CsvLineEnd CsvTable::lineEndAt(const QList<CsvTableRecord> &order,
+                               qsizetype first, qsizetype place) const {
+  for (qsizetype index = place - 1; index >= 0; --index) {
+    if (order.at(index).lineEnd != CsvLineEnd::None) {
+      return order.at(index).lineEnd;
+    }
+  }
+  for (qsizetype index = first - 1; index >= 0; --index) {
+    if (m_records.at(index).lineEnd != CsvLineEnd::None) {
+      return m_records.at(index).lineEnd;
+    }
+  }
+  for (qsizetype index = place; index < order.size(); ++index) {
+    if (order.at(index).lineEnd != CsvLineEnd::None) {
+      return order.at(index).lineEnd;
+    }
+  }
+  for (qsizetype index = first + order.size(); index < m_records.size();
+       ++index) {
+    if (m_records.at(index).lineEnd != CsvLineEnd::None) {
+      return m_records.at(index).lineEnd;
+    }
+  }
+  return CsvLineEnd::Lf;
 }
 
 CsvChange CsvTable::insertRecords(qsizetype place,
-                                  QList<CsvTableRecord> records) {
-  const CsvLineEnd lineEnd = lineEndFor(m_records, place);
+                                  QList<CsvTableRecord> records,
+                                  qsizetype textSize) const {
+  const CsvLineEnd lineEnd = lineEndAt({}, place, 0);
   for (CsvTableRecord &record : records) {
     record.lineEnd = lineEnd;
   }
@@ -744,22 +882,30 @@ CsvChange CsvTable::insertRecords(qsizetype place,
     change.m_replaced = 1;
   }
   change.m_records = std::move(records);
-  return applyCommand(std::move(change));
+  change.m_textSize = textSize;
+  keepRecordsApart(change);
+  return change;
 }
 
-CsvChange CsvTable::editColumns(CsvChange change) {
+CsvChange CsvTable::editColumns(CsvChange change) const {
   const char16_t separator = separatorCharacter(m_format.separator);
   change.m_at = 0;
   change.m_replaced = m_records.size();
   change.m_records.reserve(m_records.size());
+  CommandText text;
   for (qsizetype index = 0; index < m_records.size(); ++index) {
     const QList<QStringView> cells = withColumnCommand(cellsOf(index), change);
-    const QString text = joined(cells, separator);
+    const QString joinedCells = joined(cells, separator);
     const CsvTableRecord &record = m_records.at(index);
-    change.m_records.append(
-        text == textOf(record) ? record : addText(record, text, cells.size()));
+    if (joinedCells == textOf(record)) {
+      change.m_records.append(record);
+    } else {
+      text.add(change.m_records, record, joinedCells, cells.size());
+    }
   }
-  return applyCommand(std::move(change));
+  change.m_textSize = text.finish(change.m_records);
+  keepRecordsApart(change);
+  return change;
 }
 
 void CsvTable::keepRecordsApart(CsvChange &change) const {
@@ -782,12 +928,15 @@ void CsvTable::keepRecordsApart(CsvChange &change) const {
   }
 }
 
-CsvChange CsvTable::applyCommand(CsvChange change) {
-  keepRecordsApart(change);
-  return apply(change);
-}
-
 void CsvTable::replaceRecords(const CsvChange &change) {
+  for (qsizetype index = change.m_at; index < change.m_at + change.m_replaced;
+       ++index) {
+    countFields(m_records.at(index), -1);
+  }
+  for (const CsvTableRecord &record : change.m_records) {
+    countFields(record, 1);
+  }
+  ++m_changes;
   const qsizetype added = change.m_records.size() - change.m_replaced;
   if (added > 0) {
     m_records.insert(change.m_at + change.m_replaced, added, CsvTableRecord());
