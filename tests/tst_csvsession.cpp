@@ -83,7 +83,8 @@ public:
   }
 
   // Writes `bytes` as the other device of a sync, tells the workspace, and
-  // waits for its documentChanged.
+  // waits for each documentChanged that follows and for the reads of the
+  // session.
   bool syncWrites(const QString &path, const QByteArray &bytes) {
     QFuture<std::expected<bool, QString>> written =
         saveDocument(m_workspace, path, bytes);
@@ -93,7 +94,19 @@ public:
     }
     QSignalSpy reloaded(&m_workspace, &Workspace::documentChanged);
     m_workspace.afterSync(repository(), {path});
-    return reloaded.wait();
+    if (!reloaded.wait()) {
+      return false;
+    }
+    // The workspace reads the document again after its index, two trips
+    // through the worker later.
+    for (int quiet = 0; quiet < 2;) {
+      const qsizetype seen = reloaded.size();
+      if (!settle()) {
+        return false;
+      }
+      quiet = reloaded.size() == seen ? quiet + 1 : 0;
+    }
+    return true;
   }
 
 private:
@@ -139,6 +152,7 @@ private Q_SLOTS:
   void openWithNoEditWritesNothing();
   void syncWithAnUnsavedEditMakesACopy();
   void syncWithNoEditKeepsTheCurrentCell();
+  void syncDuringAnEditShowsAfterEscape();
   void refusedValueStaysInItsCell();
   void headerOnRenamesTheColumn();
   void fileOver50MiBSaysSo();
@@ -389,6 +403,30 @@ void tst_CsvSession::syncWithNoEditKeepsTheCurrentCell() {
   QTRY_COMPARE(fixture.model().rowCount(), 3);
   QCOMPARE(fixture.session().selection()->currentIndex(),
            fixture.model().index(1, 1));
+}
+
+void tst_CsvSession::syncDuringAnEditShowsAfterEscape() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = withFile(data, u"table.csv"_s, "a,b\n1,2\n");
+  QVERIFY2(repository, errorOf(repository).constData());
+  Fixture fixture(data);
+  QVERIFY(fixture.open(u"table.csv"_s));
+  CsvSession &session = fixture.session();
+  session.openCell(0, 0);
+  session.setTyped(u"x"_s);
+  QVERIFY(fixture.syncWrites(u"table.csv"_s, "a,b\n1,9\n"_ba));
+  QVERIFY(fixture.settle());
+
+  session.dropCell();
+
+  QTRY_COMPARE(fixture.model().index(0, 1).data().toString(), u"9"_s);
+  QVERIFY(fixture.model().setData(fixture.model().index(0, 0), u"z"_s));
+  session.save();
+  QVERIFY(fixture.settle());
+  QCOMPARE(contentOf(data.filePath(*repository, u"table.csv"_s)),
+           "a,b\nz,9\n"_ba);
+  QVERIFY(conflictCopiesIn(data, *repository).isEmpty());
 }
 
 void tst_CsvSession::refusedValueStaysInItsCell() {

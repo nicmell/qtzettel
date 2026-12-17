@@ -141,18 +141,26 @@ QVariantMap choice(const QString &text, int value) {
   return {{u"text"_s, text}, {u"value"_s, value}};
 }
 
-// The file at `path`, which is `localFile` on the disk, read in `format`. With
-// no format: in the format that the user chose for the file, else in the one
-// of the detection. None when the repository is no longer open: the workspace
-// closed the document.
+// How readOn() reads a file.
+struct ReadPlan {
+  // The file on the disk.
+  QFileInfo localFile;
+  // None: the format that the user chose for the file, else the one of the
+  // detection.
+  std::optional<CsvFormat> format;
+  // The bytes of the last save: a file that holds them gets no table.
+  std::optional<QByteArray> known;
+};
+
+// The file at `path`, read as `plan` says. None when the repository is no
+// longer open: the workspace closed the document.
 std::expected<ReadResult, QString>
-readOn(DocumentWork &work, const QString &path, const QFileInfo &localFile,
-       const std::optional<CsvFormat> &format) {
+readOn(DocumentWork &work, const QString &path, const ReadPlan &plan) {
   if (work.index == nullptr || work.state == nullptr) {
     return std::nullopt;
   }
   auto read = std::make_shared<CsvRead>();
-  read->size = localFile.size();
+  read->size = plan.localFile.size();
   if (read->size > CsvSession::maxBytes) {
     read->tooLarge = true;
     return read;
@@ -164,8 +172,11 @@ readOn(DocumentWork &work, const QString &path, const QFileInfo &localFile,
   read->stamp = content->stamp;
   read->bytes = std::move(content->bytes);
   read->size = read->bytes.size();
-  if (format) {
-    read->table.emplace(read->bytes, *format);
+  if (plan.known && read->bytes == *plan.known) {
+    return read;
+  }
+  if (plan.format) {
+    read->table.emplace(read->bytes, *plan.format);
     return read;
   }
   const std::optional<CsvFormat> kept =
@@ -197,15 +208,11 @@ CsvSession::CsvSession(QObject *parent) : QObject(parent) {
           &CsvSession::statusChanged);
   connect(&m_saver, &DocumentSaver::failed, this, &CsvSession::failed);
   connect(&m_saver, &DocumentSaver::notified, this, &CsvSession::notified);
-  connect(&m_saver, &DocumentSaver::settled, this, [this](bool wrote) {
+  connect(&m_saver, &DocumentSaver::settled, this, [this] {
     if (m_formatSaving) {
       settleFormatSave();
     }
-    // A save that went to a conflict copy, or failed, leaves the read before
-    // it as the last one.
-    if (!wrote && m_lastRead && !m_newFormat) {
-      follow(m_lastRead);
-    }
+    readAgainIfWaiting();
   });
   connect(&m_model, &CsvTableModel::historyChanged, this, [this] {
     if (!m_reading) {
@@ -536,7 +543,10 @@ bool CsvSession::putCell() {
   return true;
 }
 
-void CsvSession::dropCell() { closeCell(); }
+void CsvSession::dropCell() {
+  closeCell();
+  readAgainIfWaiting();
+}
 
 void CsvSession::setCurrent(int row, int column) {
   const QModelIndex index = m_model.index(row, column);
@@ -627,20 +637,20 @@ void CsvSession::read(int load, const QString &path) {
       .newFormat = again && m_newFormat.has_value() && !m_formatSaving,
   };
   // A read again keeps the format of the table.
-  std::optional<CsvFormat> format;
+  ReadPlan plan{.localFile =
+                    QFileInfo(m_workspace->fileUrl(path).toLocalFile()),
+                .format = std::nullopt,
+                .known = std::nullopt};
   if (request.newFormat) {
-    format = m_newFormat;
+    plan.format = m_newFormat;
   } else if (again) {
-    format = m_model.table().format();
+    plan.format = m_model.table().format();
+    plan.known = m_saver.file().bytes;
   }
   m_workspace
       ->work<ReadResult>(
           request.repository,
-          [path, format,
-           localFile = QFileInfo(m_workspace->fileUrl(path).toLocalFile())](
-              DocumentWork &work) {
-            return readOn(work, path, localFile, format);
-          })
+          [path, plan](DocumentWork &work) { return readOn(work, path, plan); })
       .then(this,
             [this, request](const std::expected<ReadResult, QString> &result) {
               answer(request, result);
@@ -692,7 +702,7 @@ void CsvSession::take(int load, QUuid repository, const QString &path,
   m_path = path;
   m_tooLarge = read->tooLarge;
   m_size = read->size;
-  m_lastRead = read;
+  m_readWaits = false;
   showTable(read->table ? *std::move(read->table)
                         : CsvTable(QByteArrayView(), CsvFormat()));
   read->table.reset();
@@ -710,21 +720,39 @@ void CsvSession::take(int load, QUuid repository, const QString &path,
 }
 
 void CsvSession::follow(const std::shared_ptr<CsvRead> &read) {
-  m_lastRead = read;
-  if (m_saver.file().path.isEmpty() || m_saver.isSaving()) {
+  // The session keeps no second table.
+  std::optional<CsvTable> table = std::exchange(read->table, std::nullopt);
+  if (m_saver.file().path.isEmpty()) {
+    return;
+  }
+  if (m_saver.isSaving()) {
+    m_readWaits = true;
     return;
   }
   if (read->bytes == m_saver.file().bytes) {
+    m_readWaits = false;
     m_saver.takeRead(read->stamp, read->bytes);
     return;
   }
   // NOTE-19: the next save makes a conflict copy.
-  if (hasUnsavedEdit() || !read->table) {
+  if (hasUnsavedEdit()) {
+    m_readWaits = true;
     return;
   }
-  CsvTable table = *std::move(read->table);
-  read->table.reset();
-  showAgain(std::move(table), *read);
+  m_readWaits = false;
+  if (!table) {
+    this->read(m_load, m_path);
+    return;
+  }
+  showAgain(*std::move(table), *read);
+}
+
+void CsvSession::readAgainIfWaiting() {
+  if (m_readWaits && !m_newFormat && !m_saver.isSaving() && m_workspace &&
+      !hasUnsavedEdit()) {
+    m_readWaits = false;
+    read(m_load, m_path);
+  }
 }
 
 void CsvSession::showAgain(CsvTable table, const CsvRead &read) {
@@ -807,7 +835,7 @@ void CsvSession::showNewFormat(const std::shared_ptr<CsvRead> &read,
                                CsvTable table) {
   const CsvFormat format = table.format();
   m_newFormat.reset();
-  m_lastRead = read;
+  m_readWaits = false;
   showAgain(std::move(table), *read);
   measureColumns();
   keepFormat(format);
@@ -857,6 +885,7 @@ void CsvSession::leaveCell() {
   const QString message = m_cellError;
   closeCell();
   Q_EMIT notified(message);
+  readAgainIfWaiting();
 }
 
 void CsvSession::closeCell() {

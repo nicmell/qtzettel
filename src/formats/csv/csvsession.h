@@ -31,7 +31,7 @@ struct CsvRead {
   // The size of the file, also when it is too large to read.
   qint64 size = 0;
   bool tooLarge = false;
-  // None for a file that is too large.
+  // None for a file that is too large, and for the bytes of the last save.
   std::optional<CsvTable> table;
 };
 
@@ -228,6 +228,7 @@ private:
   // Shows `table`, the table of `read`, a read of the document that the
   // session shows, and keeps the current cell.
   void showAgain(CsvTable table, const CsvRead &read);
+  void readAgainIfWaiting();
   void showTable(CsvTable table);
   [[nodiscard]] CsvFormat shownFormat() const;
   void changeFormat(const CsvFormat &format);
@@ -268,9 +269,9 @@ private:
   std::optional<CsvFormat> m_newFormat;
   // A change of the format waits for the saves of the edits before it.
   bool m_formatSaving = false;
-  // The last read of the document that the session shows, for a save that
-  // settles with no write.
-  std::shared_ptr<CsvRead> m_lastRead;
+  // A read of the document came during a save or an unsaved edit. The
+  // session reads the file again when the save settles or the edit goes.
+  bool m_readWaits = false;
   bool m_cellOpen = false;
   int m_openRow = 0;
   int m_openColumn = 0;
