@@ -2,8 +2,10 @@
 
 #include "appconfiguration.h"
 #include "appdata.h"
+#include "formatregistry.h"
+#include "formats.h"
+#include "formatviews.h"
 #include "githubcontroller.h"
-#include "noteformats.h"
 #include "notesession.h"
 #include "secretstore.h"
 #include "synccontroller.h"
@@ -32,16 +34,25 @@
 #include <QUrl>
 #include <QVariant>
 
+#include <expected>
+#include <functional>
+
 // The main window of the app on a data folder of the test, and the helpers of
 // the test programs that load it.
 
 // The objects of the main window, on a data folder of the test.
 class App {
 public:
+  // The formats of a test, next to the ones of the app.
+  using TestFormats = std::function<std::expected<void, QString>(
+      FormatRegistry &, FormatViews &)>;
+
   // `gitHub` is the base URL of the API of GitHub.
   explicit App(const AppData &data,
-               const QUrl &gitHub = QUrl(QStringLiteral("http://127.0.0.1:1")))
-      : m_workspace(data.path(), noteFormats(), thursdayMorning),
+               const QUrl &gitHub = QUrl(QStringLiteral("http://127.0.0.1:1")),
+               const TestFormats &testFormats = {})
+      : m_formats(formatsOf(m_views, testFormats, m_formatError)),
+        m_workspace(data.path(), m_formats, thursdayMorning),
         m_configuration(data.configurationPath()),
         m_service(SyncContext{.dataFolder = data.path(),
                               .host = &m_workspace,
@@ -71,6 +82,9 @@ public:
                                                   ->findChild<NoteSession *>();
   }
 
+  // The refusal of a format of the app or of the test, or an empty string.
+  [[nodiscard]] const QString &formatError() const { return m_formatError; }
+
   QQuickWindow *load(QSize size) {
     m_engine.setInitialProperties(
         {{QStringLiteral("width"), size.width()},
@@ -78,6 +92,7 @@ public:
          {QStringLiteral("workspace"), QVariant::fromValue(&m_workspace)},
          {QStringLiteral("configuration"),
           QVariant::fromValue(&m_configuration)},
+         {QStringLiteral("formats"), QVariant::fromValue(&m_views)},
          {QStringLiteral("sync"), QVariant::fromValue(&m_sync)},
          {QStringLiteral("github"), QVariant::fromValue(&m_github)}});
     m_engine.loadFromModule(QStringLiteral("QtZettel"), QStringLiteral("Main"));
@@ -88,6 +103,24 @@ public:
   }
 
 private:
+  static FormatRegistry formatsOf(FormatViews &views,
+                                  const TestFormats &testFormats,
+                                  QString &error) {
+    FormatRegistry formats;
+    auto added = addFormats(formats, views);
+    if (added && testFormats) {
+      added = testFormats(formats, views);
+    }
+    if (!added) {
+      error = added.error();
+    }
+    return formats;
+  }
+
+  // The views and the formats go before the workspace that uses them.
+  QString m_formatError;
+  FormatViews m_views;
+  FormatRegistry m_formats;
   Workspace m_workspace;
   AppConfiguration m_configuration;
   MemoryStore m_secrets;

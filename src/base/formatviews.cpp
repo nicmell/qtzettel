@@ -1,0 +1,33 @@
+#include "formatviews.h"
+
+#include <algorithm>
+
+FormatViews::FormatViews(QObject *parent) : QObject(parent) {}
+
+std::expected<void, QString> FormatViews::add(FormatView view) {
+  if (view.formatId.isEmpty()) {
+    return std::unexpected(tr("A view names no format"));
+  }
+  if (std::ranges::contains(m_views, view.formatId, &FormatView::formatId)) {
+    return std::unexpected(
+        tr("The format %1 has a view already").arg(view.formatId));
+  }
+  m_views.append(std::move(view));
+  return {};
+}
+
+FormatView FormatViews::viewOf(const QString &formatId) const {
+  const auto found =
+      std::ranges::find(m_views, formatId, &FormatView::formatId);
+  return found != m_views.cend() ? *found : FormatView{};
+}
+
+QList<QUrl> FormatViews::configurations() const {
+  QList<QUrl> sections;
+  for (const FormatView &view : m_views) {
+    if (!view.configuration.isEmpty()) {
+      sections.append(view.configuration);
+    }
+  }
+  return sections;
+}

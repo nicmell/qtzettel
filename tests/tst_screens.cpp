@@ -220,7 +220,7 @@ bool openRightPanel(Screen screen, int tab) {
 }
 
 bool openEditor(Screen screen) {
-  auto *pane = named(screen, u"notePane"_s);
+  auto *pane = named(screen, u"noteView"_s);
   auto *text = named(screen, u"editorText"_s);
   return openDialect(screen) && pane != nullptr && text != nullptr &&
          QMetaObject::invokeMethod(pane, "setEditing", Q_ARG(bool, true)) &&
@@ -238,7 +238,7 @@ bool openPicker(Screen screen) {
 }
 
 bool openEditorFind(Screen screen) {
-  auto *pane = named(screen, u"notePane"_s);
+  auto *pane = named(screen, u"noteView"_s);
   return openEditor(screen) && QMetaObject::invokeMethod(pane, "openFind");
 }
 

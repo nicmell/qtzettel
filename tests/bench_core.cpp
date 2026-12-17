@@ -249,7 +249,7 @@ bool measureLargeNote(const BenchData &data) {
     return false;
   }
   auto *view = window->findChild<QQuickItem *>(u"markdownView"_s);
-  auto *pane = window->findChild<QQuickItem *>(u"notePane"_s);
+  auto *pane = window->findChild<QQuickItem *>(u"noteView"_s);
   auto *text = window->findChild<QQuickItem *>(u"editorText"_s);
   if (view == nullptr || pane == nullptr || text == nullptr ||
       !QTest::qWaitFor(

@@ -1,6 +1,6 @@
 #include "appdata.h"
+#include "documentlinkmodels.h"
 #include "noteformats.h"
-#include "notelinkmodels.h"
 #include "notesession.h"
 #include "opennote.h"
 #include "testhelpers.h"
@@ -85,13 +85,13 @@ void tst_RightPanel::backlinksFollowARename() {
   QVERIFY(data.put(*repository, u"c.md"_s, "[[a2]]\n"));
   Panel panel(data);
   QVERIFY(panel.open(u"a.md"_s));
-  QTRY_COMPARE(columnOf(panel.backlinks(), NoteLinkModel::PathRole),
+  QTRY_COMPARE(columnOf(panel.backlinks(), DocumentLinkModel::PathRole),
                QStringList{u"b.md"_s});
 
-  panel.note().rename(u"a2"_s);
+  panel.workspace().rename({.path = u"a.md"_s, .newName = u"a2"_s});
 
   QTRY_COMPARE(panel.workspace().documentPath(), u"a2.md"_s);
-  QTRY_COMPARE(columnOf(panel.backlinks(), NoteLinkModel::PathRole),
+  QTRY_COMPARE(columnOf(panel.backlinks(), DocumentLinkModel::PathRole),
                QStringList{u"c.md"_s});
 }
 

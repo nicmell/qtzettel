@@ -1,10 +1,14 @@
-# qtzettel_add_format(<name> [REQUIRED] [SOURCES <file>...] [LIBRARIES <library>...]) makes the
-# static library qtzettel_<name> of a format, which links qtzettel_core publicly and <library>
-# privately, and has its folder as a public include folder. The option QTZETTEL_FORMAT_<NAME> leaves
-# it out, unless the format is REQUIRED. At the end of the configure, a format that reaches another
-# format or the shell stops the configure, and so does a core that reaches md4c or a format.
+# qtzettel_add_format(<name> [REQUIRED] [SOURCES <file>...] [LIBRARIES <library>...]
+#     [QML_URI <uri> [QML_FILES <file>...] [ICONS <phosphor icon>...]]) makes the static library
+# qtzettel_<name> of a format, which links qtzettel_core publicly and <library> privately, and has
+# its folder as a public include folder. With QML_URI, the library is the QML module <uri>, with its
+# plugin qtzettel_<name>plugin, and links qtzettel_base publicly. Its QML files find each icon as
+# "icons/<icon>.svg". The option QTZETTEL_FORMAT_<NAME> leaves the format out, unless it is
+# REQUIRED. At the end of the configure, a format that reaches another format or the shell stops the
+# configure, and so does a core that reaches md4c or a format.
 function(qtzettel_add_format name)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "REQUIRED" "" "SOURCES;LIBRARIES")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "REQUIRED" "QML_URI"
+        "SOURCES;LIBRARIES;QML_FILES;ICONS")
     if(NOT arg_REQUIRED)
         string(TOUPPER "QTZETTEL_FORMAT_${name}" option_name)
         option(${option_name} "Build the format ${name}" ON)
@@ -16,6 +20,26 @@ function(qtzettel_add_format name)
     add_library(${target} STATIC ${arg_SOURCES})
     target_include_directories(${target} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(${target} PUBLIC qtzettel_core PRIVATE ${arg_LIBRARIES})
+    if(arg_QML_URI)
+        set(icons)
+        if(arg_ICONS)
+            qtuilib_phosphor_icons(icons ${arg_ICONS})
+            set(license ${PROJECT_SOURCE_DIR}/external/qtuilib/node_modules/@phosphor-icons/core/LICENSE)
+            set_source_files_properties(${license} PROPERTIES QT_RESOURCE_ALIAS icons/LICENSE)
+            list(APPEND icons ${license})
+        endif()
+        qt_add_qml_module(${target}
+            URI ${arg_QML_URI}
+            QML_FILES ${arg_QML_FILES}
+            RESOURCES ${icons}
+            DEPENDENCIES QtZettel.Base
+        )
+        target_link_libraries(${target} PUBLIC qtzettel_base)
+        if(QTZETTEL_LINT)
+            add_test(NAME qmllint:${name} COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR}
+                --target ${target}_qmllint)
+        endif()
+    endif()
     qtzettel_checks(${target})
     set_property(GLOBAL APPEND PROPERTY QTZETTEL_FORMATS ${target})
     get_property(deferred GLOBAL PROPERTY QTZETTEL_FORMAT_LINKS_DEFERRED)

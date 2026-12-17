@@ -68,10 +68,10 @@ starts.
   - [x] Step 34: formats
   - [x] Step 35: `FileStore`
   - [x] Step 36: index version 4
-- [ ] Phase 12: Markdown module and shell (`plans/phase-12-markdown-module.md`)
+- [x] Phase 12: Markdown module and shell (`plans/phase-12-markdown-module.md`)
   - [x] Step 37: Markdown without QML
   - [x] Step 38: `Workspace` without the note
-  - [ ] Step 39: modules and shell
+  - [x] Step 39: modules and shell
 - [ ] Phase 13: CSV data (`plans/phase-13-csv-data.md`)
   - [ ] Step 40: reader and detector
   - [ ] Step 41: table and writer

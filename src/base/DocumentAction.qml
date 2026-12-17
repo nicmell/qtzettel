@@ -1,0 +1,11 @@
+import QtUiLib
+
+// An action of the bar of a document. Under 600 px, the bar shows only the
+// actions that stay on it, and its menu holds the others.
+Action {
+    // The object name of its button on the bar.
+    final property string name
+    final property bool staysOnBar: false
+    // False: neither the bar nor its menu shows the action.
+    final property bool shown: true
+}

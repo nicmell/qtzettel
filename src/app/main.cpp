@@ -1,9 +1,10 @@
 #include "appconfiguration.h"
 #include "formatregistry.h"
+#include "formats.h"
+#include "formatviews.h"
 #include "githubclient.h"
 #include "githubcontroller.h"
 #include "gitlibrary.h"
-#include "markdownformat.h"
 #include "secretstore.h"
 #include "synccontroller.h"
 #include "syncservice.h"
@@ -20,8 +21,6 @@
 #include <QVariant>
 #include <QtLogging>
 
-#include <memory>
-
 using namespace Qt::StringLiterals;
 
 // The QVariantMap of the initial properties throws only when memory runs out.
@@ -35,8 +34,8 @@ int main(int argc, char *argv[]) {
       QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
   const Clock clock = [] { return QDateTime::currentDateTime(); };
   FormatRegistry formats;
-  if (const auto added = formats.add(std::make_unique<MarkdownFormat>());
-      !added) {
+  FormatViews views;
+  if (const auto added = addFormats(formats, views); !added) {
     qCritical().noquote() << added.error();
     return 1;
   }
@@ -67,6 +66,7 @@ int main(int argc, char *argv[]) {
   engine.setInitialProperties(
       {{u"workspace"_s, QVariant::fromValue(&workspace)},
        {u"configuration"_s, QVariant::fromValue(&configuration)},
+       {u"formats"_s, QVariant::fromValue(&views)},
        {u"sync"_s, QVariant::fromValue(&sync)},
        {u"github"_s, QVariant::fromValue(&github)}});
   engine.loadFromModule(u"QtZettel"_s, u"Main"_s);
