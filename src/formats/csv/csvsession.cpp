@@ -708,7 +708,6 @@ void CsvSession::take(int load, QUuid repository, const QString &path,
   m_newFormat.reset();
   m_formatSaving = false;
   m_load = load;
-  m_repository = repository;
   m_path = path;
   m_tooLarge = read->tooLarge;
   m_size = read->size;
@@ -867,7 +866,7 @@ void CsvSession::keepFormat(const CsvFormat &format) {
     return;
   }
   m_workspace
-      ->work<void>(m_repository,
+      ->work<void>(m_saver.file().repository,
                    [path = m_path, state = stateOf(format)](
                        DocumentWork &work) -> std::expected<void, QString> {
                      // The repository closed after the read.

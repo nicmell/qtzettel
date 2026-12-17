@@ -257,7 +257,6 @@ private:
   QItemSelectionModel m_selection{&m_model};
   DocumentSaver m_saver;
   int m_load = -1;
-  QUuid m_repository;
   QString m_path;
   // The model takes a read, which is no edit.
   bool m_reading = false;
