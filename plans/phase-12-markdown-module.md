@@ -21,22 +21,60 @@ behaves as before. These are steps 37 to 39 of version 2.
   a fixture gets a `NoteSession` next to its `Workspace`, and reads the text of the note from it. If
   another test needs a change, stop and report it.
 - Phase 11 gives `DocumentFormat`, `DocumentFacts`, `FormatRegistry`, `FileStore`, `TextFile`,
-  `DocumentIndex` and `qtzettel_add_format()`. Read its report for their final form.
+  `DocumentIndex` and `qtzettel_add_format()`. The section "Surface of phase 11" gives their final form.
+
+### Surface of phase 11
+
+The lead wrote this section from the reports of the coders of phase 11, at 7529854.
+
+- `DocumentFormat` (`documentformat.h`): `id()`, `extensions()`, `isNote()`, `factsLimit()`,
+  `factsVersion(const FactsContext &)` and `readFacts(const FactsSource &, const FactsContext &)`.
+  `FactsSource::file` and `FactsContext::config` are pointers, because clang-tidy forbids members that
+  are references.
+- `DocumentFacts` (`documentfacts.h`): `created` is an invalid `QDateTime` when a format gives none.
+  `NoteMetadata` inherits `DocumentFacts`, and its `plainText` is `text`.
+- `FormatRegistry`: `add()` returns `std::expected<void, QString>`. `formatOf(name)`, `format(id)`,
+  `noteFormat()`, which can be null.
+- `MarkdownFormat` (`markdownformat.{h,cpp}`, in the core): the ID `markdown`, `md` first, a limit of
+  16 MiB. The same file holds `NewNote { folder, title, std::optional<QString> text }` and
+  `createNote(FileStore &, const NewNote &, const RepositoryProperties &, const QDateTime &now)`. It takes
+  the free name first, fills in `$filename$` of the default text with it, then calls `FileStore::create`.
+  There is no `newNoteText()`. `src/app/workspace.h` includes `markdownformat.h` for `NewNote`. Step 37
+  moves the file to the Markdown library, so `createDocument(NewDocument)` must take that include out of
+  the shell.
+- `DocumentFormat::newFile(request)` must keep the rule of `createNote()`: the text names the file that
+  is made. So the name in `$filename$` is the free name, not the first choice.
+- `TextFile` (`textfile.h`): `decodeText(QByteArrayView)` gives `DecodedText { text, file }`.
+  `encodeText(QStringView, TextFile)` gives `std::expected<QByteArray, QString>`, and refuses a file
+  that is not lossless.
+- `FileStore(root, formats, clock)`: `read(path)` gives `FileContent { bytes, stamp }`.
+  `save(path, bytes, FileStamp)`, `create(folder, fileName, bytes)`. `copy` skips symbolic links.
+- `src/app/workspace.h`: `NoteFile` is `struct NoteFile : TextFile { FileStamp stamp; }`. The worker
+  reads and saves a note through `readText` and `saveText`.
+- `DocumentIndex` (`documentindex.{h,cpp}`): `updateDocument`, `documentsIn`, `allDocuments` and
+  `documentAt`. `bookmarkedNotes` and `noteWithId` keep their names. `IndexedDocument::format` holds
+  the ID of the format. `DocumentOrder` and `SearchResult::document` are the new names.
+- `qtzettel_add_format(<name> [REQUIRED] SOURCES … LIBRARIES …)`: `REQUIRED` is the form of "Markdown
+  has no option". `LIBRARIES` link privately. It has no QML part yet.
+- Tests: `tests/noteformats.h` holds `noteFormats()`, `TestFormat(id, extensions)` and `idOf()`.
+  `IndexFixture::openIndex(const FormatRegistry &, TitleSource)`.
+- The fixes of the review of phase 11 come through `origin/main`. They change messages of
+  `encodeText`, `FileStore::create` and the copy of a symbolic link.
 
 ### Facts of the code that this phase depends on
 
 | Fact | Where |
 |---|---|
-| `Workspace` emits `aboutToChangeNote` before it queues the work that replaces or moves the open note. The editor saves in that signal, so its save runs first on the one worker thread | `workspace.cpp:1176`, and 7 more places |
+| `Workspace` emits `aboutToChangeNote` before it queues the work that replaces or moves the open note. The editor saves in that signal, so its save runs first on the one worker thread | `workspace.cpp:1207`, and 7 more places |
 | `EditorController::takeNote()` saves once more, for the text that the user typed after that signal | `editorcontroller.cpp:474` |
 | A close of the window calls `NotePane.leave()` from QML | `Main.qml:51` |
-| `~Workspace` waits for its pool, so a queued save still runs | `workspace.cpp:975` |
+| `~Workspace` waits for its pool, so a queued save still runs | `workspace.cpp:1004` |
 | `EditorController` has no destructor that saves | `editorcontroller.h` |
-| A save of a note of a repository that closed goes through a store of its own | `workspace.cpp:641` |
-| Two saves can be on their way at once. The second one finds the stamp of the first one on the worker thread (`baseOf`). The task tap finds its older stamps there too (`earlier`) | `workspace.cpp:562`, `:610` |
-| `afterSync`, `refresh` and a pin of the open note read it again with `reloadNote()` | `workspace.cpp:1153`, `:1301`, `:1662` |
+| A save of a note of a repository that closed goes through a store of its own | `workspace.cpp:670` |
+| Two saves can be on their way at once. The second one finds the stamp of the first one on the worker thread (`baseOf`). The task tap finds its older stamps there too (`earlier`) | `workspace.cpp:591`, `:639` |
+| `afterSync`, `refresh` and a pin of the open note read it again with `reloadNote()` | `workspace.cpp:1184`, `:1332`, `:1697` |
 | `SyncController` starts the sync after a save from the signal `noteSaved` | `synccontroller.cpp:82` |
-| The snippets belong to the app, not to a repository | `workspace.cpp:1548` |
+| The snippets belong to the app, not to a repository | `workspace.cpp:1583` |
 | `MarkdownDocument` is the name of the parsed text in `markdowndocument.h`. Do not use it for another type | `markdowndocument.h:106` |
 
 ## Requirements
