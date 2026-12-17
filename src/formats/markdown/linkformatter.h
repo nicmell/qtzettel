@@ -5,10 +5,12 @@
 #include <QString>
 #include <QStringView>
 
-// A note that a link names.
+// A document that a link names.
 struct LinkedNote {
   QString path;
   QString title;
+  // LST-05: a wiki link to a document that is not a note keeps its extension.
+  bool isNote = true;
 };
 
 class LinkFormatter {

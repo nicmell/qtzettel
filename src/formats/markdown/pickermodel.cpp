@@ -99,8 +99,9 @@ QString PickerModel::insertionAt(int row) const {
   switch (m_kind) {
   case Kind::Notes:
     return LinkFormatter::noteLink(
-        {.path = item.detail, .title = item.text}, workspace()->documentPath(),
-        m_configuration->linkFormat(), m_configuration->linksFromRoot());
+        {.path = item.detail, .title = item.text, .isNote = item.isNote},
+        workspace()->documentPath(), m_configuration->linkFormat(),
+        m_configuration->linksFromRoot());
   case Kind::Tags:
     // A tag with a space ends with a # too.
     return u'#' + item.text + (item.text.contains(u' ') ? u"#"_s : QString());
@@ -168,7 +169,13 @@ void PickerModel::loadNotes(int load) {
         QList<Item> items;
         items.reserve(notes->size());
         for (const IndexedDocument &note : *notes) {
-          items.append({.text = note.title, .detail = note.path});
+          const DocumentFormat *format =
+              workspace() != nullptr
+                  ? workspace()->formats().format(note.format)
+                  : nullptr;
+          items.append({.text = note.title,
+                        .detail = note.path,
+                        .isNote = format == nullptr || format->isNote()});
         }
         take(load, std::move(items));
       });

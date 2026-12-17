@@ -1,4 +1,7 @@
+#include "appconfiguration.h"
 #include "appdata.h"
+#include "formatregistry.h"
+#include "markdownformat.h"
 #include "noteformats.h"
 #include "pickermodel.h"
 #include "testhelpers.h"
@@ -6,7 +9,10 @@
 
 #include <QAbstractItemModel>
 #include <QObject>
+#include <QStringList>
 #include <QTest>
+
+#include <memory>
 
 using namespace Qt::StringLiterals;
 
@@ -41,6 +47,7 @@ private Q_SLOTS:
   void init();
   void noteFilterOffersNoNewNoteBeforeTheNotesLoad();
   void reloadTellsTheViewThatTheCreateRowGoes();
+  void pickedTableKeepsItsExtension();
 };
 
 void tst_PickerModel::init() { QTest::failOnWarning(); }
@@ -74,6 +81,37 @@ void tst_PickerModel::reloadTellsTheViewThatTheCreateRowGoes() {
 
   QCOMPARE(model.rowCount(), 0);
   QCOMPARE(seen.count(), 0);
+}
+
+void tst_PickerModel::pickedTableKeepsItsExtension() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"Plans/data.csv"_s, "a,b\n"));
+  FormatRegistry formats;
+  QVERIFY(formats.add(std::make_unique<MarkdownFormat>()));
+  QVERIFY(formats.add(
+      std::make_unique<TestFormat>(u"table"_s, QStringList{u"csv"_s})));
+  Workspace workspace(data.path(), formats, thursdayMorning);
+  QTRY_VERIFY(!workspace.repositoryId().isEmpty());
+  AppConfiguration configuration(data.configurationPath());
+  PickerModel model;
+  model.setConfiguration(&configuration);
+  model.setWorkspace(&workspace);
+  model.reload();
+  QTRY_COMPARE(model.rowCount(), 1);
+  QStringList links;
+
+  for (const auto style : {AppConfiguration::LinkStyle::WikiName,
+                           AppConfiguration::LinkStyle::WikiNameAndTitle,
+                           AppConfiguration::LinkStyle::Markdown}) {
+    configuration.setLinkStyle(style);
+    links.append(model.insertionAt(0));
+  }
+
+  QCOMPARE(links, (QStringList{u"[[data.csv]]"_s, u"[[data.csv|data.csv]]"_s,
+                               u"[data.csv](Plans/data.csv)"_s}));
 }
 
 QTEST_GUILESS_MAIN(tst_PickerModel)

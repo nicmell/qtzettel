@@ -70,8 +70,9 @@ Q_SIGNALS:
 private:
   struct Item {
     QString text;
-    // The path of a note, or the expansion of a snippet.
+    // The path of a document, or the expansion of a snippet.
     QString detail;
+    bool isNote = true;
   };
 
   void loadNotes(int load);
