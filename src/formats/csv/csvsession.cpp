@@ -26,7 +26,7 @@
 #include <array>
 #include <cstddef>
 #include <expected>
-#include <numeric>
+#include <ranges>
 #include <tuple>
 #include <utility>
 
@@ -599,7 +599,7 @@ void CsvSession::selectAll() {
     return;
   }
   QList<int> rows(m_model.rowCount());
-  std::ranges::iota(rows, 0);
+  std::ranges::copy(std::views::iota(0, m_model.rowCount()), rows.begin());
   select({.kind = CsvSelection::Kind::Rows, .items = rows});
 }
 

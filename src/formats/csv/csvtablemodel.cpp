@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <limits>
-#include <numeric>
 #include <ranges>
 #include <utility>
 
@@ -283,10 +282,13 @@ CsvSelection CsvTableModel::clear(const CsvSelection &selection,
       records.append(row + titles);
     }
     columns.resize(m_columnCount);
-    std::ranges::iota(columns, qsizetype{0});
+    std::ranges::copy(std::views::iota(qsizetype{0}, qsizetype{m_columnCount}),
+                      columns.begin());
   } else if (selection.kind == CsvSelection::Kind::Columns) {
     records.resize(rowCount());
-    std::ranges::iota(records, qsizetype{titles});
+    std::ranges::copy(
+        std::views::iota(qsizetype{titles}, qsizetype{titles} + rowCount()),
+        records.begin());
     const QList<int> selected = columnsOf(selection, current);
     columns.assign(selected.cbegin(), selected.cend());
   } else if (isCell(current)) {

@@ -19,7 +19,7 @@
 #include <QVariant>
 
 #include <algorithm>
-#include <numeric>
+#include <ranges>
 #include <tuple>
 
 using namespace Qt::StringLiterals;
@@ -499,9 +499,9 @@ void tst_CsvTableModel::movesOfManyRowsDropTheOldestSteps() {
   CsvTableModel model;
   model.read(file, CsvFormat());
   QList<int> top(records - 1);
-  std::ranges::iota(top, 0);
+  std::ranges::copy(std::views::iota(0, records - 1), top.begin());
   QList<int> bottom(records - 1);
-  std::ranges::iota(bottom, 1);
+  std::ranges::copy(std::views::iota(1, records), bottom.begin());
 
   for (int command = 0; command < commands; ++command) {
     if (command % 2 == 0) {
