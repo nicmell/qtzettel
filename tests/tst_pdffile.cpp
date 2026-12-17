@@ -357,6 +357,8 @@ private Q_SLOTS:
   void thumbnailsDoNotStopThePages();
   void nextFileDropsTheMatchesAtOnce();
   void tenThousandMatchesAreNotMore();
+  void pagesInViewGoBeforeTheOthers();
+  void linksOfAPageThatLeftDoNotCome();
 };
 
 void tst_PdfFile::init() { QTest::failOnWarning(); }
@@ -427,6 +429,8 @@ void tst_PdfFile::windowStaysFreeDuringARender() {
     }));
     QVERIFY(
         returnsAtOnce([&file] { std::ignore = file.outline()->rowCount(); }));
+    QVERIFY(returnsAtOnce([&file] { file.setShownPages(1, 2); }));
+    QVERIFY(returnsAtOnce([&file] { file.dropPage(3); }));
     QVERIFY(returnsAtOnce([&finder] { finder.setFromPage(3); }));
     QVERIFY(returnsAtOnce([&finder] { finder.setTerm(u"page"_s); }));
     QVERIFY(returnsAtOnce([&finder] { finder.next(); }));
@@ -939,6 +943,74 @@ void tst_PdfFile::tenThousandMatchesAreNotMore() {
   QTRY_VERIFY(!finder.running());
   QCOMPARE(finder.count(), PdfFinder::maxMatches);
   QVERIFY(!finder.limited());
+}
+
+void tst_PdfFile::pagesInViewGoBeforeTheOthers() {
+  Papers papers;
+  QVERIFY(papers.isValid());
+  QVERIFY(papers.put(u"book.pdf"_s, grayPdf(50)));
+  QVERIFY(papers.open(u"book.pdf"_s));
+  PdfFile file;
+  file.setWorkspace(&papers.workspace());
+  QTRY_COMPARE(file.state(), PdfFile::State::Ready);
+  const PdfPageModel &pages = *file.pages();
+  PdfImageProvider provider;
+  QStringList done;
+  connect(&pages, &PdfPageModel::dataChanged, &pages,
+          [&done](const QModelIndex &, const QModelIndex &,
+                  const QList<int> &roles) {
+            if (roles.contains(PdfPageModel::LinksRole)) {
+              done.append(u"links of 41"_s);
+            }
+          });
+  std::unique_ptr<QQuickImageResponse> below;
+  std::unique_ptr<QQuickImageResponse> shown;
+  file.setShownPages(10, 12);
+  {
+    const EngineHold hold;
+    // The cache buffer of the view asks before the page in view.
+    below.reset(provider.requestImageResponse(
+        idOf(file.imageSource(40, {}, false)), QSize(60, 85)));
+    std::ignore = pages.data(pages.index(41), PdfPageModel::LinksRole);
+    QCoreApplication::processEvents();
+    shown.reset(provider.requestImageResponse(
+        idOf(file.imageSource(11, {}, false)), QSize(60, 85)));
+    QVERIFY(below && shown);
+    connect(below.get(), &QQuickImageResponse::finished, below.get(),
+            [&done] { done.append(u"image of 40"_s); });
+    connect(shown.get(), &QQuickImageResponse::finished, shown.get(),
+            [&done] { done.append(u"image of 11"_s); });
+  }
+
+  QTRY_COMPARE(done.size(), 3);
+  QCOMPARE(done.constFirst(), u"image of 11"_s);
+}
+
+void tst_PdfFile::linksOfAPageThatLeftDoNotCome() {
+  Papers papers;
+  QVERIFY(papers.isValid());
+  QVERIFY(papers.put(u"outline.pdf"_s, resource(u"outline.pdf"_s)));
+  QVERIFY(papers.open(u"outline.pdf"_s));
+  PdfFile file;
+  file.setWorkspace(&papers.workspace());
+  QTRY_COMPARE(file.state(), PdfFile::State::Ready);
+  const PdfPageModel &pages = *file.pages();
+  QSignalSpy changed(&pages, &PdfPageModel::dataChanged);
+  {
+    const EngineHold hold;
+    std::ignore = pages.data(pages.index(0), PdfPageModel::LinksRole);
+    QCoreApplication::processEvents();
+
+    file.dropPage(0);
+  }
+
+  QVERIFY(engineIsIdle());
+  QCOMPARE(changed.count(), 0);
+  // A new view of the page asks again.
+  QTRY_COMPARE(pages.data(pages.index(0), PdfPageModel::LinksRole)
+                   .value<QList<PdfLinkArea>>()
+                   .size(),
+               2);
 }
 
 QTEST_MAIN(tst_PdfFile)

@@ -2,6 +2,7 @@
 
 #include <QAbstractListModel>
 #include <QByteArray>
+#include <QFuture>
 #include <QHash>
 #include <QList>
 #include <QModelIndex>
@@ -119,6 +120,9 @@ public:
   void showMatches(int page, const QList<PdfTextRun> &runs);
   void clearMatches();
   void setCurrentMatch(PdfMatch match);
+  // The links and the marks of `page` that did not come are not wanted. The
+  // next read asks again.
+  void dropPage(int page);
 
 Q_SIGNALS:
   void largestPageChanged();
@@ -152,6 +156,9 @@ private:
   // not send yet.
   mutable QSet<int> m_linksAsked;
   mutable QList<int> m_linksWanted;
+  // The asks of links and of marks that did not come, by page.
+  QHash<int, QFuture<QList<PdfLinkArea>>> m_linkTasks;
+  QHash<int, QFuture<QList<QList<QRectF>>>> m_markTasks;
   bool m_darkThumbnails = false;
   // The number of the matches, for the answers of the engine.
   int m_find = 0;

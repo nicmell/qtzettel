@@ -211,9 +211,11 @@ Qt PDF adds the last character by its x only, which is wrong on a page that the 
 
 `PdfFinder` reads the text of one page at a time on the engine, from the current page on, so the
 first match shows soon and a new term drops the old run. The images of the tab Pages wait in the
-lane of the thumbnails, after the pages in view. `PdfLastPlace` writes the place of the view 1 s
-after its last change, at the path of the document at the time of the write, and at once before
-a rename or a move.
+lane of the thumbnails, after the pages in view. The images, the links and the matches of a page
+out of view, as in the cache of the column, wait behind those of the pages in view. The links
+and the matches of a page whose view goes are dropped. `PdfLastPlace` writes the place of the
+view 1 s after its last change, at the path of the document at the time of the write, and at
+once before a rename or a move.
 
 A link to `x.pdf#page=12` opens page 12. A result of the search opens its PDF file with the
 fragment `search=<term>`, and the view starts the find with the first word of the query.

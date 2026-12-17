@@ -402,6 +402,8 @@ DocumentView {
             view.showPlace();
         }
         onContentYChanged: view.keepPlace()
+        onFirstShownChanged: document.setShownPages(pages.firstShown, pages.lastShown)
+        onLastShownChanged: document.setShownPages(pages.firstShown, pages.lastShown)
         Keys.onPressed: event => {
             const line = 40;
             if (event.key === Qt.Key_PageUp)
@@ -444,6 +446,7 @@ DocumentView {
                 selection.clear();
                 pages.forceActiveFocus();
             }
+            Component.onDestruction: document.dropPage(pageItem.index)
         }
     }
 

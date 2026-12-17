@@ -153,6 +153,10 @@ void PdfPageModel::show(int pageCount, QSizeF firstPage, bool keepsRows) {
   m_links.clear();
   m_linksAsked.clear();
   m_linksWanted.clear();
+  for (QFuture<QList<PdfLinkArea>> &task : m_linkTasks) {
+    task.cancel();
+  }
+  m_linkTasks.clear();
   dropMatches();
   m_firstPage = firstPage.expandedTo(QSizeF(0, 0));
   const int kept = keepsRows ? std::min(m_pageCount, pageCount) : 0;
@@ -205,16 +209,19 @@ void PdfPageModel::askLinks() {
     return;
   }
   for (const int page : wanted) {
-    engine
-        ->run<QList<PdfLinkArea>>(m_file, PdfEngine::Lane::Visible,
-                                  [page](PdfEngine::Document *document) {
-                                    return linksOf(document, page);
-                                  })
-        .then(this,
+    QFuture<QList<PdfLinkArea>> task = engine->run<QList<PdfLinkArea>>(
+        m_file, PdfEngine::Lane::Visible,
+        [page](PdfEngine::Document *document) {
+          return linksOf(document, page);
+        },
+        page);
+    m_linkTasks.insert(page, task);
+    task.then(this,
               [this, page, load = m_load](const QList<PdfLinkArea> &links) {
                 if (load != m_load || page >= m_pageCount) {
                   return;
                 }
+                m_linkTasks.remove(page);
                 m_links.insert(page, links);
                 Q_EMIT dataChanged(index(page), index(page), {LinksRole});
               });
@@ -313,8 +320,29 @@ QList<PdfMark> PdfPageModel::marksAt(int page) const {
   return marks;
 }
 
+void PdfPageModel::dropPage(int page) {
+  if (m_linkTasks.contains(page)) {
+    m_linkTasks.take(page).cancel();
+  }
+  if (m_markTasks.contains(page)) {
+    m_markTasks.take(page).cancel();
+  }
+  if (!m_links.contains(page)) {
+    m_linksAsked.remove(page);
+    m_linksWanted.removeAll(page);
+  }
+  if (!m_marks.contains(page)) {
+    m_marksAsked.remove(page);
+    m_marksWanted.removeAll(page);
+  }
+}
+
 void PdfPageModel::dropMatches() {
   ++m_find;
+  for (QFuture<QList<QList<QRectF>>> &task : m_markTasks) {
+    task.cancel();
+  }
+  m_markTasks.clear();
   m_matches.clear();
   m_marks.clear();
   m_marksAsked.clear();
@@ -333,19 +361,21 @@ void PdfPageModel::askMarks() {
     if (runs == m_matches.cend()) {
       continue;
     }
-    engine
-        ->run<QList<QList<QRectF>>>(
-            m_file, PdfEngine::Lane::Visible,
-            [page, found = *runs](PdfEngine::Document *document) {
-              return marksOf(document, page, found);
-            })
-        .then(this, [this, page,
+    QFuture<QList<QList<QRectF>>> task = engine->run<QList<QList<QRectF>>>(
+        m_file, PdfEngine::Lane::Visible,
+        [page, found = *runs](PdfEngine::Document *document) {
+          return marksOf(document, page, found);
+        },
+        page);
+    m_markTasks.insert(page, task);
+    task.then(this, [this, page,
                      find = m_find](const QList<QList<QRectF>> &rectangles) {
-          if (find != m_find || page >= m_pageCount) {
-            return;
-          }
-          m_marks.insert(page, rectangles);
-          Q_EMIT dataChanged(index(page), index(page), {MarksRole});
-        });
+      if (find != m_find || page >= m_pageCount) {
+        return;
+      }
+      m_markTasks.remove(page);
+      m_marks.insert(page, rectangles);
+      Q_EMIT dataChanged(index(page), index(page), {MarksRole});
+    });
   }
 }

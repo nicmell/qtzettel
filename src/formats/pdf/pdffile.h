@@ -72,6 +72,12 @@ public:
                                              bool dark) const;
   // PDF-10: loads the file again with `password`, while the file needs one.
   Q_INVOKABLE void unlock(const QString &password);
+  // The pages from `first` to `last` are in view. The page images, the links
+  // and the matches of the other pages wait behind them.
+  Q_INVOKABLE void setShownPages(int first, int last) const;
+  // The view of `page` is gone: its links and matches that did not come are
+  // not wanted.
+  Q_INVOKABLE void dropPage(int page);
   // True when an image of `pixels` is over the limits of a page image, so
   // that a second image shows the part in view.
   Q_INVOKABLE [[nodiscard]] static bool isOverLimit(QSizeF pixels);

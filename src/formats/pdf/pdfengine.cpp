@@ -122,11 +122,21 @@ QFuture<PdfOpened> PdfEngine::load(int file, PdfSource source) {
 }
 
 void PdfEngine::close(int file) {
+  {
+    const std::scoped_lock lock(m_mutex);
+    m_shown.erase(file);
+  }
   post({.file = file,
         .lane = Lane::Visible,
+        .page = -1,
         .run = [this, file](Document *) { m_documents.erase(file); },
         .drop = {},
         .cancelled = {}});
+}
+
+void PdfEngine::setShownPages(int file, PageRange pages) {
+  const std::scoped_lock lock(m_mutex);
+  m_shown.insert_or_assign(file, pages);
 }
 
 void PdfEngine::end() {
@@ -174,10 +184,22 @@ std::optional<PdfEngine::Task> PdfEngine::next() {
   if (m_ending) {
     return std::nullopt;
   }
-  const auto first = std::ranges::min_element(m_queue, {}, &Task::lane);
+  const auto first = std::ranges::min_element(
+      m_queue, {}, [this](const Task &task) { return laneOf(task); });
   Task task = std::move(*first);
   m_queue.erase(first);
   return task;
+}
+
+PdfEngine::Lane PdfEngine::laneOf(const Task &task) const {
+  if (task.lane != Lane::Visible || task.page < 0) {
+    return task.lane;
+  }
+  const auto shown = m_shown.find(task.file);
+  const bool outside =
+      shown != m_shown.end() &&
+      (task.page < shown->second.first || task.page > shown->second.last);
+  return outside ? Lane::Near : Lane::Visible;
 }
 
 PdfEngine::Document &PdfEngine::documentFor(int file) {

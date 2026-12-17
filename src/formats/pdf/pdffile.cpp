@@ -137,6 +137,14 @@ QUrl PdfFile::imageSource(int page, const QRectF &part, bool dark) const {
   return PageImageRequest::sourceOf(request);
 }
 
+void PdfFile::setShownPages(int first, int last) const {
+  if (PdfEngine *engine = PdfEngine::instance(); engine != nullptr) {
+    engine->setShownPages(m_number, {.first = first, .last = last});
+  }
+}
+
+void PdfFile::dropPage(int page) { m_pages->dropPage(page); }
+
 void PdfFile::unlock(const QString &password) {
   if (m_state != State::NeedsPassword) {
     return;

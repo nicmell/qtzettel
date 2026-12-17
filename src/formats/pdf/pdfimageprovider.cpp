@@ -118,6 +118,7 @@ PdfImageProvider::requestImageResponse(const QString &id,
   engine->post({.file = request->file,
                 .lane = request->thumbnail ? PdfEngine::Lane::Thumbnail
                                            : PdfEngine::Lane::Visible,
+                .page = request->thumbnail ? -1 : request->page,
                 .run =
                     [job, image = *request, requestedSize,
                      gone](PdfEngine::Document *document) {

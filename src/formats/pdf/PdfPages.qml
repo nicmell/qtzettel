@@ -31,6 +31,9 @@ ListView {
     // moveHeld().
     property int heldPage: -1
     property point heldPoint
+    // The pages in view, or -1.
+    property int firstShown: -1
+    property int lastShown: -1
 
     // Shows `page` at the top of the view. `top` is a place on the page in
     // points from its top, or -1 for its top.
@@ -174,6 +177,7 @@ ListView {
     }
 
     function updateCurrentPage() {
+        list.updateShown();
         if (list.count === 0) {
             list.viewState.currentPage = -1;
             return;
@@ -187,6 +191,25 @@ ListView {
             list.viewState.currentPage = index;
         else if (list.viewState.currentPage < 0 || list.viewState.currentPage >= list.count)
             list.viewState.currentPage = 0;
+    }
+
+    function updateShown() {
+        if (list.count === 0) {
+            list.firstShown = -1;
+            list.lastShown = -1;
+            return;
+        }
+        const x = list.contentX + list.width / 2;
+        const top = list.contentY + 1;
+        const bottom = list.contentY + list.height - 1;
+        let first = list.indexAt(x, top);
+        if (first < 0)
+            first = list.indexAt(x, top + list.spacing);
+        let last = list.indexAt(x, bottom);
+        if (last < 0)
+            last = list.indexAt(x, bottom - list.spacing);
+        list.firstShown = first >= 0 ? first : 0;
+        list.lastShown = last >= 0 ? last : list.count - 1;
     }
 
     function scrollTo(y: real) {
