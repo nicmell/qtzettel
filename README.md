@@ -147,8 +147,8 @@ QT_QPA_PLATFORM=offscreen build-release/tests/bench_core
 
 The repository has 10,000 notes of about 300 words in 10 folders, with 1,000 tags, from a fixed
 seed. Measured on 2026-12-12 on an Apple M5 with 16 GB, macOS 26.6.2, release build, offscreen.
-The list and the scan of 200 MB were measured again on 2026-12-17, after phase 11, and the sidebar
-and the save in phase 14.
+The list and the scan of 200 MB were measured again on 2026-12-17, after phase 11, and the sidebar,
+the save and the import in phase 14.
 
 | Measure | Target | Result |
 |---|---|---|
@@ -169,6 +169,7 @@ and the save in phase 14.
 | Sidebar rebuild after a change of every document | none | 282 ms |
 | Each model after the save of one note, to the next frame | none | 25 ms. Before phase 14, 306 ms: each save listed each folder of the repository for the picker of "Move to" |
 | Scan of a repository with one note of 200 MB | none | 0.6 ms: the note is over the limit of 16 MiB, so the scan reads only its name. Version 1 took 23.0 s, with a peak of 5.7 GB of memory |
+| Import of a file of 1 GB, with `bench_core import` | none | 0.23 s, with a peak of 35 MB of memory for the process. The bench writes the file just before, so its read comes from the cache of the system |
 
 A search gives a snippet to its first 200 rows only. With a snippet for each row, the search of
 9,967 hits took 216 ms at the 95th percentile, and 25 ms with no snippet. A later row shows the

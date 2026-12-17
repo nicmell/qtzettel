@@ -22,6 +22,7 @@ Page {
 
     signal menuRequested
     signal failed(message: string)
+    signal notified(message: string)
     // A request of another part shows the search.
     signal searchShown
 
@@ -91,7 +92,52 @@ Page {
         newDocumentDialog.open();
     }
 
+    // IMP-02: marks the row of the folder under a drag at `x`, `y` of the
+    // list.
+    function trackDrop(x: real, y: real) {
+        const row = list.indexAt(x + list.contentX, y + list.contentY);
+        dropArea.folderRow = notes.isFolderAt(row) ? row : -1;
+    }
+
     objectName: "notesList"
+
+    // IMP-01: the file that the import copies, and its cancel button.
+    footer: ToolBar {
+        objectName: "importBar"
+        visible: importer.running
+        contentHeight: importCancelButton.implicitHeight
+
+        RowLayout {
+            anchors.fill: parent
+            spacing: pane.maps.spacing.margin.marginXXS
+
+            ColumnLayout {
+                spacing: pane.maps.spacing.margin.marginXXS
+                Layout.fillWidth: true
+
+                Label {
+                    text: qsTr("Importing %1, %2 of %3").arg(importer.current).arg(importer.currentNumber).arg(importer.fileCount)
+                    textFormat: Text.PlainText
+                    elide: Text.ElideMiddle
+                    Layout.fillWidth: true
+                }
+
+                ProgressBar {
+                    indeterminate: true
+                    Layout.fillWidth: true
+                }
+            }
+
+            IconButton {
+                id: importCancelButton
+
+                objectName: "importCancelButton"
+                text: qsTr("Cancel the import")
+                icon.source: "icons/x.svg"
+                onClicked: importer.cancel()
+            }
+        }
+    }
 
     header: ToolBar {
         contentHeight: menuButton.implicitHeight
@@ -359,7 +405,7 @@ Page {
                     required property bool selected
 
                     width: ListView.view.width
-                    highlighted: folderRow.selected || (folderRow.ListView.isCurrentItem && list.activeFocus)
+                    highlighted: folderRow.selected || (folderRow.ListView.isCurrentItem && list.activeFocus) || dropArea.folderRow === folderRow.index
                     onClicked: pane.activate(folderRow.index)
                     onPressAndHold: notes.toggleSelected(folderRow.index)
 
@@ -411,6 +457,42 @@ Page {
         }
 
         ScrollBar.vertical: ScrollBar {}
+    }
+
+    // IMP-02: a drop of files imports them into the folder of the row under
+    // the drop, or else into the open folder.
+    DropArea {
+        id: dropArea
+
+        // The row of the folder under the drag, or -1.
+        property int folderRow: -1
+
+        objectName: "importDropArea"
+        anchors.fill: list
+        enabled: list.visible && !importer.running && pane.workspace.repositoryId !== ""
+        keys: ["text/uri-list"]
+        onEntered: drag => pane.trackDrop(drag.x, drag.y)
+        onPositionChanged: drag => pane.trackDrop(drag.x, drag.y)
+        onExited: dropArea.folderRow = -1
+        onDropped: drop => {
+            const folder = dropArea.folderRow >= 0 ? notes.pathAt(dropArea.folderRow) : pane.workspace.folder;
+            dropArea.folderRow = -1;
+            if (!drop.hasUrls)
+                return;
+            // Else Finder can move the file.
+            drop.action = Qt.CopyAction;
+            drop.accepted = true;
+            importer.importUrls(drop.urls, folder);
+        }
+    }
+
+    // The open folder takes a drop that is over no folder row.
+    Rectangle {
+        anchors.fill: list
+        visible: dropArea.containsDrag && dropArea.folderRow < 0
+        color: "transparent"
+        border.width: 2 * pane.maps.metrics.borderWidth
+        border.color: pane.maps.colors.primary.colorPrimary
     }
 
     Label {
@@ -616,7 +698,37 @@ Page {
                     folderDialog.open();
                 }
             }
+
+            MenuSeparator {}
+
+            MenuItem {
+                objectName: "importFilesItem"
+                enabled: !importer.running
+                text: qsTr("Import files…")
+                icon.source: "icons/file-arrow-down.svg"
+                onTriggered: importer.pickFiles()
+            }
         }
+    }
+
+    ImportController {
+        id: importer
+
+        objectName: "importer"
+        workspace: pane.workspace
+        configuration: pane.configuration
+        formats: pane.formats
+        onLargeFilesAsked: importQuestion.ask()
+        onFailed: message => pane.failed(message)
+        onNotified: message => pane.notified(message)
+    }
+
+    ImportQuestionDialog {
+        id: importQuestion
+
+        files: importer.largeFiles
+        onChosen: importsAll => importer.importLargeFiles(importsAll)
+        onCancelled: importer.cancel()
     }
 
     Menu {

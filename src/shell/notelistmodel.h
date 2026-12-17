@@ -85,6 +85,7 @@ public:
   // a view, else in the app of the system.
   Q_INVOKABLE void open(int row);
   Q_INVOKABLE [[nodiscard]] QString pathAt(int row) const;
+  Q_INVOKABLE [[nodiscard]] bool isFolderAt(int row) const;
   // -1 when no row has `path`.
   Q_INVOKABLE [[nodiscard]] int rowOf(const QString &path) const;
   // The name that a rename starts from: a document without its extension.

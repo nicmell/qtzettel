@@ -79,7 +79,7 @@ starts.
   - [x] Step 42a: merge in a sync
 - [ ] Phase 14: lists, import and images (`plans/phase-14-lists-import-images.md`)
   - [x] Step 43: each format in the lists
-  - [ ] Step 44: import
+  - [x] Step 44: import
   - [ ] Step 45: images
 - [ ] Phase 15: CSV grid (`plans/phase-15-csv-grid.md`)
   - [ ] Step 46: grid and save

@@ -133,6 +133,7 @@ ApplicationWindow {
             Layout.fillHeight: true
             onMenuRequested: shell.sidebarOpen = true
             onFailed: message => window.report(message)
+            onNotified: message => window.notify(message)
             onSearchShown: {
                 window.showNotes();
                 shell.rightPanelOpen = false;

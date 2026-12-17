@@ -17,9 +17,6 @@ using namespace Qt::StringLiterals;
 
 namespace {
 
-// A file that appears at each free name stops a create after this many.
-constexpr int maxCreateAttempts = 100;
-
 QByteArray hashOf(QByteArrayView bytes) {
   return QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
 }
@@ -357,30 +354,16 @@ FileStore::save(const QString &path, QByteArrayView bytes,
 std::expected<QString, QString> FileStore::create(const QString &folder,
                                                   const QString &fileName,
                                                   QByteArrayView bytes) {
-  auto names = FileNames::inFolder(m_root, folder);
-  if (!names) {
-    return std::unexpected(names.error());
+  const auto path = FileNames::reserve(m_root, folder, fileName);
+  if (!path) {
+    return std::unexpected(path.error());
   }
-  for (int attempt = 0; attempt < maxCreateAttempts; ++attempt) {
-    QString path = pathIn(folder, names->takeFileName(fileName));
-    StorageKit::File file(m_root, path);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
-      if (file.exists()) {
-        continue;
-      }
-      return std::unexpected(
-          tr("Could not make the file %1: %2").arg(path, file.errorString()));
-    }
-    file.close();
-    if (const auto written = safeWrite(m_root, path, bytes); !written) {
-      // Best effort: the empty file is ours.
-      m_root.remove(path);
-      return std::unexpected(written.error());
-    }
-    return path;
+  if (const auto written = safeWrite(m_root, *path, bytes); !written) {
+    // Best effort: the empty file is ours.
+    m_root.remove(*path);
+    return std::unexpected(written.error());
   }
-  return std::unexpected(
-      tr("%1 has no free name for %2").arg(folder, fileName));
+  return *path;
 }
 
 std::expected<QString, QString> FileStore::rename(const Renaming &renaming) {

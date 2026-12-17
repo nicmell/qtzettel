@@ -5,6 +5,7 @@
 #include <QByteArray>
 #include <QByteArrayView>
 #include <QDateTime>
+#include <QIODevice>
 #include <QString>
 #include <QStringView>
 #include <QUrl>
@@ -22,6 +23,9 @@ bool isWithin(QStringView path, QStringView folder);
 // ext4. `stem` loses whole characters at its end. APFS allows 255 UTF-16
 // units, which 255 bytes never pass (measured on macOS 26).
 QString fittedName(QStringView stem, QStringView suffix);
+// `.<name>.<8 hex digits>.tmp` in the folder of `path`. Phase 7 relies on
+// this name.
+QString temporaryPath(const QString &path);
 
 // True for a symbolic link at `path` of a local `root`. StorageKit follows a
 // link, so a link `loop -> .` repeats its folder until ELOOP.
@@ -29,6 +33,9 @@ bool isSymbolicLink(const QUrl &root, const QString &path);
 
 // The file work that StorageKit does not have. Each path is relative to the
 // current folder of `dir`.
+
+// Writes each byte of `bytes`, or fails.
+bool writeAll(QIODevice &device, QByteArrayView bytes);
 
 // Where a write has put the data when it returns.
 enum class Sync {

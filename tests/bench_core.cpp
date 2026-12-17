@@ -1,6 +1,7 @@
 // Not a test of the gate: prints the measures of step 33 of phase 10. Run it
 // by hand on a release build. With the argument `large`, it measures only the
-// scan of a note of 200 MB, as on the emulator.
+// scan of a note of 200 MB, as on the emulator. With the argument `import`, it
+// measures only the import of a file of 1 GB.
 
 #include "appdata.h"
 #include "apppaths.h"
@@ -8,6 +9,7 @@
 #include "benchrepository.h"
 #include "documentindex.h"
 #include "gitlibrary.h"
+#include "importer.h"
 #include "notedocumentmodel.h"
 #include "noteformats.h"
 #include "notesession.h"
@@ -24,6 +26,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileDevice>
+#include <QFileInfo>
 #include <QIODevice>
 #include <QList>
 #include <QMetaObject>
@@ -40,9 +43,11 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <expected>
 #include <functional>
+#include <limits>
 #include <optional>
 #include <tuple>
 #include <utility>
@@ -408,11 +413,51 @@ bool measureLargeScan(BenchWords &words) {
          timedScan(*index, u"scan of a repository with one note of 200 MB"_s);
 }
 
+// IMP-01: the copy of a file of 1 GB into a repository, and its place.
+bool measureImport() {
+  constexpr qsizetype mebibyte = qsizetype{1024} * 1024;
+  const QTemporaryDir source;
+  const BenchData data;
+  if (!source.isValid() || !data.isValid()) {
+    return false;
+  }
+  QFile file(source.filePath(u"video.mov"_s));
+  const QByteArray part(mebibyte, 'v');
+  if (!file.open(QIODevice::WriteOnly)) {
+    return false;
+  }
+  for (int written = 0; written < 1024; ++written) {
+    if (file.write(part) != part.size()) {
+      return false;
+    }
+  }
+  file.close();
+  QElapsedTimer timer;
+  timer.start();
+  Importer importer(QUrl::fromLocalFile(data.root()));
+  const std::atomic_bool cancel = false;
+  const auto copied = importer.copy(QUrl::fromLocalFile(file.fileName()), {},
+                                    cancel, std::numeric_limits<qint64>::max());
+  const auto placed = copied
+                          ? importer.place(copied->temporary, copied->fileName)
+                          : std::expected<QString, QString>(
+                                std::unexpected(copied.error().message));
+  report(u"import of a file of 1 GB"_s, milliseconds(elapsedMs(timer)));
+  if (!placed) {
+    report(u"error"_s, placed.error());
+    return false;
+  }
+  return QFileInfo(QDir(data.root()).filePath(*placed)).size() == file.size();
+}
+
 int run(int argc, char **argv) {
   QApplication application(argc, argv);
   QQuickStyle::setStyle(u"QtUiLib"_s);
   const GitLibrary git;
   BenchWords words(seed);
+  if (QCoreApplication::arguments().contains(u"import"_s)) {
+    return measureImport() ? 0 : 1;
+  }
   if (!QCoreApplication::arguments().contains(u"large"_s)) {
     const BenchData notes;
     const BenchData large;

@@ -130,6 +130,10 @@ QString NoteListModel::pathAt(int row) const {
   return row >= 0 && row < m_rows.size() ? m_rows.at(row).path : QString();
 }
 
+bool NoteListModel::isFolderAt(int row) const {
+  return row >= 0 && row < m_rows.size() && m_rows.at(row).kind == Kind::Folder;
+}
+
 int NoteListModel::rowOf(const QString &path) const {
   const auto found = std::ranges::find(m_rows, path, &Row::path);
   return found == m_rows.cend() ? -1

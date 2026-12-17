@@ -201,6 +201,9 @@ public:
   [[nodiscard]] const QList<HostKey> &questions() const { return m_questions; }
   [[nodiscard]] SyncState state() const { return m_service.state(m_id); }
   [[nodiscard]] QString syncError() const { return m_service.error(m_id); }
+  [[nodiscard]] QString repositoryPath() const {
+    return QDir(m_data.path()).filePath(AppPaths::repository(m_id));
+  }
 
   void sync() { m_service.request(m_id, SyncTrigger::Button); }
 
@@ -275,6 +278,7 @@ private Q_SLOTS:
   void keyOfANewTypeForAKnownHostAsksTheUser();
   void cancelledCloneWithdrawsItsQuestion();
   void hostNameCaseIsTheSameHost();
+  void refusedPushShowsTheTextOfTheServer();
 
 private:
   // The SSH URL of the remote, or a skip with no sshd.
@@ -592,6 +596,38 @@ void tst_SshTransport::hostNameCaseIsTheSameHost() {
 
   QVERIFY2(checked, errorOf(checked).constData());
   QCOMPARE(questions, 0);
+}
+
+// libgit2 runs no hook for a remote that is a folder, so the remote is behind
+// the sshd.
+void tst_SshTransport::refusedPushShowsTheTextOfTheServer() {
+  if (!m_server) {
+    QSKIP("No sshd");
+  }
+  const QTemporaryDir remoteFolder;
+  QVERIFY(remoteFolder.isValid());
+  const QString remote = remoteFolder.filePath(u"declined.git"_s);
+  const QString hook = remote + u"/hooks/pre-receive"_s;
+  const QString runs = remoteFolder.filePath(u"runs"_s);
+  QVERIFY(makeBareRemote(remote));
+  QVERIFY(writeFile(hook, "#!/bin/sh\necho run >> '" + runs.toUtf8() +
+                              "'\necho 'error: File big.bin is 120.00 MB; "
+                              "this exceeds the file size limit' >&2\n"
+                              "exit 1\n"));
+  QVERIFY(QFile::setPermissions(hook, QFile::ReadOwner | QFile::WriteOwner |
+                                          QFile::ExeOwner));
+  SshSync sync(m_server->url(remote), testkeys::ed25519Pem);
+  QVERIFY2(sync.error().isEmpty(), qPrintable(sync.error()));
+  QVERIFY(writeFile(sync.repositoryPath() + u"/big.bin"_s, "big"));
+
+  sync.sync();
+
+  QTRY_COMPARE(sync.state(), SyncState::Failed);
+  QVERIFY2(sync.syncError().contains(
+               u"error: File big.bin is 120.00 MB; this exceeds the file "
+               "size limit"_s),
+           qPrintable(sync.syncError()));
+  QCOMPARE(contentOf(runs), "run\n");
 }
 
 QTEST_GUILESS_MAIN(tst_SshTransport)

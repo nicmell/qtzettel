@@ -11,6 +11,9 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QIODevice>
+#include <QStringList>
+#include <QStringTokenizer>
+#include <QStringView>
 
 #include <git2/blob.h>
 #include <git2/branch.h>
@@ -55,6 +58,11 @@ constexpr QByteArrayView temporaryFiles = ".*.????????.tmp";
 // GIT-07: a push that the remote refuses because the branch moved goes back
 // to the fetch this many times.
 constexpr int maxPushRetries = 3;
+// The most text of the server that the error of a refused push shows.
+constexpr qsizetype maxServerText = 4096;
+// The status of a push that a hook of the server refused. GitHub refuses a
+// file over 100 MiB with it.
+constexpr QStringView declinedByHook = u"pre-receive hook declined";
 // GIT-09
 constexpr qsizetype guardMinimum = 10;
 constexpr int secondsPerMinute = 60;
@@ -125,6 +133,8 @@ struct Connection {
   GitCredentials credentials;
   // The status of a reference that the remote refused in a push.
   QString refusal;
+  // The text that the server sent beside the data.
+  QByteArray serverText;
   // D20: the host of an SSH remote as the known hosts name it.
   QString knownHost;
   // Why the check of the host key refused the remote. libgit2 replaces the
@@ -137,6 +147,7 @@ Connection connectionFor(const GitTransfer &transfer, const char *url) {
   return {.transfer = &transfer,
           .credentials = GitCredentials(transfer.login),
           .refusal = {},
+          .serverText = {},
           .knownHost = remote ? remote->knownHost() : QString(),
           .hostKeyError = {}};
 }
@@ -204,8 +215,27 @@ int onPushProgress(unsigned int current, unsigned int total, size_t,
   return isCancelled(*connection.transfer) ? -1 : 0;
 }
 
-int onSideband(const char *, int, void *payload) {
-  return isCancelled(*static_cast<Connection *>(payload)->transfer) ? -1 : 0;
+int onSideband(const char *text, int length, void *payload) {
+  auto *connection = static_cast<Connection *>(payload);
+  const qsizetype room = maxServerText - connection->serverText.size();
+  connection->serverText.append(text, std::clamp<qsizetype>(length, 0, room));
+  return isCancelled(*connection->transfer) ? -1 : 0;
+}
+
+// The status of a refused push with the lines of the text of the server. A
+// line of progress ends with a carriage return before its next state.
+QString refusalOf(const Connection &connection) {
+  const QString text = QString::fromUtf8(connection.serverText);
+  QStringList lines{connection.refusal};
+  lines.reserve(text.count(u'\n') + 2);
+  for (const QStringView line : qTokenize(text, u'\n')) {
+    const QStringView shown =
+        line.sliced(line.lastIndexOf(u'\r') + 1).trimmed();
+    if (!shown.isEmpty()) {
+      lines.append(shown.toString());
+    }
+  }
+  return lines.join(u'\n');
 }
 
 int onPushUpdate(const char *, const char *status, void *payload) {
@@ -1107,8 +1137,11 @@ std::expected<PushResult, QString> push(git_repository *repository,
   if (error != 0) {
     return std::unexpected(failureOf(connection));
   }
+  if (connection.refusal == declinedByHook) {
+    return std::unexpected(refusalOf(connection));
+  }
   if (!connection.refusal.isEmpty()) {
-    exchange.refusal = connection.refusal;
+    exchange.refusal = refusalOf(connection);
     return PushResult::Refused;
   }
   return PushResult::Pushed;
