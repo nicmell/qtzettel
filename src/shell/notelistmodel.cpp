@@ -3,7 +3,6 @@
 #include "filenames.h"
 #include "filestore.h"
 
-#include <QDesktopServices>
 #include <QLocale>
 #include <QUrl>
 
@@ -113,16 +112,11 @@ void NoteListModel::open(int row) {
     workspace()->setFolder(item.path);
     return;
   case Kind::Document:
-    if (m_formats && !m_formats->viewOf(item.format).view.isEmpty()) {
-      workspace()->setDocumentPath(item.path);
-      return;
-    }
-    break;
+    workspace()->setDocumentPath(item.path);
+    return;
   case Kind::File:
-    break;
-  }
-  if (!QDesktopServices::openUrl(workspace()->fileUrl(item.path))) {
-    Q_EMIT failed(tr("No app opens %1").arg(item.name));
+    workspace()->openOutside(item.path);
+    return;
   }
 }
 

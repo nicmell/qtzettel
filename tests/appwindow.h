@@ -66,7 +66,9 @@ public:
                   .sync = &m_sync,
                   .secrets = &m_secrets,
                   .configuration = &m_configuration,
-                  .client = GitHubClient(&m_network, gitHub)}) {}
+                  .client = GitHubClient(&m_network, gitHub)}) {
+    m_workspace.setViews(&m_views);
+  }
 
   Workspace &workspace() { return m_workspace; }
   AppConfiguration &configuration() { return m_configuration; }

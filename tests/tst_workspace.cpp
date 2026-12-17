@@ -18,6 +18,8 @@
 #include <QDeadlineTimer>
 #include <QDir>
 #include <QFile>
+#include <QMetaObject>
+#include <QMetaProperty>
 #include <QObject>
 #include <QSemaphore>
 #include <QSignalSpy>
@@ -123,6 +125,7 @@ private Q_SLOTS:
   void recentListIsFullWithMissingFiles();
   void saveListsNoFolders();
   void saveKeepsTheLinkLists();
+  void fragmentOfTheOpenDocumentNotifies();
 };
 
 namespace {
@@ -860,6 +863,28 @@ void tst_Workspace::saveKeepsTheLinkLists() {
   QCOMPARE(recentResets.count(), 0);
   QCOMPARE(bookmarkResets.count(), 0);
   QCOMPARE(backlinkResets.count(), 0);
+}
+
+void tst_Workspace::fragmentOfTheOpenDocumentNotifies() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "# A\n\n## Part\n"));
+  Session session(data);
+  Workspace &workspace = session.workspace();
+  QTRY_COMPARE(session.notes().rowCount(), 1);
+  workspace.setDocumentPath(u"a.md"_s);
+  QTRY_COMPARE(workspace.documentPath(), u"a.md"_s);
+  const QMetaObject &meta = Workspace::staticMetaObject;
+  const QMetaProperty fragment =
+      meta.property(meta.indexOfProperty("documentFragment"));
+  const QSignalSpy notified(&workspace, fragment.notifySignal());
+
+  workspace.openDocument(u"a.md"_s, u"Part"_s);
+
+  QCOMPARE(workspace.documentFragment(), u"Part"_s);
+  QCOMPARE(notified.count(), 1);
 }
 
 QTEST_GUILESS_MAIN(tst_Workspace)

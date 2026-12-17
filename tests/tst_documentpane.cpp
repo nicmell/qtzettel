@@ -13,6 +13,7 @@
 #include <QQuickWindow>
 #include <QRegularExpression>
 #include <QScopeGuard>
+#include <QSignalSpy>
 #include <QTest>
 #include <QUrl>
 
@@ -66,6 +67,7 @@ private Q_SLOTS:
   void formatShowsOnlyItsOwnActions();
   void textTypedBeforeASwitchOfFormatIsSaved();
   void formatWithNoViewOpensInTheSystemApp();
+  void fileWithNoViewKeepsTheOpenNote();
   void viewThatFailsToLoadShowsTheFile();
   void tabStaysAcrossASwitchOfFormat();
 };
@@ -152,6 +154,40 @@ void tst_DocumentPane::formatWithNoViewOpensInTheSystemApp() {
 
   QTRY_COMPARE(catcher.urls().size(), 1);
   QCOMPARE(catcher.urls().constFirst(), app.workspace().fileUrl(u"b.noview"_s));
+}
+
+void tst_DocumentPane::fileWithNoViewKeepsTheOpenNote() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "# Note\n"));
+  QVERIFY(data.put(*repository, u"b.noview"_s, "plain"));
+  App app(data, QUrl(u"http://127.0.0.1:1"_s), addFakeFormats);
+  QVERIFY2(app.formatError().isEmpty(), qPrintable(app.formatError()));
+  QQuickWindow *window = loadWindow(app);
+  QVERIFY(window);
+  Workspace &workspace = app.workspace();
+  workspace.setDocumentPath(u"note.md"_s);
+  QTRY_COMPARE(workspace.documentPath(), u"note.md"_s);
+  UrlCatcher catcher;
+  QDesktopServices::setUrlHandler(u"file"_s, &catcher, "open");
+  const auto unset =
+      qScopeGuard([] { QDesktopServices::unsetUrlHandler(u"file"_s); });
+  const QSignalSpy leaves(&workspace, &Workspace::aboutToChangeDocument);
+  const QSignalSpy changes(&workspace, &Workspace::documentChanged);
+
+  workspace.setDocumentPath(u"b.noview"_s);
+
+  QTRY_COMPARE(catcher.urls().size(), 1);
+  const auto recent = workspace.recentNotes(5);
+  QTRY_VERIFY(recent.isFinished());
+  QVERIFY(recent.result());
+  QCOMPARE(recent.result()->size(), 1);
+  QCOMPARE(recent.result()->constFirst().path, u"note.md"_s);
+  QCOMPARE(workspace.documentPath(), u"note.md"_s);
+  QCOMPARE(leaves.count(), 0);
+  QCOMPARE(changes.count(), 0);
 }
 
 void tst_DocumentPane::viewThatFailsToLoadShowsTheFile() {

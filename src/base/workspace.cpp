@@ -4,6 +4,7 @@
 #include "filenames.h"
 #include "fileoperations.h"
 #include "filestore.h"
+#include "formatviews.h"
 #include "localstate.h"
 #include "recyclebin.h"
 #include "repositoryconfig.h"
@@ -14,6 +15,7 @@
 #include <StorageKit/FileInfo.h>
 
 #include <QCollator>
+#include <QDesktopServices>
 #include <QDir>
 #include <QUrl>
 #include <QtConcurrentRun>
@@ -1098,7 +1100,7 @@ void Workspace::openDocument(const QString &path, const QString &fragment) {
     open(path, fragment);
     return;
   }
-  m_documentFragment = fragment;
+  setDocumentFragment(fragment);
   if (!fragment.isEmpty()) {
     Q_EMIT fragmentRequested(fragment);
   }
@@ -1106,7 +1108,35 @@ void Workspace::openDocument(const QString &path, const QString &fragment) {
 
 QString Workspace::documentFragment() const { return m_documentFragment; }
 
+void Workspace::setDocumentFragment(const QString &fragment) {
+  if (fragment == m_documentFragment) {
+    return;
+  }
+  m_documentFragment = fragment;
+  Q_EMIT documentFragmentChanged();
+}
+
+void Workspace::setViews(const FormatViews *views) { m_views = views; }
+
+bool Workspace::opensOutside(const QString &path) const {
+  if (m_views == nullptr) {
+    return false;
+  }
+  const DocumentFormat *format = m_formats->formatOf(nameOf(path));
+  return format != nullptr && m_views->viewOf(format->id()).view.isEmpty();
+}
+
+void Workspace::openOutside(const QString &path) {
+  if (!QDesktopServices::openUrl(fileUrl(path))) {
+    Q_EMIT failed(tr("No app opens %1").arg(nameOf(path)));
+  }
+}
+
 void Workspace::open(const QString &path, const QString &fragment) {
+  if (!path.isEmpty() && opensOutside(path)) {
+    openOutside(path);
+    return;
+  }
   Q_EMIT aboutToChangeDocument();
   if (path.isEmpty()) {
     closeDocument();
@@ -1144,7 +1174,7 @@ void Workspace::open(const QString &path, const QString &fragment) {
         m_documentPath = path;
         m_documentTitle = row->title;
         m_documentFormat = row->formatId;
-        m_documentFragment = fragment;
+        setDocumentFragment(fragment);
         Q_EMIT documentChanged();
       });
 }
@@ -1188,7 +1218,7 @@ void Workspace::cancelOpen(int load) {
               m_documentPath = path;
               m_documentTitle = (*row)->title;
               m_documentFormat = (*row)->formatId;
-              m_documentFragment.clear();
+              setDocumentFragment({});
               Q_EMIT documentChanged();
             });
 }
@@ -1507,7 +1537,7 @@ void Workspace::closeDocument() {
     m_documentPath.clear();
     m_documentTitle.clear();
     m_documentFormat.clear();
-    m_documentFragment.clear();
+    setDocumentFragment({});
     Q_EMIT documentChanged();
   }
 }

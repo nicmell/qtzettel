@@ -40,6 +40,7 @@ int main(int argc, char *argv[]) {
     return 1;
   }
   Workspace workspace(dataFolder, formats, clock);
+  workspace.setViews(&views);
   KeychainStore secrets(u"QtZettel"_s);
   SyncService service({.dataFolder = dataFolder,
                        .host = &workspace,

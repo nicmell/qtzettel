@@ -56,9 +56,6 @@ Q_SIGNALS:
 
 private:
   void documentChanged();
-  // Opens a document of a format with no view in the app of the system, and
-  // closes it.
-  void openOutside(const QString &path);
   void updateView();
 
   QPointer<Workspace> m_workspace;

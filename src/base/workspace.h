@@ -33,6 +33,8 @@
 #include <optional>
 #include <variant>
 
+class FormatViews;
+
 struct WorkerState;
 
 // A folder, or a file that is not a note, in a folder of a repository.
@@ -184,7 +186,7 @@ class Workspace : public QObject, public SyncHost {
   // The fragment of the link that opened the document, such as a heading, or
   // an empty text.
   Q_PROPERTY(QString documentFragment READ documentFragment NOTIFY
-                 documentChanged FINAL)
+                 documentFragmentChanged FINAL)
 
 public:
   // Opens a repository of `dataFolder`: the start repository, or else the
@@ -197,6 +199,10 @@ public:
 
   // The formats of the app.
   [[nodiscard]] const FormatRegistry &formats() const;
+  // The views of the formats, which outlive the workspace. With them, an open
+  // of a document of a format with no view goes to openOutside(). With none,
+  // each document opens in the app.
+  void setViews(const FormatViews *views);
 
   // Empty while no repository is open. A new ID opens that repository at its
   // root, with no note open.
@@ -218,6 +224,9 @@ public:
   // its index row ends, and an empty path closes the document.
   [[nodiscard]] QString documentPath() const;
   void setDocumentPath(const QString &path);
+  // Opens the file at `path` in the app of the system. It records no open and
+  // leaves the open document as it is.
+  void openOutside(const QString &path);
   [[nodiscard]] QString documentTitle() const;
   [[nodiscard]] QString documentFormat() const;
   // LINK-06: opens the document at `path` as setDocumentPath() does. An open
@@ -387,6 +396,7 @@ Q_SIGNALS:
   void documentsChanged(const QStringList &paths);
   // The open document shows `fragment`, which a link asked for.
   void fragmentRequested(const QString &fragment);
+  void documentFragmentChanged();
   void binChanged();
   void failed(const QString &message);
   // A message that is not an error.
@@ -406,6 +416,8 @@ private:
   // Also drops the answers of the opens on their way.
   void closeDocument();
   void open(const QString &path, const QString &fragment);
+  [[nodiscard]] bool opensOutside(const QString &path) const;
+  void setDocumentFragment(const QString &fragment);
   void reloadDocument(const QString &path);
   void finish(const std::expected<NotesChange, QString> &change);
   void show(const WorkerView &view);
@@ -426,6 +438,7 @@ private:
   QString m_documentTitle;
   QString m_documentFormat;
   QString m_documentFragment;
+  const FormatViews *m_views = nullptr;
   // The number of the last open or close. An open with an older number is
   // dropped.
   int m_documentRequest = 0;
