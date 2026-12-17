@@ -356,6 +356,7 @@ bool askHostKey(Screen screen) {
   return waitOpened(named<QObject>(screen, u"hostKeyDialog"_s));
 }
 
+#ifdef QTZETTEL_FORMAT_IMAGE
 bool openImage(Screen screen) {
   Workspace &workspace = screen.app->workspace();
   if (!QTest::qWaitFor(
@@ -372,6 +373,7 @@ bool openImage(Screen screen) {
            (problem != nullptr && problem->isVisible());
   });
 }
+#endif
 
 bool openNoteDialog(Screen screen, const QString &name) {
   return openDialect(screen) && openDialog(screen, name);
@@ -570,6 +572,7 @@ constexpr std::array screens{
                    [](Screen screen, const Fixture &) {
                      return openDialog(screen, u"importQuestion"_s);
                    }},
+#ifdef QTZETTEL_FORMAT_IMAGE
     ScreenSpec{.name = "image",
                .dialog = nullptr,
                .synced = false,
@@ -591,6 +594,7 @@ constexpr std::array screens{
                      return openImage(screen) &&
                             named(screen, u"imageProblem"_s)->isVisible();
                    }},
+#endif
     ScreenSpec{.name = "rename",
                .dialog = "noteRenameDialog",
                .synced = false,

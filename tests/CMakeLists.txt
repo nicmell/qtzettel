@@ -174,6 +174,7 @@ endif()
 if(TARGET qtzettel_image)
     target_link_libraries(tst_gitrepository PRIVATE qtzettel_image)
     target_compile_definitions(tst_gitrepository PRIVATE QTZETTEL_FORMAT_IMAGE)
+    target_compile_definitions(tst_screens PRIVATE QTZETTEL_FORMAT_IMAGE)
 
     qt_add_executable(tst_imageview tst_imageview.cpp)
     set_target_properties(tst_imageview PROPERTIES MACOSX_BUNDLE FALSE)
