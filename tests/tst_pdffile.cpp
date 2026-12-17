@@ -573,14 +573,17 @@ void tst_PdfFile::closeDuringALoadLeavesNothing() {
   QVERIFY(papers.put(u"book.pdf"_s, grayPdf(3)));
   QVERIFY(papers.open(u"book.pdf"_s));
   PdfImageProvider provider;
-  QUrl source;
+  auto file = std::make_unique<PdfFile>();
+  file->setWorkspace(&papers.workspace());
+  QTRY_COMPARE(file->state(), PdfFile::State::Ready);
+  const QUrl source = file->imageSource(0, {}, false);
   {
     const EngineHold hold;
-    auto file = std::make_unique<PdfFile>();
-    file->setWorkspace(&papers.workspace());
-    // The load of the file waits for the engine.
+    QSignalSpy reads(&papers.workspace(), &Workspace::documentChanged);
+    QVERIFY(papers.sync(u"book.pdf"_s, grayPdf(2)));
+    QVERIFY(reads.wait());
+    // The load of the changed file waits for the engine.
     QVERIFY(workerIsIdle(papers.workspace()));
-    source = file->imageSource(0, {}, false);
 
     file.reset();
   }
