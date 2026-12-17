@@ -162,6 +162,11 @@ or a move in the app keeps it, as for the state of the editor.
 At an error, the reading stops. The grid shows the complete records before it, read-only. The format
 bar stays active. The row number counts the records of the file from 1, with the header.
 
+With E1, the grid shows no rows: the encoding decodes the whole file before the reading, so no record
+comes before the error.
+
+Decided by the lead on 2026-12-17.
+
 A file is also read-only if its encoding does not give back its bytes, as Q-36 says for notes. A
 file over 50 MiB does not open: the view shows its size and "Show in Finder". GitHub warns from that
 size on.
@@ -179,7 +184,12 @@ The table holds its records as the text of the file. These rules keep the bytes:
    quotes around each field keeps its form.
 5. An edit after the end of a short record adds empty fields to that record only.
 6. A record that is not the last one has a line end. If it had none, it takes the one of the nearest record
-   before it that has one, else of the nearest one after it, else LF.
+   before it that has one, else of the nearest one after it, else LF. An empty last record takes a line end
+   by this rule too, unless it is the only record: else the file ends with the line end of the record
+   before it, and the record is gone at the next read. An empty record that ends with LF after a record
+   that ends with CR gets CR LF: a CR and a LF in a row are one line end.
+
+   Decided by the lead on 2026-12-17.
 7. A new record takes its line end by rule 6, also at the end of the file. So the first new row after a
    last record with no line end changes two lines, and the next one changes one line.
 8. The byte order mark and the encoding stay.
@@ -288,7 +298,14 @@ change. It is not active while the file has an error.
 - The dialog has the parts of the format and a file name. It starts with UTF-8, `,`, `""`, `.` and
   the header of the file. The name is `<name>-converted.csv`. A name in use is refused.
 - If the decimal sign changes, only the sign changes in the cells that are numbers: `2.50` becomes
-  `2,50`.
+  `2,50`. With "Header" on in the open file, the titles keep their decimal sign: they are not cells of
+  numbers.
+
+  Decided by the lead on 2026-12-17.
+- A copy in UTF-16 or UTF-32 starts with a byte order mark: rule 1 of the detection finds these
+  encodings only by their mark. A copy in UTF-8 has no mark.
+
+  Decided by the lead on 2026-12-17.
 - Quotes go only where a value needs them. Each record has the same number of fields. Each record
   ends with LF, the last one too.
 - If a value does not fit the format or the encoding, the app writes nothing, and names the first
