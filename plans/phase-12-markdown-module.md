@@ -401,7 +401,7 @@ own in `tests/fakeformat/`, with one text field that saves through `DocumentSave
 | Test | Bug that it catches |
 |---|---|
 | `formatShowsOnlyItsOwnActions` | The bar shows "Edit mode", or the panel shows "Outline", on a file that has neither |
-| `textTypedBeforeASwitchOfFormatIsSaved` | The `Loader` destroys the view before its last save, and the text between the two signals is gone |
+| `textTypedBeforeASwitchOfFormatIsSaved` | The saver does not save at `documentChanged`, and the text that the user typed just before a switch of format is gone |
 | `formatWithNoViewOpensInTheSystemApp` | A format with no view shows an empty pane |
 | `viewThatFailsToLoadShowsTheFile` | A view with an error leaves the view of the document before it, with the new title |
 | `secondTapOnAHeadingScrollsAgain` (`tst_app`) | The view keeps `place`, so the same value gives no change |

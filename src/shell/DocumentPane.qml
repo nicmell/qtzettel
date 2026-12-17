@@ -45,8 +45,6 @@ Page {
         openDocument.leave();
     }
 
-    // After the old view took the change of document: it saves the text that
-    // the user typed after aboutToChangeDocument.
     function loadView() {
         if (viewLoader.source === openDocument.view && viewLoader.status === Loader.Ready)
             return;
@@ -191,7 +189,9 @@ Page {
         workspace: pane.workspace
         formats: pane.formats
         onFailed: message => pane.failed(message)
-        // After the handlers of the change of document.
+        // A view that the Loader makes in a handler of documentChanged loses
+        // its delegates: "Cannot create delegate" and "Object or context
+        // destroyed during incubation" (measured on 2026-12-17).
         onViewChanged: Qt.callLater(pane.loadView)
     }
 
