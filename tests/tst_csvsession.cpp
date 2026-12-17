@@ -189,6 +189,8 @@ private Q_SLOTS:
   void refusedTextAtASwitchSaysSo();
   void renameAfterARefusedTextDoesNothing();
   void menuOfACellInSelectedRowsAddsAColumnThere();
+  void syncDuringAnEditShowsAfterTheSameText();
+  void syncDuringAnEditShowsAfterItsUndo();
 };
 
 void tst_CsvSession::newTableOpensWithThreeColumns() {
@@ -1137,6 +1139,50 @@ void tst_CsvSession::menuOfACellInSelectedRowsAddsAColumnThere() {
   QCOMPARE(fixture.model().index(0, 1).data().toString(), u"2"_s);
   QCOMPARE(fixture.model().index(0, 2).data().toString(), QString());
   QCOMPARE(fixture.model().index(0, 3).data().toString(), u"3"_s);
+}
+
+void tst_CsvSession::syncDuringAnEditShowsAfterTheSameText() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = withFile(data, u"table.csv"_s, "a,b\n1,2\n");
+  QVERIFY2(repository, errorOf(repository).constData());
+  Fixture fixture(data);
+  QVERIFY(fixture.open(u"table.csv"_s));
+  CsvSession &session = fixture.session();
+  session.openCell(0, 0);
+  session.setTyped(u"x"_s);
+  QVERIFY(fixture.syncWrites(u"table.csv"_s, "a,b\n1,9\n"_ba));
+  QVERIFY(fixture.settle());
+  session.setTyped(u"1"_s);
+
+  QVERIFY(session.commitCell());
+
+  QTRY_COMPARE(fixture.model().index(0, 1).data().toString(), u"9"_s);
+  QVERIFY(fixture.model().setData(fixture.model().index(0, 0), u"z"_s));
+  session.save();
+  QVERIFY(fixture.settle());
+  QVERIFY(conflictCopiesIn(data, *repository).isEmpty());
+}
+
+void tst_CsvSession::syncDuringAnEditShowsAfterItsUndo() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = withFile(data, u"table.csv"_s, "a,b\n1,2\n");
+  QVERIFY2(repository, errorOf(repository).constData());
+  Fixture fixture(data);
+  QVERIFY(fixture.open(u"table.csv"_s));
+  CsvSession &session = fixture.session();
+  QVERIFY(fixture.model().setData(fixture.model().index(0, 0), u"x"_s));
+  QVERIFY(fixture.syncWrites(u"table.csv"_s, "a,b\n1,9\n"_ba));
+  QVERIFY(fixture.settle());
+
+  session.undo();
+
+  QTRY_COMPARE(fixture.model().index(0, 1).data().toString(), u"9"_s);
+  QVERIFY(fixture.model().setData(fixture.model().index(0, 0), u"z"_s));
+  session.save();
+  QVERIFY(fixture.settle());
+  QVERIFY(conflictCopiesIn(data, *repository).isEmpty());
 }
 
 QTEST_MAIN(tst_CsvSession)

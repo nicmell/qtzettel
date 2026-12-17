@@ -302,6 +302,8 @@ private:
   // Puts `typed` into the table, or drops it with a message, and closes the
   // cell.
   void leaveCell();
+  // commitCell() with no read again.
+  [[nodiscard]] bool putAndCloseCell();
   // leaveCell() with no read again. False if the table refused the text.
   bool putOrDropCell();
   void closeCell();

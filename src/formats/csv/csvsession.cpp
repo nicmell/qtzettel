@@ -583,12 +583,14 @@ void CsvSession::paste() {
 void CsvSession::undo() {
   if (readyForCommand()) {
     select(m_model.undo());
+    readAgainIfWaiting();
   }
 }
 
 void CsvSession::redo() {
   if (readyForCommand()) {
     select(m_model.redo());
+    readAgainIfWaiting();
   }
 }
 
@@ -770,6 +772,15 @@ void CsvSession::openCell(int row, int column) {
 }
 
 bool CsvSession::commitCell() {
+  if (!putAndCloseCell()) {
+    return false;
+  }
+  // The text was the value, so the table may hold the saved bytes again.
+  readAgainIfWaiting();
+  return true;
+}
+
+bool CsvSession::putAndCloseCell() {
   if (!putCell()) {
     return false;
   }
@@ -1148,7 +1159,7 @@ void CsvSession::leaveCell() {
 }
 
 bool CsvSession::putOrDropCell() {
-  if (!m_cellOpen || commitCell()) {
+  if (!m_cellOpen || putAndCloseCell()) {
     return true;
   }
   const QString message = m_cellError;
