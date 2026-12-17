@@ -168,6 +168,7 @@ if(TARGET qtzettel_csv)
     target_link_libraries(tst_gitrepository PRIVATE qtzettel_csv)
     target_compile_definitions(tst_gitrepository PRIVATE QTZETTEL_FORMAT_CSV)
     target_compile_definitions(tst_searchcontroller PRIVATE QTZETTEL_FORMAT_CSV)
+    target_compile_definitions(tst_app PRIVATE QTZETTEL_FORMAT_CSV)
 endif()
 
 # The project of tests/cmake/formatlinks has a format that links another one through a library.

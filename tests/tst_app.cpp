@@ -1450,6 +1450,9 @@ void tst_App::missingNoteLinkOffersToCreate() {
 }
 
 void tst_App::linkToATableOpensIt() {
+#ifndef QTZETTEL_FORMAT_CSV
+  QSKIP("The build has no format for CSV files");
+#endif
   const AppData data;
   QVERIFY(data.isValid());
   const auto repository = data.addRepository(u"Notes"_s);
