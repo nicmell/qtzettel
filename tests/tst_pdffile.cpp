@@ -391,6 +391,7 @@ private Q_SLOTS:
   void thumbnailsDoNotStopThePages();
   void nextFileDropsTheMatchesAtOnce();
   void tenThousandMatchesAreNotMore();
+  void tenThousandAndOneMatchesAreMore();
   void pagesInViewGoBeforeTheOthers();
   void linksOfAPageThatLeftDoNotCome();
   void loadsAtOnceKeepTheirErrors();
@@ -1090,6 +1091,24 @@ void tst_PdfFile::loadsAtOnceKeepTheirErrors() {
                    .arg(loads)
                    .arg(reads.locked.load())
                    .arg(reads.all.load())));
+}
+
+void tst_PdfFile::tenThousandAndOneMatchesAreMore() {
+  Papers papers;
+  QVERIFY(papers.isValid());
+  QVERIFY(papers.put(u"letters.pdf"_s, resource(u"letters-and-one.pdf"_s)));
+  QVERIFY(papers.open(u"letters.pdf"_s));
+  PdfFile file;
+  file.setWorkspace(&papers.workspace());
+  QTRY_COMPARE(file.state(), PdfFile::State::Ready);
+  PdfFinder finder;
+  finder.setFile(&file);
+
+  finder.setTerm(u"a"_s);
+
+  QTRY_VERIFY(!finder.running());
+  QCOMPARE(finder.count(), PdfFinder::maxMatches);
+  QVERIFY(finder.limited());
 }
 
 QTEST_MAIN(tst_PdfFile)

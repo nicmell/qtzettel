@@ -215,7 +215,8 @@ if(TARGET qtzettel_pdf)
     set_target_properties(tst_pdffile PROPERTIES MACOSX_BUNDLE FALSE)
     target_link_libraries(tst_pdffile PRIVATE qtzettel_pdf qtzettel_markdown Qt6::Sql Qt6::Test)
     qt_add_resources(tst_pdffile pdfdata PREFIX / FILES
-        data/pdf/letters.pdf data/pdf/locked.pdf data/pdf/locked-one-page.pdf data/pdf/marks.pdf
+        data/pdf/letters.pdf data/pdf/letters-and-one.pdf data/pdf/locked.pdf
+        data/pdf/locked-one-page.pdf data/pdf/marks.pdf
         data/pdf/outline.pdf)
     qtzettel_checks(tst_pdffile)
     qtzettel_add_test(tst_pdffile)
