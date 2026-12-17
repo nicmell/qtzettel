@@ -8,6 +8,7 @@
 #include <QByteArray>
 #include <QFont>
 #include <QFontMetricsF>
+#include <QFuture>
 #include <QList>
 #include <QMetaObject>
 #include <QObject>
@@ -17,9 +18,11 @@
 #include <QQuickWindow>
 #include <QString>
 #include <QTest>
+#include <QUuid>
 #include <QVariant>
 
 #include <algorithm>
+#include <expected>
 #include <tuple>
 
 using namespace Qt::StringLiterals;
@@ -121,8 +124,12 @@ void tst_CsvView::escapeDropsTheText() {
   QVERIFY(session);
   QVERIFY(!session->isCellOpen());
   app.workspace().leaveDocument();
-  app.workspace().setDocumentPath({});
-  QTRY_VERIFY(app.workspace().documentPath().isEmpty());
+  // The save of the leave runs on the worker before this task.
+  const QFuture<std::expected<bool, QString>> saved =
+      app.workspace().work<bool>(
+          QUuid::fromString(app.workspace().repositoryId()),
+          [](DocumentWork &) -> std::expected<bool, QString> { return true; });
+  QTRY_VERIFY(saved.isFinished());
   QCOMPARE(contentOf(data.filePath(*repository, u"table.csv"_s)),
            "a,b\n1,2\n"_ba);
 }
