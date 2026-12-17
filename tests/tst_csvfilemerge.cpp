@@ -1,3 +1,5 @@
+#include "csvdetector.h"
+#include "csvencoding.h"
 #include "csvfilemerge.h"
 #include "csvformat.h"
 #include "csvtable.h"
@@ -11,6 +13,7 @@
 #include <QStringList>
 #include <QTest>
 
+#include <array>
 #include <expected>
 #include <optional>
 #include <tuple>
@@ -370,6 +373,36 @@ QStringList newTexts(const QByteArray &bytes, QChar prefix) {
   return texts;
 }
 
+// Two versions of `bytes` with the records of `bytes` and other line ends
+// after the last one, in the encoding of `bytes`. None when it does not read.
+QList<QByteArray> withOtherLastLineEnds(const QByteArray &bytes) {
+  const CsvFormat format = detectCsvFormat(bytes);
+  const CsvText decoded = decodeCsv(bytes, format.encoding);
+  CsvReader reader(decoded.text, format.separator, format.quotes);
+  std::optional<CsvRecord> last;
+  while (std::optional<CsvRecord> record = reader.next()) {
+    last = std::move(record);
+  }
+  if (!decoded.valid || reader.error() || !last) {
+    return {};
+  }
+  const qsizetype end = last->start + last->length;
+  const QStringView lineEnd =
+      QStringView(decoded.text).sliced(end, last->lineEndLength);
+  const std::array<QStringView, 3> lineEnds{u"\n", u"\r\n", u"\r"};
+  QList<QByteArray> versions;
+  versions.reserve(2);
+  for (const QStringView other : lineEnds) {
+    if (other != lineEnd && versions.size() < 2) {
+      QString text = decoded.text.first(end);
+      text += other;
+      versions.append(encodeCsv(text, format.encoding, decoded.byteOrderMark)
+                          .value_or(QByteArray()));
+    }
+  }
+  return versions;
+}
+
 QByteArray described(int pair, const QList<QByteArray> &files) {
   QByteArray text = "pair " + QByteArray::number(pair);
   for (const QByteArray &file : files) {
@@ -570,9 +603,11 @@ void tst_CsvFileMerge::mergeWithItselfChangesNothing_data() {
 
 void tst_CsvFileMerge::mergeWithItselfChangesNothing() {
   QFETCH(QByteArray, bytes);
-  const QByteArray ancestor = "id\n1\n"_ba;
+  const QList<QByteArray> others = withOtherLastLineEnds(bytes);
+  QCOMPARE(others.size(), 2);
 
-  const std::optional<QByteArray> result = merged(ancestor, bytes, ancestor);
+  const std::optional<QByteArray> result =
+      merged(others.at(0), bytes, others.at(1));
 
   QVERIFY(result.has_value());
   QCOMPARE(*result, bytes);
