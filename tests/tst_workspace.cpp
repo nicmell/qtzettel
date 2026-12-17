@@ -114,6 +114,7 @@ private Q_SLOTS:
   void startWithTheLastNoteGoneShowsNoError();
   void refreshClosesANoteThatWentAway();
   void expiryStepsKeepTheSidebar();
+  void folderLinkIsNoDestination();
 };
 
 namespace {
@@ -723,6 +724,26 @@ void tst_Workspace::expiryStepsKeepTheSidebar() {
   QTRY_COMPARE(session.workspace().binExpiryDays(), last);
   QCOMPARE(repositoryChanged.count(), 0);
   QCOMPARE(repositoriesChanged.count(), 0);
+}
+
+void tst_Workspace::folderLinkIsNoDestination() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"Plans/a.md"_s, "# A\n"));
+  QVERIFY(QFile::link(u"."_s, data.filePath(*repository, u"loop"_s)));
+  Session session(data);
+  DestinationModel destinations;
+  const QAbstractItemModelTester tester(&destinations);
+  destinations.setWorkspace(&session.workspace());
+  QTRY_VERIFY(!session.workspace().repositoryId().isEmpty());
+
+  destinations.setPaths({u"Plans/a.md"_s});
+  destinations.setRepositoryId(session.workspace().repositoryId());
+
+  QTRY_COMPARE(columnOf(destinations, DestinationModel::PathRole),
+               (QStringList{QString(), u"Plans"_s}));
 }
 
 QTEST_GUILESS_MAIN(tst_Workspace)

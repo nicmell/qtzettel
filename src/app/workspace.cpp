@@ -966,7 +966,8 @@ std::expected<QStringList, QString> foldersOn(const WorkerState &state,
     }
     for (const StorageKit::FileInfo &entry : *entries) {
       const QString path = pathIn(folders.at(next), entry.fileName());
-      if (entry.isDir() && !config->isExcluded(path)) {
+      if (entry.isDir() && !config->isExcluded(path) &&
+          !isSymbolicLink(root, path)) {
         folders.append(path);
       }
     }
