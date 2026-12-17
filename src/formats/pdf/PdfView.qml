@@ -101,6 +101,7 @@ DocumentView {
     // PDF-07
     function openFind() {
         findBar.visible = true;
+        finder.term = findField.text;
         findField.selectAll();
         findField.forceActiveFocus();
     }

@@ -227,14 +227,14 @@ void PdfFile::took(int documentLoad, const QUrl &url,
   setUrl(url);
   if (!sameDocument) {
     m_source.password.clear();
-    showPages(0, {}, false);
+    emptyPages();
     setState(State::Loading, false);
   }
   if (!read) {
     m_loading.cancel();
     ++m_load;
     m_stamp = {};
-    showPages(0, {}, false);
+    emptyPages();
     setState(State::Broken, false);
     return;
   }
@@ -246,6 +246,12 @@ void PdfFile::took(int documentLoad, const QUrl &url,
   m_source.bytes = atItsUrl ? QByteArray() : read->bytes;
   m_source.url = atItsUrl ? url : QUrl();
   load(sameDocument);
+}
+
+void PdfFile::emptyPages() {
+  showPages(0, {}, false);
+  ++m_revision;
+  Q_EMIT revisionChanged();
 }
 
 void PdfFile::load(bool keepsRows) {

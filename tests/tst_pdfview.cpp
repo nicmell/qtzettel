@@ -256,6 +256,7 @@ private Q_SLOTS:
   void fileOpensAtItsLastPage();
   void positionGoesWithARename();
   void placeOnATurnedPageShowsItsPage();
+  void reopenedFindKeepsItsTerm();
 };
 
 void tst_PdfView::initTestCase() { QQuickStyle::setStyle(u"QtUiLib"_s); }
@@ -615,6 +616,32 @@ void tst_PdfView::placeOnATurnedPageShowsItsPage() {
   int top = -1;
   QVERIFY(QMetaObject::invokeMethod(list, "topPage", Q_RETURN_ARG(int, top)));
   QCOMPARE(top, 4);
+}
+
+void tst_PdfView::reopenedFindKeepsItsTerm() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Papers"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"outline.pdf"_s, resource(u"outline.pdf"_s)));
+  App app(data);
+  QQuickWindow *window = openPdf(app, u"outline.pdf"_s);
+  QVERIFY(window);
+  auto *view = window->findChild<QQuickItem *>(u"pdfView"_s);
+  QVERIFY(view);
+  QVERIFY(QMetaObject::invokeMethod(view, "openFind"));
+  auto *field = window->findChild<QQuickItem *>(u"pdfFindField"_s);
+  QVERIFY(field);
+  QVERIFY(field->setProperty("text", u"third"_s));
+  auto *finder = window->findChild<QObject *>(u"pdfFinder"_s);
+  QVERIFY(finder);
+  QTRY_COMPARE(finder->property("count").toInt(), 4);
+  QVERIFY(QMetaObject::invokeMethod(view, "closeFind"));
+
+  QVERIFY(QMetaObject::invokeMethod(view, "openFind"));
+
+  QCOMPARE(field->property("text").toString(), u"third"_s);
+  QTRY_COMPARE(finder->property("count").toInt(), 4);
 }
 
 int main(int argc, char *argv[]) {

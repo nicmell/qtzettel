@@ -41,7 +41,8 @@ class PdfFile : public QObject, public QQmlParserStatus {
   // in points.
   Q_PROPERTY(
       QSizeF largestPage READ largestPage NOTIFY largestPageChanged FINAL)
-  // It goes up at each load, and the URLs of imageSource() with it.
+  // It goes up at each load and when the pages go, and the URLs of
+  // imageSource() with it.
   Q_PROPERTY(int revision READ revision NOTIFY revisionChanged FINAL)
   Q_PROPERTY(PdfPageModel *pages READ pages CONSTANT FINAL)
   // PDF-08: empty until the outline of a load comes.
@@ -108,6 +109,8 @@ private:
   void requestFragment(const QString &fragment);
   void took(int documentLoad, const QUrl &url,
             const std::expected<Read, QString> &read);
+  // A new revision with no pages, so that the find and the selection end.
+  void emptyPages();
   void load(bool keepsRows);
   void show(const PdfOpened &opened, bool keepsRows);
   void showPages(int pageCount, QSizeF firstPage, bool keepsRows);

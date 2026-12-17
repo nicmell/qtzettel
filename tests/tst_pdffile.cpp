@@ -355,6 +355,7 @@ private Q_SLOTS:
   void newTermDropsTheOldMatches();
   void findNextGoesOverTheEnd();
   void thumbnailsDoNotStopThePages();
+  void nextFileDropsTheMatchesAtOnce();
 };
 
 void tst_PdfFile::init() { QTest::failOnWarning(); }
@@ -890,6 +891,35 @@ void tst_PdfFile::thumbnailsDoNotStopThePages() {
   QTRY_VERIFY(drawnBeforeThePage.has_value());
   QCOMPARE(*drawnBeforeThePage, 0);
   QTRY_COMPARE(thumbnailsDrawn, 500);
+}
+
+void tst_PdfFile::nextFileDropsTheMatchesAtOnce() {
+  Papers papers;
+  QVERIFY(papers.isValid());
+  QVERIFY(papers.put(u"outline.pdf"_s, resource(u"outline.pdf"_s)));
+  QVERIFY(papers.put(u"book.pdf"_s, grayPdf(3)));
+  QVERIFY(papers.open(u"outline.pdf"_s));
+  PdfFile file;
+  file.setWorkspace(&papers.workspace());
+  QTRY_COMPARE(file.state(), PdfFile::State::Ready);
+  PdfFinder finder;
+  finder.setFile(&file);
+  finder.setTerm(u"third"_s);
+  QTRY_VERIFY(!finder.running());
+  QCOMPARE(finder.count(), 4);
+  PdfSelection selection;
+  selection.setFile(&file);
+  // "First page", with its baseline 60 points from the top.
+  selection.selectWord(0, QPointF(50, 56));
+  QTRY_VERIFY(!selection.text().isEmpty());
+
+  // The load of the next file waits.
+  const EngineHold hold;
+  papers.workspace().setDocumentPath(u"book.pdf"_s);
+
+  QTRY_COMPARE(file.pageCount(), 0);
+  QCOMPARE(finder.count(), 0);
+  QVERIFY(selection.text().isEmpty());
 }
 
 QTEST_MAIN(tst_PdfFile)
