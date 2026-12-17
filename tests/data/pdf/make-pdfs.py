@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""Writes outline.pdf, one-page.pdf, marks.pdf and letters.pdf into the folder of the first
-argument."""
+"""Writes the PDF files of README.md into the folder of the first argument."""
 
 import sys
 from pathlib import Path
@@ -96,20 +95,38 @@ def marks(path):
     ])
 
 
-def letters(path):
-    """One page with 100 lines of 100 times "a", in Helvetica at 3 points."""
+def letters(path, one_more=False):
+    """One page with 100 lines of 100 times "a", in Helvetica at 3 points. With one_more, a
+    second page with one "a"."""
     ops = [b"BT /F1 3 Tf"]
     for row in range(100):
         ops.append(b"1 0 0 1 20 %.1f Tm (%s) Tj" % (390 - row * 3.5, b"a" * 100))
     ops.append(b"ET")
     body = b"\n".join(ops) + b"\n"
-    write(path, [
+    kids = b"[4 0 R 6 0 R]" if one_more else b"[4 0 R]"
+    objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
-        b"<< /Type /Pages /Kids [4 0 R] /Count 1 >>",
+        b"<< /Type /Pages /Kids %s /Count %d >>" % (kids, 2 if one_more else 1),
         FONT,
         page(5),
         b"<< /Length %d >>\nstream\n%s\nendstream" % (len(body), body),
-    ])
+    ]
+    if one_more:
+        objects += [page(7), text([(340, "a")])]
+    write(path, objects)
+
+
+def numbered(path, count=40):
+    """`count` pages, each with the text "Page <n>" from 1."""
+    kids = b" ".join(b"%d 0 R" % (4 + 2 * index) for index in range(count))
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [%s] /Count %d >>" % (kids, count),
+        FONT,
+    ]
+    for index in range(count):
+        objects += [page(5 + 2 * index), text([(340, "Page %d" % (index + 1))])]
+    write(path, objects)
 
 
 folder = Path(sys.argv[1])
@@ -117,3 +134,5 @@ outline(folder / "outline.pdf")
 one_page(folder / "one-page.pdf")
 marks(folder / "marks.pdf")
 letters(folder / "letters.pdf")
+letters(folder / "letters-and-one.pdf", one_more=True)
+numbered(folder / "numbered.pdf")
