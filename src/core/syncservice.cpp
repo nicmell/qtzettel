@@ -46,12 +46,16 @@ QString logLine(const QDateTime &time, const QString &action,
 
 QStringList changeLines(const QDateTime &time,
                         const QList<GitFileChange> &committed,
+                        const QStringList &merged,
                         const QList<GitFileChange> &received) {
   QStringList lines;
-  lines.reserve(committed.size() + received.size());
+  lines.reserve(committed.size() + merged.size() + received.size());
   for (const GitFileChange &change : committed) {
     lines.append(
         logLine(time, u"commit "_s + kindText(change.kind), change.path));
+  }
+  for (const QString &path : merged) {
+    lines.append(logLine(time, u"merge"_s, path));
   }
   for (const GitFileChange &change : received) {
     lines.append(
@@ -65,7 +69,7 @@ QStringList
 logLinesOf(const QDateTime &time,
            const std::expected<GitSyncResult, GitSyncError> &result) {
   if (!result) {
-    return changeLines(time, result.error().committed,
+    return changeLines(time, result.error().committed, {},
                        result.error().received) +
            QStringList{logLine(time, u"failed"_s, result.error().message)};
   }
@@ -75,7 +79,8 @@ logLinesOf(const QDateTime &time,
                         QString::number(result->guard.missing),
                         QString::number(result->guard.tracked)))};
   }
-  return changeLines(time, result->committed, result->received) +
+  return changeLines(time, result->committed, result->merged,
+                     result->received) +
          QStringList{logLine(time, u"synced"_s, {})};
 }
 
@@ -351,7 +356,8 @@ void SyncService::run(QUuid repository, const GitLogin &login) {
                   .message = sync.commitMessage,
                   .committer = {.name = sync.committerName,
                                 .email = sync.committerEmail},
-                  .now = m_context.clock()},
+                  .now = m_context.clock(),
+                  .formats = m_context.formats},
       .login = login,
       .cancel = slot->cancel,
       .progress =

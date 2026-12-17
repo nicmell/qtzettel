@@ -1,0 +1,29 @@
+#pragma once
+
+#include "documentformat.h"
+
+#include <QByteArray>
+#include <QCoreApplication>
+#include <QString>
+#include <QStringList>
+
+#include <optional>
+
+// The format with the ID csv, by plans/csv/csv-in-qtzettel.md.
+class CsvDocumentFormat final : public DocumentFormat {
+  Q_DECLARE_TR_FUNCTIONS(CsvDocumentFormat)
+
+public:
+  CsvDocumentFormat() = default;
+
+  [[nodiscard]] QString id() const override;
+  [[nodiscard]] QStringList extensions() const override;
+  [[nodiscard]] qint64 factsLimit() const override;
+  [[nodiscard]] QByteArray
+  factsVersion(const FactsContext &context) const override;
+  [[nodiscard]] DocumentFacts
+  readFacts(const FactsSource &source,
+            const FactsContext &context) const override;
+  [[nodiscard]] std::optional<MergedFile>
+  merged(const FileVersions &versions) const override;
+};

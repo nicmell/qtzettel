@@ -15,6 +15,7 @@
 #include <functional>
 #include <memory>
 
+class FormatRegistry;
 struct git_repository;
 
 // A remote and its branch.
@@ -39,8 +40,12 @@ struct GitSyncOptions {
   // The author and the committer. An empty name commits as QtZettel, and an
   // empty email as qtzettel@localhost, because libgit2 refuses both.
   GitIdentity committer;
-  // The time of the commit and of the date patterns of the message.
+  // The time of the commit, of the date patterns of the message and of the
+  // names of the conflict copies.
   QDateTime now;
+  // The formats that merge the files that both sides changed. None: each file
+  // merges by lines.
+  const FormatRegistry *formats = nullptr;
 };
 
 enum class GitStage {
@@ -94,6 +99,8 @@ struct GitSyncResult {
   GitGuard guard;
   // The files of the commit of the local changes.
   QList<GitFileChange> committed;
+  // The files that a format merged, by their path after the merge.
+  QStringList merged;
   // The files that the changes of the remote changed in the folder.
   QList<GitFileChange> received;
 };

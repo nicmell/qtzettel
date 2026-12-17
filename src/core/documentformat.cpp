@@ -18,3 +18,7 @@ DocumentFormat::newFile(const NewFileRequest & /*request*/) const {
       QCoreApplication::translate("DocumentFormat", "%1 makes no new files")
           .arg(id()));
 }
+
+std::optional<MergedFile> DocumentFormat::merged(const FileVersions &) const {
+  return std::nullopt;
+}

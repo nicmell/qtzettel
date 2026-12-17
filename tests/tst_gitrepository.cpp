@@ -1,7 +1,13 @@
+#include "formatregistry.h"
 #include "gitlibrary.h"
 #include "gitrepository.h"
 #include "gittesting.h"
+#include "markdownformat.h"
 #include "testhelpers.h"
+
+#ifdef QTZETTEL_FORMAT_CSV
+#include "csvdocumentformat.h"
+#endif
 
 #include <QByteArray>
 #include <QDir>
@@ -41,12 +47,40 @@ using Owned = std::unique_ptr<T, Releaser<T, Release>>;
 
 using OwnedRepository = Owned<git_repository, git_repository_free>;
 
+// Markdown, and CSV in a build that has it.
+const FormatRegistry &syncFormats() {
+  static const FormatRegistry formats = [] {
+    FormatRegistry made;
+    // Formats with other extensions: nothing can refuse them.
+    std::ignore = made.add(std::make_unique<MarkdownFormat>());
+#ifdef QTZETTEL_FORMAT_CSV
+    std::ignore = made.add(std::make_unique<CsvDocumentFormat>());
+#endif
+    return made;
+  }();
+  return formats;
+}
+
 GitSyncOptions syncOptions() {
   return {.branch = {},
           .message = u"Sync"_s,
           .committer = {.name = u"Tester"_s, .email = u"tester@example.com"_s},
-          .now = thursdayMorning()};
+          .now = thursdayMorning(),
+          .formats = &syncFormats()};
 }
+
+// The two devices of a test, which share one history.
+struct Devices {
+  GitRepository first;
+  GitRepository second;
+};
+
+// The bytes that each device writes at `path`.
+struct Edits {
+  QString path;
+  QByteArray first;
+  QByteArray second;
+};
 
 // The files of `folder` and of its subfolders, without the ones of .git.
 QStringList filesIn(const QString &folder) {
@@ -116,6 +150,53 @@ public:
   [[nodiscard]] std::expected<GitRepository, QString>
   cloneInto(const QString &name) const {
     return GitRepository::clone({.url = url(), .branch = {}}, device(name), {});
+  }
+
+  // The first device with a.md, and `bytes` at `path` unless they are empty,
+  // synced, and a clone as the second device.
+  [[nodiscard]] std::expected<Devices, QString>
+  twoDevices(const QString &path, const QByteArray &bytes) const {
+    auto first = firstDevice();
+    if (!first) {
+      return std::unexpected(first.error());
+    }
+    if (!bytes.isEmpty()) {
+      if (!writeFile(device(u"a/"_s + path), bytes)) {
+        return std::unexpected(u"Cannot write "_s + path);
+      }
+      const auto synced = first->sync(syncOptions(), {});
+      if (!synced) {
+        return std::unexpected(synced.error().message);
+      }
+    }
+    auto second = cloneInto(u"b"_s);
+    if (!second) {
+      return std::unexpected(second.error());
+    }
+    return Devices{.first = *std::move(first), .second = *std::move(second)};
+  }
+
+  // The first device syncs its edit, then the second one syncs its edit, then
+  // the first one syncs again. Returns the sync of the second device.
+  [[nodiscard]] std::expected<GitSyncResult, QString>
+  exchange(Devices &devices, const Edits &edits) const {
+    if (!writeFile(device(u"a/"_s + edits.path), edits.first) ||
+        !writeFile(device(u"b/"_s + edits.path), edits.second)) {
+      return std::unexpected(u"Cannot write "_s + edits.path);
+    }
+    auto synced = devices.first.sync(syncOptions(), {});
+    if (!synced) {
+      return std::unexpected(synced.error().message);
+    }
+    auto merged = devices.second.sync(syncOptions(), {});
+    if (!merged) {
+      return std::unexpected(merged.error().message);
+    }
+    synced = devices.first.sync(syncOptions(), {});
+    if (!synced) {
+      return std::unexpected(synced.error().message);
+    }
+    return *std::move(merged);
   }
 
   // The files of a new clone of the remote.
@@ -237,6 +318,12 @@ private Q_SLOTS:
   void resetGoesBackToTheRemoteState();
   void syncReturnsTheChangedPaths();
   void cancelOfACloneLeavesNoFolder();
+  void syncOfTwoDevicesKeepsBothRows_data();
+  void syncOfTwoDevicesKeepsBothRows();
+  void renamedFileMergesItsRows();
+  void conflictCopyArrivesOnBothDevices_data();
+  void conflictCopyArrivesOnBothDevices();
+  void notesMergeByLines();
 
 private:
   GitLibrary m_gitLibrary;
@@ -628,6 +715,137 @@ void tst_GitRepository::cancelOfACloneLeavesNoFolder() {
   QVERIFY(reports > 0);
   QVERIFY(!cloned);
   QVERIFY(!QFileInfo::exists(remote.device(u"b"_s)));
+}
+
+void tst_GitRepository::syncOfTwoDevicesKeepsBothRows_data() {
+  QTest::addColumn<QByteArray>("ancestor");
+  QTest::addColumn<QByteArray>("first");
+  QTest::addColumn<QByteArray>("second");
+  QTest::addColumn<QByteArray>("expected");
+
+  QTest::newRow("C35: neighbor rows changed")
+      << "name,qty\napple,1\npear,2\nplum,3\n"_ba
+      << "name,qty\napple,1\npear,20\nplum,3\n"_ba
+      << "name,qty\napple,1\npear,2\nplum,30\n"_ba
+      << "name,qty\napple,1\npear,20\nplum,30\n"_ba;
+  QTest::newRow("C37: a row added on each device")
+      << "name,qty\napple,1\n"_ba << "name,qty\napple,1\npear,2\n"_ba
+      << "name,qty\napple,1\nplum,3\n"_ba
+      << "name,qty\napple,1\nplum,3\npear,2\n"_ba;
+}
+
+void tst_GitRepository::syncOfTwoDevicesKeepsBothRows() {
+  QFETCH(QByteArray, ancestor);
+  QFETCH(QByteArray, first);
+  QFETCH(QByteArray, second);
+  QFETCH(QByteArray, expected);
+  if (syncFormats().format(u"csv") == nullptr) {
+    QSKIP("This build has no CSV format");
+  }
+  const Remote remote;
+  QVERIFY(remote.isValid() && remote.make());
+  auto devices = remote.twoDevices(u"data.csv"_s, ancestor);
+  QVERIFY2(devices, errorOf(devices).constData());
+
+  const auto merged = remote.exchange(
+      *devices, {.path = u"data.csv"_s, .first = first, .second = second});
+
+  QVERIFY2(merged, errorOf(merged).constData());
+  QCOMPARE(merged->merged, QStringList{u"data.csv"_s});
+  QCOMPARE(contentOf(remote.device(u"a/data.csv"_s)), expected);
+  QCOMPARE(contentOf(remote.device(u"b/data.csv"_s)), expected);
+}
+
+void tst_GitRepository::renamedFileMergesItsRows() {
+  if (syncFormats().format(u"csv") == nullptr) {
+    QSKIP("This build has no CSV format");
+  }
+  const Remote remote;
+  QVERIFY(remote.isValid() && remote.make());
+  auto devices = remote.twoDevices(
+      u"data.csv"_s, "name,qty\napple,1\npear,2\nplum,3\nfig,4\nkiwi,5\n"_ba);
+  QVERIFY2(devices, errorOf(devices).constData());
+  QVERIFY(QFile::remove(remote.device(u"a/data.csv"_s)));
+  QVERIFY(writeFile(remote.device(u"a/table.csv"_s),
+                    "name,qty\napple,10\npear,2\nplum,3\nfig,4\nkiwi,5\n"));
+  auto synced = devices->first.sync(syncOptions(), {});
+  QVERIFY2(synced, errorOf(synced).constData());
+  QVERIFY(writeFile(remote.device(u"b/data.csv"_s),
+                    "name,qty\napple,1\npear,20\nplum,3\nfig,4\nkiwi,5\n"));
+
+  synced = devices->second.sync(syncOptions(), {});
+  QVERIFY2(synced, errorOf(synced).constData());
+  synced = devices->first.sync(syncOptions(), {});
+  QVERIFY2(synced, errorOf(synced).constData());
+
+  const QStringList folders{u"a"_s, u"b"_s};
+  for (const QString &folder : folders) {
+    QCOMPARE(filesIn(remote.device(folder)),
+             (QStringList{u"a.md"_s, u"table.csv"_s}));
+    QCOMPARE(contentOf(remote.device(folder + u"/table.csv"_s)),
+             "name,qty\napple,10\npear,20\nplum,3\nfig,4\nkiwi,5\n");
+  }
+}
+
+void tst_GitRepository::conflictCopyArrivesOnBothDevices_data() {
+  QTest::addColumn<QByteArray>("ancestor");
+  QTest::addColumn<QByteArray>("first");
+  QTest::addColumn<QByteArray>("second");
+
+  QTest::newRow("C38: a changed cell and a deleted column")
+      << "a,b,c\n1,2,3\n4,5,6\n"_ba << "a,b,c\n1,9,3\n4,5,6\n"_ba
+      << "a,c\n1,3\n4,6\n"_ba;
+  QTest::newRow("C48: a file that both devices added")
+      << QByteArray() << "x,y\n1,2\n"_ba << "x,y\n3,4\n"_ba;
+}
+
+void tst_GitRepository::conflictCopyArrivesOnBothDevices() {
+  QFETCH(QByteArray, ancestor);
+  QFETCH(QByteArray, first);
+  QFETCH(QByteArray, second);
+  if (syncFormats().format(u"csv") == nullptr) {
+    QSKIP("This build has no CSV format");
+  }
+  const Remote remote;
+  QVERIFY(remote.isValid() && remote.make());
+  auto devices = remote.twoDevices(u"data.csv"_s, ancestor);
+  QVERIFY2(devices, errorOf(devices).constData());
+
+  const auto merged = remote.exchange(
+      *devices, {.path = u"data.csv"_s, .first = first, .second = second});
+
+  QVERIFY2(merged, errorOf(merged).constData());
+  const QString copy = u"data (conflict 2026-03-05 091500).csv"_s;
+  const QStringList folders{u"a"_s, u"b"_s};
+  for (const QString &folder : folders) {
+    QCOMPARE(filesIn(remote.device(folder)),
+             (QStringList{u"a.md"_s, copy, u"data.csv"_s}));
+    QCOMPARE(contentOf(remote.device(folder + u"/data.csv"_s)), second);
+    QCOMPARE(contentOf(remote.device(folder + u'/' + copy)), first);
+  }
+}
+
+void tst_GitRepository::notesMergeByLines() {
+  const Remote remote;
+  QVERIFY(remote.isValid() && remote.make());
+  auto devices =
+      remote.twoDevices(u"x.md"_s, "one\ntwo\nthree\nfour\nfive\n"_ba);
+  QVERIFY2(devices, errorOf(devices).constData());
+
+  const auto merged =
+      remote.exchange(*devices, {.path = u"x.md"_s,
+                                 .first = "ONE\ntwo\nthree\nfour\nfive\n"_ba,
+                                 .second = "one\ntwo\nthree\nfour\nFIVE\n"_ba});
+
+  QVERIFY2(merged, errorOf(merged).constData());
+  QVERIFY(merged->merged.isEmpty());
+  const QStringList folders{u"a"_s, u"b"_s};
+  for (const QString &folder : folders) {
+    QCOMPARE(filesIn(remote.device(folder)),
+             (QStringList{u"a.md"_s, u"x.md"_s}));
+    QCOMPARE(contentOf(remote.device(folder + u"/x.md"_s)),
+             "ONE\ntwo\nthree\nfour\nFIVE\n");
+  }
 }
 
 QTEST_GUILESS_MAIN(tst_GitRepository)

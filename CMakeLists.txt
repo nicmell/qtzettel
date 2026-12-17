@@ -116,6 +116,7 @@ add_subdirectory(src/core)
 add_subdirectory(src/base)
 add_subdirectory(src/formats/markdown)
 add_subdirectory(src/shell)
+add_subdirectory(src/formats/csv)
 add_subdirectory(src/app)
 add_subdirectory(tests)
 
