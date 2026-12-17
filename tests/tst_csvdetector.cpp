@@ -106,6 +106,23 @@ void tst_CsvDetector::detectsTheFormat_data() {
       << QList<QStringList>{{u"a"_s, u"b"_s},
                             {u"1"_s, u"2"_s, u"3"_s},
                             {u"4"_s, u"5"_s, u"6"_s}};
+  QTest::newRow("C40: a longer record adds its fields")
+      << "a\nb,c,d\ne,f,g"_ba
+      << CsvFormat{.encoding = CsvEncoding::Utf8,
+                   .separator = CsvSeparator::Comma,
+                   .quotes = CsvQuotes::Doubled,
+                   .decimal = CsvDecimal::Point,
+                   .header = CsvHeader::Off}
+      << QList<QStringList>{
+             {u"a"_s}, {u"b"_s, u"c"_s, u"d"_s}, {u"e"_s, u"f"_s, u"g"_s}};
+  QTest::newRow("C40: equal records of one field add nothing")
+      << "a,b\nc\nd"_ba
+      << CsvFormat{.encoding = CsvEncoding::Utf8,
+                   .separator = CsvSeparator::Comma,
+                   .quotes = CsvQuotes::Doubled,
+                   .decimal = CsvDecimal::Point,
+                   .header = CsvHeader::Off}
+      << QList<QStringList>{{u"a"_s, u"b"_s}, {u"c"_s}, {u"d"_s}};
 }
 
 void tst_CsvDetector::detectsTheFormat() {
