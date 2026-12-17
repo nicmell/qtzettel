@@ -69,6 +69,17 @@ Item {
         grid.dropRequested();
     }
 
+    // GRID-08: the tooltip of a cell that cuts its text, over `item`.
+    function showTip(item: Item, text: string, shown: bool) {
+        if (shown) {
+            cellTip.parent = item;
+            cellTip.text = text;
+            cellTip.visible = true;
+        } else if (cellTip.parent === item) {
+            cellTip.visible = false;
+        }
+    }
+
     objectName: "csvGrid"
 
     Connections {
@@ -258,12 +269,8 @@ Item {
 
             // GRID-08
             HoverHandler {
-                id: hover
+                onHoveredChanged: grid.showTip(cell, cell.value, hovered && cell.textCut)
             }
-
-            ToolTip.text: cell.value
-            ToolTip.visible: hover.hovered && cell.textCut
-            ToolTip.delay: 500
 
             TapHandler {
                 acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
@@ -300,6 +307,22 @@ Item {
                 onCommitted: (rows, columns) => grid.commitRequested(rows, columns)
                 onDropped: grid.dropRequested()
             }
+        }
+    }
+
+    // The ToolTip of QtUiLib shows its text as rich text when it looks like
+    // markup.
+    ToolTip {
+        id: cellTip
+
+        delay: 500
+
+        contentItem: Text {
+            text: cellTip.text
+            textFormat: Text.PlainText
+            font: cellTip.font
+            color: grid.components.applicationWindow.toolTipText
+            wrapMode: Text.Wrap
         }
     }
 

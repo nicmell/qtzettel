@@ -93,6 +93,7 @@ private Q_SLOTS:
   void init();
   void escapeDropsTheText();
   void valueWithMarkupShowsAsText();
+  void tooltipShowsMarkupAsText();
   void errorLeavesTheBarActive();
 };
 
@@ -196,6 +197,38 @@ void tst_CsvView::errorLeavesTheBarActive() {
   QVERIFY(QMetaObject::invokeMethod(quotes, "activated", noQuotes));
 
   QTRY_VERIFY(session->error().isEmpty());
+}
+
+void tst_CsvView::tooltipShowsMarkupAsText() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  // 12 empty elements and 20 letters: wider than the widest column, and
+  // narrower than the window.
+  const QByteArray value =
+      QByteArray("<s></s>").repeated(12) + QByteArray(20, 'x');
+  QVERIFY(data.put(*repository, u"table.csv"_s, "a,b\n" + value + ",2\n"));
+  App app(data);
+  QQuickWindow *window = openTable(app, u"table.csv"_s);
+  QVERIFY(window);
+  const QQuickItem *cell = delegateAt(window, u"csvCell"_s, 0, 0);
+  QVERIFY(cell);
+
+  QTest::mouseMove(window,
+                   cell->mapToScene(cell->boundingRect().center()).toPoint());
+
+  QQuickItem *tip = nullptr;
+  QVERIFY(QTest::qWaitFor([window, &tip] {
+    const QList<QQuickItem *> items = visibleTree(window->contentItem());
+    const auto found = std::ranges::find_if(items, [](const QQuickItem *item) {
+      return item->objectName() != u"csvCellText"_s &&
+             item->property("text").toString().startsWith(u"<s></s>");
+    });
+    tip = found == items.end() ? nullptr : *found;
+    return tip != nullptr;
+  }));
+  QVERIFY(showsPlainText(tip));
 }
 
 QTEST_MAIN(tst_CsvView)
