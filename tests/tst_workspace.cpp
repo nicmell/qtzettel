@@ -120,7 +120,7 @@ namespace {
 // Waits until the worker did each task that came before this call, and the
 // main thread took their answers.
 bool workerIsIdle(Workspace &workspace) {
-  QSignalSpy refreshed(&workspace, &Workspace::notesChanged);
+  QSignalSpy refreshed(&workspace, &Workspace::documentsChanged);
   workspace.refresh();
   return refreshed.wait();
 }
@@ -226,13 +226,13 @@ void tst_Workspace::renameOfAFolderKeepsTheOpenNote() {
   QVERIFY(data.put(*repository, u"Projects/plan.md"_s, "# Plan\n\nSteps\n"));
   Session session(data);
   QTRY_COMPARE(pathsOf(session.notes()), QStringList{u"Projects"_s});
-  session.workspace().setNotePath(u"Projects/plan.md"_s);
-  QTRY_COMPARE(session.workspace().notePath(), u"Projects/plan.md"_s);
+  session.workspace().setDocumentPath(u"Projects/plan.md"_s);
+  QTRY_COMPARE(session.workspace().documentPath(), u"Projects/plan.md"_s);
 
   session.notes().rename(u"Projects"_s, u"Work"_s);
 
   QTRY_COMPARE(pathsOf(session.notes()), QStringList{u"Work"_s});
-  QCOMPARE(session.workspace().notePath(), u"Work/plan.md"_s);
+  QCOMPARE(session.workspace().documentPath(), u"Work/plan.md"_s);
   QCOMPARE(session.workspace().noteText(), u"# Plan\n\nSteps\n"_s);
 }
 
@@ -281,13 +281,13 @@ void tst_Workspace::newNoteOpensInThePane() {
   QVERIFY(data.put(*repository, u"old.md"_s, "# Old\n"));
   Session session(data);
   QTRY_COMPARE(session.notes().rowCount(), 1);
-  session.workspace().setNotePath(u"old.md"_s);
-  QTRY_COMPARE(session.workspace().notePath(), u"old.md"_s);
+  session.workspace().setDocumentPath(u"old.md"_s);
+  QTRY_COMPARE(session.workspace().documentPath(), u"old.md"_s);
 
   session.notes().createNote(u"Fresh"_s);
 
-  QTRY_COMPARE(session.workspace().notePath(), u"Fresh.md"_s);
-  QCOMPARE(session.workspace().noteTitle(), u"Fresh"_s);
+  QTRY_COMPARE(session.workspace().documentPath(), u"Fresh.md"_s);
+  QCOMPARE(session.workspace().documentTitle(), u"Fresh"_s);
 }
 
 void tst_Workspace::destinationPickerLeavesOutTheSourceFolder() {
@@ -630,11 +630,11 @@ void tst_Workspace::closeDuringAReadKeepsTheNoteClosed() {
   Session session(data);
   QTRY_COMPARE(session.notes().rowCount(), 1);
 
-  session.workspace().setNotePath(u"a.md"_s);
-  session.workspace().setNotePath(QString());
+  session.workspace().setDocumentPath(u"a.md"_s);
+  session.workspace().setDocumentPath(QString());
 
   QVERIFY(workerIsIdle(session.workspace()));
-  QCOMPARE(session.workspace().notePath(), QString());
+  QCOMPARE(session.workspace().documentPath(), QString());
 }
 
 void tst_Workspace::renameUpdatesTheIndexWhenTheLocalStateFails() {
@@ -647,8 +647,8 @@ void tst_Workspace::renameUpdatesTheIndexWhenTheLocalStateFails() {
   QSignalSpy failures(&session.workspace(), &Workspace::failed);
   QTRY_COMPARE(session.notes().rowCount(), 1);
   // An open gives the note a row in the local state.
-  session.workspace().setNotePath(u"note.md"_s);
-  QTRY_COMPARE(session.workspace().notePath(), u"note.md"_s);
+  session.workspace().setDocumentPath(u"note.md"_s);
+  QTRY_COMPARE(session.workspace().documentPath(), u"note.md"_s);
   // SQLite cannot write its journal in a folder that is read-only.
   const PermissionChange readOnly(QDir(data.path()).filePath(u"state"_s),
                                   QFileDevice::ReadOwner |
@@ -671,8 +671,8 @@ void tst_Workspace::startWithTheLastNoteGoneShowsNoError() {
   {
     Workspace earlier(data.path(), noteFormats(), thursdayMorning);
     QTRY_VERIFY(!earlier.repositoryId().isEmpty());
-    earlier.setNotePath(u"a.md"_s);
-    QTRY_COMPARE(earlier.notePath(), u"a.md"_s);
+    earlier.setDocumentPath(u"a.md"_s);
+    QTRY_COMPARE(earlier.documentPath(), u"a.md"_s);
   }
   QVERIFY(QFile::remove(data.filePath(*repository, u"a.md"_s)));
 
@@ -682,7 +682,7 @@ void tst_Workspace::startWithTheLastNoteGoneShowsNoError() {
   QTRY_VERIFY(!workspace.repositoryId().isEmpty());
   QVERIFY(workerIsIdle(workspace));
   QCOMPARE(failures.count(), 0);
-  QCOMPARE(workspace.notePath(), QString());
+  QCOMPARE(workspace.documentPath(), QString());
 }
 
 void tst_Workspace::refreshClosesANoteThatWentAway() {
@@ -693,13 +693,13 @@ void tst_Workspace::refreshClosesANoteThatWentAway() {
   QVERIFY(data.put(*repository, u"a.md"_s, "# A\n"));
   Session session(data);
   QTRY_COMPARE(session.notes().rowCount(), 1);
-  session.workspace().setNotePath(u"a.md"_s);
-  QTRY_COMPARE(session.workspace().notePath(), u"a.md"_s);
+  session.workspace().setDocumentPath(u"a.md"_s);
+  QTRY_COMPARE(session.workspace().documentPath(), u"a.md"_s);
   QVERIFY(QFile::remove(data.filePath(*repository, u"a.md"_s)));
 
   session.workspace().refresh();
 
-  QTRY_COMPARE(session.workspace().notePath(), QString());
+  QTRY_COMPARE(session.workspace().documentPath(), QString());
 }
 
 QTEST_GUILESS_MAIN(tst_Workspace)

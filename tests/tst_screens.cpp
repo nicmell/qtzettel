@@ -157,10 +157,10 @@ bool openNote(Screen screen, const QString &path) {
           [&workspace] { return !workspace.repositoryId().isEmpty(); })) {
     return false;
   }
-  workspace.setNotePath(path);
+  workspace.setDocumentPath(path);
   auto *view = named(screen, u"markdownView"_s);
   return view != nullptr && QTest::qWaitFor([&workspace, view, &path] {
-           return workspace.notePath() == path &&
+           return workspace.documentPath() == path &&
                   view->property("count").toInt() > 0;
          });
 }

@@ -20,14 +20,14 @@ void OpenNote::setWorkspace(Workspace *workspace) {
   }
   m_workspace = workspace;
   if (m_workspace) {
-    connect(m_workspace, &Workspace::noteChanged, this, &OpenNote::changed);
+    connect(m_workspace, &Workspace::documentChanged, this, &OpenNote::changed);
   }
   Q_EMIT workspaceChanged();
   Q_EMIT changed();
 }
 
 QString OpenNote::path() const {
-  return m_workspace ? m_workspace->notePath() : QString();
+  return m_workspace ? m_workspace->documentPath() : QString();
 }
 
 QString OpenNote::noteId() const { return metadata().noteId; }

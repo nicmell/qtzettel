@@ -509,8 +509,8 @@ void tst_SyncService::changedEditorIsSavedBeforeTheCommit() {
   Workspace workspace(remote.data().path(), noteFormats(), thursdayMorning);
   QTRY_VERIFY(!workspace.repositoryId().isEmpty());
   Editing editing(workspace, remote.data());
-  workspace.setNotePath(u"note.md"_s);
-  QTRY_COMPARE(workspace.notePath(), u"note.md"_s);
+  workspace.setDocumentPath(u"note.md"_s);
+  QTRY_COMPARE(workspace.documentPath(), u"note.md"_s);
   editing.activate();
   QTRY_COMPARE(editing.shown(), u"# note.md\n"_s);
   QVERIFY(editing.type(0, u"mine "_s));
@@ -545,8 +545,8 @@ void tst_SyncService::saveStartsTheSync() {
   QTRY_VERIFY(stored.isFinished());
   QVERIFY2(stored.result(), errorOf(stored.result()).constData());
   Editing editing(workspace, remote.data());
-  workspace.setNotePath(u"note.md"_s);
-  QTRY_COMPARE(workspace.notePath(), u"note.md"_s);
+  workspace.setDocumentPath(u"note.md"_s);
+  QTRY_COMPARE(workspace.documentPath(), u"note.md"_s);
   editing.activate();
   QTRY_COMPARE(editing.shown(), u"# note.md\n"_s);
   QVERIFY(editing.type(0, u"mine "_s));

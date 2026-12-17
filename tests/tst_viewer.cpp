@@ -51,9 +51,9 @@ public:
             [this] { return !m_workspace.repositoryId().isEmpty(); })) {
       return false;
     }
-    m_workspace.setNotePath(path);
+    m_workspace.setDocumentPath(path);
     return QTest::qWaitFor(
-        [this, &path] { return m_workspace.notePath() == path; });
+        [this, &path] { return m_workspace.documentPath() == path; });
   }
 
   [[nodiscard]] QString textAt(int row) const {
@@ -290,7 +290,7 @@ void tst_Viewer::outsideLinkLeavesTheApp() {
 
   QTRY_COMPARE(catcher.urls(),
                QList<QUrl>{QUrl(u"https://example.com/page"_s)});
-  QCOMPARE(viewer.workspace().notePath(), u"note.md"_s);
+  QCOMPARE(viewer.workspace().documentPath(), u"note.md"_s);
 }
 
 void tst_Viewer::listValueShowsInAVariable() {
@@ -397,7 +397,7 @@ void tst_Viewer::openCountGoesUpOnceForEachOpen() {
   Viewer viewer(data);
   QVERIFY(viewer.open(u"a.md"_s));
   QCOMPARE(shownText(viewer.textAt(0)), u"1"_s);
-  QSignalSpy renders(&viewer.workspace(), &Workspace::noteChanged);
+  QSignalSpy renders(&viewer.workspace(), &Workspace::documentChanged);
 
   viewer.workspace().refresh();
 

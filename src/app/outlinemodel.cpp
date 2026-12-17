@@ -13,7 +13,8 @@ void OutlineModel::setWorkspace(Workspace *workspace) {
   }
   m_workspace = workspace;
   if (m_workspace) {
-    connect(m_workspace, &Workspace::noteChanged, this, &OutlineModel::load);
+    connect(m_workspace, &Workspace::documentChanged, this,
+            &OutlineModel::load);
   }
   Q_EMIT workspaceChanged();
   load();

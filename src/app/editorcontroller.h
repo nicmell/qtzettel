@@ -141,7 +141,7 @@ private:
   // The note in the editor, and what its file holds as far as the editor
   // knows.
   struct HeldNote {
-    // Workspace::noteLoad() of the note, or -1 for none.
+    // Workspace::documentLoad() of the note, or -1 for none.
     int load = -1;
     QUuid repository;
     QString path;

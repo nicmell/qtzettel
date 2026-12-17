@@ -106,7 +106,7 @@ Page {
                 objectName: "noteTitle"
                 variant: Label.Heading5
                 elide: Label.ElideRight
-                text: pane.workspace.noteTitle
+                text: pane.workspace.documentTitle
                 textFormat: Text.PlainText
                 Layout.fillWidth: true
             }
@@ -122,7 +122,7 @@ Page {
             // NOTE-02
             BarButton {
                 objectName: "editButton"
-                enabled: pane.workspace.notePath !== ""
+                enabled: pane.workspace.documentPath !== ""
                 text: editor.active ? qsTr("View mode") : qsTr("Edit mode")
                 icon.source: editor.active ? "icons/eye.svg" : "icons/pencil-simple.svg"
                 onClicked: pane.setEditing(!editor.active)
@@ -132,7 +132,7 @@ Page {
             BarButton {
                 objectName: "findButton"
                 visible: !editor.active && !pane.narrow
-                enabled: pane.workspace.notePath !== ""
+                enabled: pane.workspace.documentPath !== ""
                 text: qsTr("Find in the note")
                 icon.source: "icons/magnifying-glass.svg"
                 onClicked: pane.openFind()
@@ -141,7 +141,7 @@ Page {
             BarButton {
                 objectName: "infoButton"
                 visible: !pane.narrow
-                enabled: pane.workspace.notePath !== ""
+                enabled: pane.workspace.documentPath !== ""
                 text: qsTr("Note information")
                 icon.source: "icons/info.svg"
                 onClicked: infoDialog.open()
@@ -157,7 +157,7 @@ Page {
 
             BarButton {
                 objectName: "noteMenuButton"
-                enabled: pane.workspace.notePath !== ""
+                enabled: pane.workspace.documentPath !== ""
                 text: qsTr("More")
                 icon.source: "icons/dots-three-vertical.svg"
                 onClicked: noteMenu.open()
@@ -223,20 +223,20 @@ Page {
 
         objectName: "noteDeleteDialog"
         title: qsTr("Delete the note")
-        text: qsTr("Move %1 to the recycle bin?").arg(pane.workspace.noteTitle)
+        text: qsTr("Move %1 to the recycle bin?").arg(pane.workspace.documentTitle)
         acceptText: qsTr("Delete")
         onAccepted: openNote.moveToBin()
     }
 
     Shortcut {
         sequences: [StandardKey.Find]
-        enabled: pane.visible && pane.workspace.notePath !== "" && !editor.active
+        enabled: pane.visible && pane.workspace.documentPath !== "" && !editor.active
         onActivated: pane.openFind()
     }
 
     ColumnLayout {
         anchors.fill: parent
-        visible: pane.workspace.notePath !== ""
+        visible: pane.workspace.documentPath !== ""
         spacing: 0
 
         ToolBar {
@@ -376,7 +376,7 @@ Page {
 
     Label {
         anchors.centerIn: parent
-        visible: pane.workspace.notePath === ""
+        visible: pane.workspace.documentPath === ""
         text: qsTr("No note is open")
         color: pane.maps.colors.text.colorTextSecondary
     }

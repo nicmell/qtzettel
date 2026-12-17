@@ -53,9 +53,9 @@ public:
             [this] { return !m_workspace.repositoryId().isEmpty(); })) {
       return false;
     }
-    m_workspace.setNotePath(path);
+    m_workspace.setDocumentPath(path);
     if (!QTest::qWaitFor(
-            [this, &path] { return m_workspace.notePath() == path; })) {
+            [this, &path] { return m_workspace.documentPath() == path; })) {
       return false;
     }
     m_controller.setActive(true);
@@ -293,9 +293,9 @@ void tst_EditorController::openWithoutAChangeWritesNothing() {
   QVERIFY(editing.open(u"note.md"_s));
   QTRY_COMPARE(editing.shown(), u"first\n"_s);
 
-  editing.workspace().setNotePath({});
+  editing.workspace().setDocumentPath({});
 
-  QTRY_VERIFY(editing.workspace().notePath().isEmpty());
+  QTRY_VERIFY(editing.workspace().documentPath().isEmpty());
   QVERIFY(workerIsIdle(editing.workspace()));
   QCOMPARE(QFileInfo(data.filePath(*repository, u"note.md"_s)).lastModified(),
            written);
@@ -376,7 +376,7 @@ void tst_EditorController::textTypedDuringAConflictingSaveIsSaved() {
   QVERIFY(editing.type(0, u"more "_s));
   QTRY_COMPARE(editing.controller().state(), EditorController::State::Conflict);
 
-  editing.workspace().setNotePath({});
+  editing.workspace().setDocumentPath({});
 
   QVERIFY(workerIsIdle(editing.workspace()));
   const QStringList copies = conflictCopiesIn(data, *repository);
@@ -428,7 +428,7 @@ void tst_EditorController::textTypedBeforeARenameGoesToTheNewName() {
 
   editing.workspace().rename({.path = u"note.md"_s, .newName = u"renamed"_s});
 
-  QTRY_COMPARE(editing.workspace().notePath(), u"renamed.md"_s);
+  QTRY_COMPARE(editing.workspace().documentPath(), u"renamed.md"_s);
   QVERIFY(workerIsIdle(editing.workspace()));
   QCOMPARE(contentOf(data.filePath(*repository, u"renamed.md"_s)),
            "typed first\n"_ba);
@@ -454,7 +454,7 @@ void tst_EditorController::textTypedBeforeAMoveGoesWithTheNote() {
                                 .folder = u"Done"_s,
                                 .mode = Transfer::Mode::Move});
 
-  QTRY_COMPARE(editing.workspace().notePath(), u"Done/note.md"_s);
+  QTRY_COMPARE(editing.workspace().documentPath(), u"Done/note.md"_s);
   QVERIFY(workerIsIdle(editing.workspace()));
   QCOMPARE(contentOf(data.filePath(*repository, u"Done/note.md"_s)),
            "typed first\n"_ba);
@@ -480,9 +480,9 @@ void tst_EditorController::conflictCopyOfALeftNoteShowsAMessage() {
   QTRY_COMPARE(editing.workspace().noteText(), u"theirs\n"_s);
   QSignalSpy messages(&editing.controller(), &EditorController::notified);
 
-  editing.workspace().setNotePath(u"other.md"_s);
+  editing.workspace().setDocumentPath(u"other.md"_s);
 
-  QTRY_COMPARE(editing.workspace().notePath(), u"other.md"_s);
+  QTRY_COMPARE(editing.workspace().documentPath(), u"other.md"_s);
   QVERIFY(workerIsIdle(editing.workspace()));
   const QStringList copies = conflictCopiesIn(data, *repository);
   QCOMPARE(copies.size(), 1);

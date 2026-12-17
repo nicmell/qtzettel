@@ -46,9 +46,9 @@ public:
             [this] { return !m_workspace.repositoryId().isEmpty(); })) {
       return false;
     }
-    m_workspace.setNotePath(path);
+    m_workspace.setDocumentPath(path);
     return QTest::qWaitFor(
-        [this, &path] { return m_workspace.notePath() == path; });
+        [this, &path] { return m_workspace.documentPath() == path; });
   }
 
   [[nodiscard]] QVariant at(int row, int role) const {

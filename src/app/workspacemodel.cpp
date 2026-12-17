@@ -23,11 +23,11 @@ void WorkspaceModel::setWorkspace(Workspace *workspace) {
               &WorkspaceModel::load);
     }
     if (m_reloads.testFlag(Reload::Notes)) {
-      connect(m_workspace, &Workspace::notesChanged, this,
+      connect(m_workspace, &Workspace::documentsChanged, this,
               &WorkspaceModel::load);
     }
     if (m_reloads.testFlag(Reload::Note)) {
-      connect(m_workspace, &Workspace::noteChanged, this,
+      connect(m_workspace, &Workspace::documentChanged, this,
               &WorkspaceModel::load);
     }
     if (m_reloads.testFlag(Reload::Bin)) {

@@ -255,8 +255,8 @@ private:
 
   QPointer<Workspace> m_workspace;
   QPointer<AppConfiguration> m_configuration;
-  // The Workspace::noteLoad() of the rows.
-  int m_noteLoad = -1;
+  // The Workspace::documentLoad() of the rows.
+  int m_documentLoad = -1;
   bool m_shown = true;
   // True when the rows wait for the view to show.
   bool m_stale = false;

@@ -79,9 +79,10 @@ SyncController::SyncController(Workspace *workspace, SyncService *service,
           &SyncController::changed);
   connect(m_workspace, &Workspace::refreshRequested, this,
           [this] { m_service->request(current(), SyncTrigger::Refresh); });
-  connect(m_workspace, &Workspace::noteSaved, this, [this](QUuid repository) {
-    m_service->request(repository, SyncTrigger::Save);
-  });
+  connect(m_workspace, &Workspace::documentSaved, this,
+          [this](QUuid repository) {
+            m_service->request(repository, SyncTrigger::Save);
+          });
   connect(m_service, &SyncService::stateChanged, this,
           [this](QUuid repository) {
             if (repository != current()) {

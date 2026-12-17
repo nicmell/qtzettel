@@ -8,7 +8,7 @@ int NoteLinkModel::count() const { return static_cast<int>(m_notes.size()); }
 
 void NoteLinkModel::open(int row) {
   if (workspace() != nullptr && row >= 0 && row < m_notes.size()) {
-    workspace()->setNotePath(m_notes.at(row).path);
+    workspace()->setDocumentPath(m_notes.at(row).path);
   }
 }
 
@@ -80,5 +80,5 @@ BacklinkModel::BacklinkModel(QObject *parent) : NoteLinkModel(parent) {}
 
 QFuture<std::expected<QList<IndexedDocument>, QString>>
 BacklinkModel::fetch(Workspace &workspace) {
-  return workspace.backlinks(workspace.notePath());
+  return workspace.backlinks(workspace.documentPath());
 }

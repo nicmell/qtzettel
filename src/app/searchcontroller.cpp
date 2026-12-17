@@ -136,7 +136,7 @@ void SearchController::removeAttribute() {
 void SearchController::openResult(int row) {
   const QString path = m_results.pathAt(row);
   if (workspace() != nullptr && !path.isEmpty()) {
-    workspace()->setNotePath(path);
+    workspace()->setDocumentPath(path);
   }
 }
 

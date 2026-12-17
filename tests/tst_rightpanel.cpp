@@ -34,9 +34,9 @@ public:
             [this] { return !m_workspace.repositoryId().isEmpty(); })) {
       return false;
     }
-    m_workspace.setNotePath(path);
+    m_workspace.setDocumentPath(path);
     return QTest::qWaitFor(
-        [this, &path] { return m_workspace.notePath() == path; });
+        [this, &path] { return m_workspace.documentPath() == path; });
   }
 
 private:
@@ -88,7 +88,7 @@ void tst_RightPanel::backlinksFollowARename() {
 
   panel.note().rename(u"a2"_s);
 
-  QTRY_COMPARE(panel.workspace().notePath(), u"a2.md"_s);
+  QTRY_COMPARE(panel.workspace().documentPath(), u"a2.md"_s);
   QTRY_COMPARE(columnOf(panel.backlinks(), NoteLinkModel::PathRole),
                QStringList{u"c.md"_s});
 }

@@ -1021,7 +1021,7 @@ void Workspace::setRepositoryId(const QString &id) {
   if (repository == m_repository.id) {
     return;
   }
-  Q_EMIT aboutToChangeNote();
+  Q_EMIT aboutToChangeDocument();
   onWorker(m_pool, *m_state, [repository](WorkerState &state) {
     const auto found = repositoryWithId(state, repository);
     return found ? switchOn(state, *found) : viewOf(state, found.error());
@@ -1166,7 +1166,7 @@ std::expected<void, QString> Workspace::showAndReport(const WorkerView &shown) {
 }
 
 QFuture<void> Workspace::beforeSync(QUuid) {
-  Q_EMIT aboutToChangeNote();
+  Q_EMIT aboutToChangeDocument();
   return onWorker(m_pool, *m_state, [](const WorkerState &) {});
 }
 
@@ -1201,15 +1201,15 @@ void Workspace::setFolder(const QString &folder) {
   Q_EMIT folderChanged();
 }
 
-QString Workspace::notePath() const { return m_note.path; }
+QString Workspace::documentPath() const { return m_note.path; }
 
-void Workspace::setNotePath(const QString &path) {
-  Q_EMIT aboutToChangeNote();
+void Workspace::setDocumentPath(const QString &path) {
+  Q_EMIT aboutToChangeDocument();
   if (path.isEmpty()) {
     closeNote();
     return;
   }
-  const int request = ++m_noteRequest;
+  const int request = ++m_documentRequest;
   onWorker(m_pool, *m_state,
            [path](WorkerState &state) -> std::expected<NoteContent, QString> {
              auto note = readOn(state, path);
@@ -1221,30 +1221,30 @@ void Workspace::setNotePath(const QString &path) {
            })
       .then(this,
             [this, request](const std::expected<NoteContent, QString> &note) {
-              if (request != m_noteRequest) {
+              if (request != m_documentRequest) {
                 return;
               }
               if (!note) {
                 Q_EMIT failed(note.error());
                 return;
               }
-              m_noteLoad = request;
+              m_documentLoad = request;
               showNote(*note);
             });
 }
 
-QString Workspace::noteTitle() const { return m_note.metadata.title; }
+QString Workspace::documentTitle() const { return m_note.metadata.title; }
 
 QString Workspace::noteText() const { return m_note.text; }
 
 const NoteContent &Workspace::note() const { return m_note; }
 
-int Workspace::noteLoad() const { return m_noteLoad; }
+int Workspace::documentLoad() const { return m_documentLoad; }
 
 QDateTime Workspace::now() const { return m_clock(); }
 
 void Workspace::toggleTask(int line) {
-  Q_EMIT aboutToChangeNote();
+  Q_EMIT aboutToChangeDocument();
   onWorker(m_pool, *m_state,
            [shown = NoteRead{.path = m_note.path,
                              .text = m_note.text,
@@ -1253,7 +1253,7 @@ void Workspace::toggleTask(int line) {
             line](WorkerState &state) { return toggleOn(state, shown, line); })
       .then(this, [this, path = m_note.path](
                       const std::expected<NoteContent, QString> &note) {
-        Q_EMIT notesChanged();
+        Q_EMIT documentsChanged();
         if (!note) {
           Q_EMIT failed(note.error());
           if (path == m_note.path) {
@@ -1271,16 +1271,16 @@ QFuture<std::expected<std::variant<FileStamp, ConflictCopy>, QString>>
 Workspace::saveNote(const NoteEdit &edit) {
   return onWorker(m_pool, *m_state,
                   [edit](WorkerState &state) { return saveOn(state, edit); })
-      .then(this, [this, request = m_noteRequest,
+      .then(this, [this, request = m_documentRequest,
                    repository = edit.repository](EditorSaveDone done) {
-        Q_EMIT notesChanged();
+        Q_EMIT documentsChanged();
         if (done.saved) {
-          Q_EMIT noteSaved(repository);
+          Q_EMIT documentSaved(repository);
         }
         if (!done.error.isEmpty()) {
           Q_EMIT failed(done.error);
         }
-        if (done.note && request == m_noteRequest &&
+        if (done.note && request == m_documentRequest &&
             done.note->path == m_note.path) {
           showNote(*done.note);
         }
@@ -1371,7 +1371,7 @@ Workspace::addNote(const NewNote &note, const std::optional<QString> &text) {
                return *std::move(path);
              })
       .then(this, [this](std::expected<QString, QString> path) {
-        Q_EMIT notesChanged();
+        Q_EMIT documentsChanged();
         return path;
       });
 }
@@ -1408,7 +1408,7 @@ void Workspace::makeFolder(const QString &name) {
 }
 
 void Workspace::rename(const Renaming &renaming) {
-  Q_EMIT aboutToChangeNote();
+  Q_EMIT aboutToChangeDocument();
   onWorker(m_pool, *m_state, [renaming](WorkerState &state) {
     return renameOn(state, renaming);
   }).then(this, [this](const std::expected<NotesChange, QString> &change) {
@@ -1417,7 +1417,7 @@ void Workspace::rename(const Renaming &renaming) {
 }
 
 void Workspace::moveToBin(const QStringList &paths) {
-  Q_EMIT aboutToChangeNote();
+  Q_EMIT aboutToChangeDocument();
   onWorker(m_pool, *m_state, [paths](WorkerState &state) {
     return binOn(state, paths);
   }).then(this, [this](const std::expected<NotesChange, QString> &change) {
@@ -1427,7 +1427,7 @@ void Workspace::moveToBin(const QStringList &paths) {
 
 void Workspace::changeFrontmatter(const QStringList &paths,
                                   const FrontmatterChange &change) {
-  Q_EMIT aboutToChangeNote();
+  Q_EMIT aboutToChangeDocument();
   onWorker(m_pool, *m_state, [paths, change](WorkerState &state) {
     return changeAllOn(state, paths, change);
   }).then(this, [this](const std::expected<NotesChange, QString> &result) {
@@ -1436,7 +1436,7 @@ void Workspace::changeFrontmatter(const QStringList &paths,
 }
 
 void Workspace::transfer(const Transfer &transfer) {
-  Q_EMIT aboutToChangeNote();
+  Q_EMIT aboutToChangeDocument();
   onWorker(m_pool, *m_state, [transfer](WorkerState &state) {
     return transferOn(state, transfer);
   }).then(this, [this](const std::expected<NotesChange, QString> &change) {
@@ -1633,13 +1633,13 @@ void Workspace::start() {
 
 void Workspace::showNote(const NoteContent &note) {
   m_note = note;
-  Q_EMIT noteChanged();
+  Q_EMIT documentChanged();
 }
 
 void Workspace::closeNote() {
-  ++m_noteRequest;
+  ++m_documentRequest;
   if (!m_note.path.isEmpty()) {
-    m_noteLoad = m_noteRequest;
+    m_documentLoad = m_documentRequest;
     showNote({});
   }
 }
@@ -1675,7 +1675,7 @@ void Workspace::reloadNote(const QString &path) {
 }
 
 void Workspace::finish(const std::expected<NotesChange, QString> &change) {
-  Q_EMIT notesChanged();
+  Q_EMIT documentsChanged();
   Q_EMIT binChanged();
   if (!change) {
     Q_EMIT failed(change.error());
@@ -1685,7 +1685,7 @@ void Workspace::finish(const std::expected<NotesChange, QString> &change) {
     const QString note = pathAfter(m_note.path, moved);
     if (note != m_note.path) {
       m_note.path = note;
-      Q_EMIT noteChanged();
+      Q_EMIT documentChanged();
       reloadNote(note);
     }
   }
@@ -1698,7 +1698,7 @@ void Workspace::finish(const std::expected<NotesChange, QString> &change) {
     reloadNote(m_note.path);
   }
   if (!change->created.isEmpty()) {
-    setNotePath(change->created);
+    setDocumentPath(change->created);
   }
 }
 
@@ -1716,12 +1716,12 @@ void Workspace::show(const WorkerView &view) {
     closeNote();
   }
   if (view.reopened) {
-    Q_EMIT notesChanged();
+    Q_EMIT documentsChanged();
   }
   if (!view.error.isEmpty()) {
     Q_EMIT failed(view.error);
   }
   if (!view.note.isEmpty()) {
-    setNotePath(view.note);
+    setDocumentPath(view.note);
   }
 }

@@ -186,10 +186,11 @@ class Workspace : public QObject, public SyncHost {
                  setStartRepositoryId NOTIFY repositoriesChanged FINAL)
   Q_PROPERTY(
       QString folder READ folder WRITE setFolder NOTIFY folderChanged FINAL)
+  Q_PROPERTY(QString documentPath READ documentPath WRITE setDocumentPath NOTIFY
+                 documentChanged FINAL)
   Q_PROPERTY(
-      QString notePath READ notePath WRITE setNotePath NOTIFY noteChanged FINAL)
-  Q_PROPERTY(QString noteTitle READ noteTitle NOTIFY noteChanged FINAL)
-  Q_PROPERTY(QString noteText READ noteText NOTIFY noteChanged FINAL)
+      QString documentTitle READ documentTitle NOTIFY documentChanged FINAL)
+  Q_PROPERTY(QString noteText READ noteText NOTIFY documentChanged FINAL)
 
 public:
   // Opens a repository of `dataFolder`: the start repository, or else the
@@ -219,17 +220,18 @@ public:
   // Relative to the root of the repository, and empty for the root.
   [[nodiscard]] QString folder() const;
   void setFolder(const QString &folder);
-  // Empty while no note is open. The new note shows when its read ends, and an
-  // empty path closes the note.
-  [[nodiscard]] QString notePath() const;
-  void setNotePath(const QString &path);
-  [[nodiscard]] QString noteTitle() const;
+  // Empty while no document is open. The new document shows when its read
+  // ends, and an empty path closes the document.
+  [[nodiscard]] QString documentPath() const;
+  void setDocumentPath(const QString &path);
+  [[nodiscard]] QString documentTitle() const;
   [[nodiscard]] QString noteText() const;
   // The open note, or an empty note.
   [[nodiscard]] const NoteContent &note() const;
-  // The number of the open that shows the open note. Each open and each close
-  // gives a new number. A read again, a save, a rename or a move keeps it.
-  [[nodiscard]] int noteLoad() const;
+  // The number of the open that shows the open document. Each open and each
+  // close gives a new number. A read again, a save, a rename or a move keeps
+  // it.
+  [[nodiscard]] int documentLoad() const;
 
   // The time of the clock of the workspace.
   [[nodiscard]] QDateTime now() const;
@@ -347,23 +349,23 @@ public:
   foldersOf(QUuid repository);
 
 Q_SIGNALS:
-  // The open note is about to close, or its file to change. An editor saves
-  // its text now, so that the worker saves it first.
-  void aboutToChangeNote();
+  // The open document is about to close, or its file to change. An editor
+  // saves its text now, so that the worker saves it first.
+  void aboutToChangeDocument();
   void repositoryChanged();
   void repositoriesChanged();
   void folderChanged();
-  void noteChanged();
-  // The notes or the folders of the open repository changed.
-  void notesChanged();
+  void documentChanged();
+  // The documents or the folders of the open repository changed.
+  void documentsChanged();
   void binChanged();
   void failed(const QString &message);
   // The value of an attribute that the user asked to search for.
   void searchRequested(const QString &attribute, const QString &value);
   // NAV-12: the user asked to read the files again.
   void refreshRequested();
-  // The editor saved a note of `repository`.
-  void noteSaved(QUuid repository);
+  // The editor saved a document of `repository`.
+  void documentSaved(QUuid repository);
 
 private:
   void start();
@@ -389,7 +391,7 @@ private:
   NoteContent m_note;
   // The number of the last open or close. An open with an older number is
   // dropped.
-  int m_noteRequest = 0;
+  int m_documentRequest = 0;
   // The number of the open or the close that m_note comes from.
-  int m_noteLoad = 0;
+  int m_documentLoad = 0;
 };

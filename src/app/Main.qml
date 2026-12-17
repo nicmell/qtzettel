@@ -73,7 +73,7 @@ ApplicationWindow {
         // LINK-05: under 600 px the list shows only with no note open.
         function onFolderChanged() {
             if (window.compact)
-                window.workspace.notePath = "";
+                window.workspace.documentPath = "";
         }
     }
 
@@ -110,7 +110,7 @@ ApplicationWindow {
         spacing: window.maps.metrics.borderWidth
 
         NotesListPane {
-            visible: (!window.compact || window.workspace.notePath === "") && !notePane.focusMode
+            visible: (!window.compact || window.workspace.documentPath === "") && !notePane.focusMode
             workspace: window.workspace
             configuration: window.configuration
             showsMenuButton: !window.expanded
@@ -124,28 +124,28 @@ ApplicationWindow {
                 shell.rightPanelOpen = false;
                 // LINK-05: under 600 px the list shows only with no note open.
                 if (window.compact)
-                    window.workspace.notePath = "";
+                    window.workspace.documentPath = "";
             }
         }
 
         NotePane {
             id: notePane
 
-            visible: !window.compact || window.workspace.notePath !== ""
+            visible: !window.compact || window.workspace.documentPath !== ""
             workspace: window.workspace
             configuration: window.configuration
             showsBackButton: window.compact
             showsRightPanelButton: !window.rightPanelFixed
             Layout.fillWidth: true
             Layout.fillHeight: true
-            onBackRequested: window.workspace.notePath = ""
+            onBackRequested: window.workspace.documentPath = ""
             onFailed: message => window.report(message)
             onNotified: message => window.notify(message)
             onRightPanelRequested: shell.rightPanelOpen = true
             // LINK-05: under 600 px the list shows only with no note open.
             onFolderShown: {
                 if (window.compact)
-                    window.workspace.notePath = "";
+                    window.workspace.documentPath = "";
             }
         }
 

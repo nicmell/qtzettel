@@ -143,9 +143,9 @@ void EditorController::setWorkspace(Workspace *workspace) {
   }
   m_workspace = workspace;
   if (m_workspace) {
-    connect(m_workspace, &Workspace::noteChanged, this,
+    connect(m_workspace, &Workspace::documentChanged, this,
             &EditorController::takeNote);
-    connect(m_workspace, &Workspace::aboutToChangeNote, this,
+    connect(m_workspace, &Workspace::aboutToChangeDocument, this,
             &EditorController::leave);
   }
   Q_EMIT workspaceChanged();
@@ -287,7 +287,7 @@ void EditorController::leave() {
 void EditorController::openCopy() {
   if (m_workspace && m_copy) {
     m_copyToOpen = m_copy->path;
-    m_workspace->setNotePath(m_copyToOpen);
+    m_workspace->setDocumentPath(m_copyToOpen);
   }
 }
 
@@ -474,7 +474,7 @@ int EditorController::positionOfLine(int line) const {
 void EditorController::takeNote() {
   const NoteContent &note = m_workspace->note();
   // A read again, a save, a rename or a move.
-  if (m_workspace->noteLoad() == m_note.load) {
+  if (m_workspace->documentLoad() == m_note.load) {
     m_note.path = note.path;
     if (m_active) {
       follow();
@@ -499,7 +499,7 @@ void EditorController::follow() {
     return;
   }
   const NoteContent &note = m_workspace->note();
-  if (m_workspace->noteLoad() != m_note.load) {
+  if (m_workspace->documentLoad() != m_note.load) {
     load(note);
     return;
   }
@@ -519,7 +519,7 @@ void EditorController::follow() {
 
 void EditorController::load(const NoteContent &note) {
   m_autoSave.stop();
-  m_note = {.load = m_workspace->noteLoad(),
+  m_note = {.load = m_workspace->documentLoad(),
             .repository = QUuid::fromString(m_workspace->repositoryId()),
             .path = note.path,
             .file = note.file,

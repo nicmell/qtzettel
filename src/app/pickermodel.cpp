@@ -99,7 +99,7 @@ QString PickerModel::insertionAt(int row) const {
   switch (m_kind) {
   case Kind::Notes:
     return LinkFormatter::noteLink(
-        {.path = item.detail, .title = item.text}, workspace()->notePath(),
+        {.path = item.detail, .title = item.text}, workspace()->documentPath(),
         m_configuration->linkFormat(), m_configuration->linksFromRoot());
   case Kind::Tags:
     // A tag with a space ends with a # too.

@@ -108,7 +108,7 @@ void NoteListModel::open(int row) {
     workspace()->setFolder(item.path);
     return;
   case Kind::Note:
-    workspace()->setNotePath(item.path);
+    workspace()->setDocumentPath(item.path);
     return;
   case Kind::File:
     if (!QDesktopServices::openUrl(workspace()->fileUrl(item.path))) {
