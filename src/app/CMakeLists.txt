@@ -56,7 +56,7 @@ qt_add_qml_module(qtzettel_ui
 )
 target_include_directories(qtzettel_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(qtzettel_ui
-    PUBLIC Qt6::Quick Qt6::Network QtUiLib::QtUiLib qtzettel_core
+    PUBLIC Qt6::Quick Qt6::Network QtUiLib::QtUiLib qtzettel_core qtzettel_markdown
     PRIVATE Qt6::Concurrent
 )
 qtzettel_checks(qtzettel_ui)
@@ -72,7 +72,7 @@ set_target_properties(QtZettel PROPERTIES
     WIN32_EXECUTABLE TRUE
 )
 target_link_libraries(QtZettel PRIVATE
-    qtzettel_core qtzettel_ui qtzettel_uiplugin
+    qtzettel_core qtzettel_markdown qtzettel_ui qtzettel_uiplugin
     QtUiLibplugin StorageKit::StorageKit StorageKitplugin
     Qt6::QuickControls2 Qt6::Sql Qt6::Widgets
 )

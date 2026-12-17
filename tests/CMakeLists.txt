@@ -43,12 +43,12 @@ qtzettel_add_test(tst_gitrepository)
 # On Android, a program that links Qt Network and no Qt Gui gets no platform plugin in its APK.
 # So the two programs below also link Qt Gui.
 qt_add_executable(tst_gitcredentials tst_gitcredentials.cpp)
-target_link_libraries(tst_gitcredentials PRIVATE qtzettel_core git2 Qt6::Gui Qt6::Network Qt6::Test)
+target_link_libraries(tst_gitcredentials PRIVATE qtzettel_core qtzettel_markdown git2 Qt6::Gui Qt6::Network Qt6::Test)
 qtzettel_checks(tst_gitcredentials)
 qtzettel_add_test(tst_gitcredentials)
 
 qt_add_executable(tst_sshtransport tst_sshtransport.cpp)
-target_link_libraries(tst_sshtransport PRIVATE qtzettel_core git2 Qt6::Gui Qt6::Network Qt6::Test)
+target_link_libraries(tst_sshtransport PRIVATE qtzettel_core qtzettel_markdown git2 Qt6::Gui Qt6::Network Qt6::Test)
 qtzettel_checks(tst_sshtransport)
 qtzettel_add_test(tst_sshtransport)
 
@@ -74,6 +74,11 @@ function(qtzettel_core_test name)
     target_link_libraries(${name} PRIVATE qtzettel_core Qt6::Test)
     qtzettel_checks(${name})
     qtzettel_add_test(${name})
+endfunction()
+
+function(qtzettel_markdown_test name)
+    qtzettel_core_test(${name})
+    target_link_libraries(${name} PRIVATE qtzettel_markdown)
 endfunction()
 
 # A program that links Qt Quick gets on Android only the plugins of the Qt modules that it links
@@ -104,25 +109,25 @@ set_tests_properties(tst_editorcontroller tst_markdownhighlighter tst_notedocume
     PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_LOGGING_RULES=qt.qpa.fonts.warning=false")
 
-qtzettel_core_test(tst_documentindex)
+qtzettel_markdown_test(tst_documentindex)
 target_link_libraries(tst_documentindex PRIVATE Qt6::Sql)
-qtzettel_core_test(tst_filenames)
-qtzettel_core_test(tst_filestore)
-qtzettel_core_test(tst_formatregistry)
-qtzettel_core_test(tst_frontmatter)
-qtzettel_core_test(tst_keymanager)
-qtzettel_core_test(tst_linkformatter)
-qtzettel_core_test(tst_linkresolver)
-qtzettel_core_test(tst_markdownparser)
-qtzettel_core_test(tst_notemetadata)
+qtzettel_markdown_test(tst_filenames)
+qtzettel_markdown_test(tst_filestore)
+qtzettel_markdown_test(tst_formatregistry)
+qtzettel_markdown_test(tst_frontmatter)
+qtzettel_markdown_test(tst_keymanager)
+qtzettel_markdown_test(tst_linkformatter)
+qtzettel_markdown_test(tst_linkresolver)
+qtzettel_markdown_test(tst_markdownparser)
+qtzettel_markdown_test(tst_notemetadata)
 qtzettel_core_test(tst_recyclebin)
 qtzettel_core_test(tst_repositoryconfig)
-qtzettel_core_test(tst_repositoryregistry)
-qtzettel_core_test(tst_searchquery)
-qtzettel_core_test(tst_snippetstore)
+qtzettel_markdown_test(tst_repositoryregistry)
+qtzettel_markdown_test(tst_searchquery)
+qtzettel_markdown_test(tst_snippetstore)
 qtzettel_core_test(tst_textfile)
-qtzettel_core_test(tst_textops)
-qtzettel_core_test(tst_triggerdetector)
+qtzettel_markdown_test(tst_textops)
+qtzettel_markdown_test(tst_triggerdetector)
 
 # The project of tests/cmake/formatlinks has a format that links another one through a library.
 add_test(NAME format-links-a-format COMMAND ${CMAKE_COMMAND} --fresh

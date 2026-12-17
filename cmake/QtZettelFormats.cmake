@@ -1,7 +1,8 @@
 # qtzettel_add_format(<name> [REQUIRED] [SOURCES <file>...] [LIBRARIES <library>...]) makes the
 # static library qtzettel_<name> of a format, which links qtzettel_core publicly and <library>
-# privately. The option QTZETTEL_FORMAT_<NAME> leaves it out, unless the format is REQUIRED. At the
-# end of the configure, a format that reaches another format or the shell stops the configure.
+# privately, and has its folder as a public include folder. The option QTZETTEL_FORMAT_<NAME> leaves
+# it out, unless the format is REQUIRED. At the end of the configure, a format that reaches another
+# format or the shell stops the configure, and so does a core that reaches md4c or a format.
 function(qtzettel_add_format name)
     cmake_parse_arguments(PARSE_ARGV 1 arg "REQUIRED" "" "SOURCES;LIBRARIES")
     if(NOT arg_REQUIRED)
@@ -13,6 +14,7 @@ function(qtzettel_add_format name)
     endif()
     set(target qtzettel_${name})
     add_library(${target} STATIC ${arg_SOURCES})
+    target_include_directories(${target} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(${target} PUBLIC qtzettel_core PRIVATE ${arg_LIBRARIES})
     qtzettel_checks(${target})
     set_property(GLOBAL APPEND PROPERTY QTZETTEL_FORMATS ${target})
@@ -48,24 +50,38 @@ function(_qtzettel_linked_targets target output)
     set(${output} ${targets} PARENT_SCOPE)
 endfunction()
 
+# The first target of <forbidden> that <target> reaches through its links, or an empty string.
+function(_qtzettel_first_reached target forbidden output)
+    _qtzettel_linked_targets(${target} pending)
+    set(seen ${target})
+    while(pending)
+        list(POP_FRONT pending next)
+        if(next IN_LIST seen)
+            continue()
+        endif()
+        list(APPEND seen ${next})
+        if(next IN_LIST forbidden)
+            set(${output} ${next} PARENT_SCOPE)
+            return()
+        endif()
+        _qtzettel_linked_targets(${next} links)
+        list(APPEND pending ${links})
+    endwhile()
+    set(${output} "" PARENT_SCOPE)
+endfunction()
+
 function(_qtzettel_check_format_links)
     get_property(formats GLOBAL PROPERTY QTZETTEL_FORMATS)
-    set(forbidden ${formats} qtzettel_ui)
     foreach(format IN LISTS formats)
-        _qtzettel_linked_targets(${format} pending)
-        set(seen ${format})
-        while(pending)
-            list(POP_FRONT pending next)
-            if(next IN_LIST seen)
-                continue()
-            endif()
-            list(APPEND seen ${next})
-            if(next IN_LIST forbidden)
-                message(FATAL_ERROR "The format ${format} links ${next}. A format links neither "
-                    "another format nor the shell.")
-            endif()
-            _qtzettel_linked_targets(${next} links)
-            list(APPEND pending ${links})
-        endwhile()
+        _qtzettel_first_reached(${format} "${formats};qtzettel_ui" reached)
+        if(reached)
+            message(FATAL_ERROR "The format ${format} links ${reached}. A format links neither "
+                "another format nor the shell.")
+        endif()
     endforeach()
+    _qtzettel_first_reached(qtzettel_core "${formats};md4c" reached)
+    if(reached)
+        message(FATAL_ERROR "qtzettel_core links ${reached}. The core links neither md4c nor a "
+            "format.")
+    endif()
 endfunction()
