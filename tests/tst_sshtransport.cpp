@@ -610,9 +610,17 @@ void tst_SshTransport::refusedPushShowsTheTextOfTheServer() {
   const QString hook = remote + u"/hooks/pre-receive"_s;
   const QString runs = remoteFolder.filePath(u"runs"_s);
   QVERIFY(makeBareRemote(remote));
+  // 6.6 KB of progress come before the text of the hook, and its line ends
+  // in a carriage return and a line feed.
   QVERIFY(writeFile(hook, "#!/bin/sh\necho run >> '" + runs.toUtf8() +
-                              "'\necho 'error: File big.bin is 120.00 MB; "
-                              "this exceeds the file size limit' >&2\n"
+                              "'\ni=0\n"
+                              "while [ $i -lt 200 ]; do\n"
+                              "  printf 'Resolving deltas: %d%% (%d/200)\\r' "
+                              "$((i / 2)) $i >&2\n"
+                              "  i=$((i + 1))\n"
+                              "done\n"
+                              "printf 'error: File big.bin is 120.00 MB; "
+                              "this exceeds the file size limit\\r\\n' >&2\n"
                               "exit 1\n"));
   QVERIFY(QFile::setPermissions(hook, QFile::ReadOwner | QFile::WriteOwner |
                                           QFile::ExeOwner));

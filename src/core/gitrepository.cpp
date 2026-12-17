@@ -58,7 +58,8 @@ constexpr QByteArrayView temporaryFiles = ".*.????????.tmp";
 // GIT-07: a push that the remote refuses because the branch moved goes back
 // to the fetch this many times.
 constexpr int maxPushRetries = 3;
-// The most text of the server that the error of a refused push shows.
+// The most text of the server, from its end, that the error of a refused
+// push shows.
 constexpr qsizetype maxServerText = 4096;
 // The status of a push that a hook of the server refused. GitHub refuses a
 // file over 100 MiB with it.
@@ -133,7 +134,7 @@ struct Connection {
   GitCredentials credentials;
   // The status of a reference that the remote refused in a push.
   QString refusal;
-  // The text that the server sent beside the data.
+  // The end of the text that the server sent beside the data.
   QByteArray serverText;
   // D20: the host of an SSH remote as the known hosts name it.
   QString knownHost;
@@ -217,20 +218,31 @@ int onPushProgress(unsigned int current, unsigned int total, size_t,
 
 int onSideband(const char *text, int length, void *payload) {
   auto *connection = static_cast<Connection *>(payload);
-  const qsizetype room = maxServerText - connection->serverText.size();
-  connection->serverText.append(text, std::clamp<qsizetype>(length, 0, room));
+  QByteArray &kept = connection->serverText;
+  kept.append(text, std::max(length, 0));
+  if (kept.size() > maxServerText) {
+    // The line that the cut splits goes too.
+    qsizetype from = kept.size() - maxServerText;
+    while (from < kept.size() && kept.at(from - 1) != '\n' &&
+           kept.at(from - 1) != '\r') {
+      ++from;
+    }
+    kept.remove(0, from);
+  }
   return isCancelled(*connection->transfer) ? -1 : 0;
 }
 
 // The status of a refused push with the lines of the text of the server. A
-// line of progress ends with a carriage return before its next state.
+// carriage return ends each state of a line of progress, and some servers end
+// each line with one before its line feed.
 QString refusalOf(const Connection &connection) {
   const QString text = QString::fromUtf8(connection.serverText);
   QStringList lines{connection.refusal};
   lines.reserve(text.count(u'\n') + 2);
   for (const QStringView line : qTokenize(text, u'\n')) {
+    const QStringView ended = line.trimmed();
     const QStringView shown =
-        line.sliced(line.lastIndexOf(u'\r') + 1).trimmed();
+        ended.sliced(ended.lastIndexOf(u'\r') + 1).trimmed();
     if (!shown.isEmpty()) {
       lines.append(shown.toString());
     }
