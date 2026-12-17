@@ -1,0 +1,391 @@
+#include "appconfiguration.h"
+#include "appdata.h"
+#include "csvdocumentformat.h"
+#include "csvsession.h"
+#include "csvtablemodel.h"
+#include "formatregistry.h"
+#include "markdownformat.h"
+#include "repository.h"
+#include "testhelpers.h"
+#include "workspace.h"
+
+#include <QByteArray>
+#include <QDate>
+#include <QDateTime>
+#include <QDir>
+#include <QFileInfo>
+#include <QFuture>
+#include <QItemSelectionModel>
+#include <QSignalSpy>
+#include <QString>
+#include <QStringList>
+#include <QTest>
+#include <QTime>
+#include <QUuid>
+
+#include <expected>
+#include <memory>
+#include <tuple>
+
+using namespace Qt::StringLiterals;
+
+namespace {
+
+FormatRegistry csvFormats() {
+  FormatRegistry formats;
+  // Two formats with other extensions: nothing can refuse them.
+  std::ignore = formats.add(std::make_unique<MarkdownFormat>());
+  std::ignore = formats.add(std::make_unique<CsvDocumentFormat>());
+  return formats;
+}
+
+// A workspace with the format CSV on a data folder, and the session of its
+// open table. The automatic save is off.
+class Fixture {
+public:
+  explicit Fixture(const AppData &data)
+      : m_workspace(data.path(), m_formats, thursdayMorning),
+        m_configuration(data.configurationPath()) {
+    m_configuration.setAutoSave(false);
+    m_session.setConfiguration(&m_configuration);
+    m_session.setWorkspace(&m_workspace);
+  }
+
+  Workspace &workspace() { return m_workspace; }
+  AppConfiguration &configuration() { return m_configuration; }
+  CsvSession &session() { return m_session; }
+  CsvTableModel &model() { return *m_session.model(); }
+  [[nodiscard]] QUuid repository() const {
+    return QUuid::fromString(m_workspace.repositoryId());
+  }
+
+  // Opens `path`, and waits for the session to take its read.
+  bool open(const QString &path) {
+    if (!QTest::qWaitFor(
+            [this] { return !m_workspace.repositoryId().isEmpty(); })) {
+      return false;
+    }
+    m_workspace.setDocumentPath(path);
+    return QTest::qWaitFor([this, &path] { return m_session.path() == path; });
+  }
+
+  // Waits for the work on the worker thread before the call, and for its
+  // answers on this thread.
+  bool settle() {
+    QFuture<std::expected<bool, QString>> done = m_workspace.work<bool>(
+        repository(),
+        [](DocumentWork &) -> std::expected<bool, QString> { return true; });
+    if (!QTest::qWaitFor([&done] { return done.isFinished(); })) {
+      return false;
+    }
+    QTest::qWait(0);
+    return true;
+  }
+
+  // Writes `bytes` as the other device of a sync, and tells the workspace.
+  bool syncWrites(const QString &path, const QByteArray &bytes) {
+    QFuture<std::expected<bool, QString>> written =
+        saveDocument(m_workspace, path, bytes);
+    if (!QTest::qWaitFor([&written] { return written.isFinished(); }) ||
+        !written.result()) {
+      return false;
+    }
+    m_workspace.afterSync(repository(), {path});
+    return true;
+  }
+
+private:
+  FormatRegistry m_formats = csvFormats();
+  Workspace m_workspace;
+  AppConfiguration m_configuration;
+  CsvSession m_session;
+};
+
+// The repository "Notes" of `data`, with the file `path` that holds `bytes`.
+std::expected<Repository, QString>
+withFile(const AppData &data, const QString &path, const QByteArray &bytes) {
+  const auto repository = data.addRepository(u"Notes"_s);
+  if (!repository) {
+    return std::unexpected(repository.error());
+  }
+  if (!data.put(*repository, path, bytes)) {
+    return std::unexpected(u"No write of %1"_s.arg(path));
+  }
+  return *repository;
+}
+
+QStringList conflictCopiesIn(const AppData &data,
+                             const Repository &repository) {
+  return QDir(data.filePath(repository, {}))
+      .entryList({u"*(conflict*"_s}, QDir::Files);
+}
+
+} // namespace
+
+class tst_CsvSession : public QObject {
+  Q_OBJECT
+
+private Q_SLOTS:
+  void newTableOpensWithThreeColumns();
+  void openCellIsSavedAtASwitchOfDocument();
+  void anotherCellKeepsTheText();
+  void timedSaveLeavesTheOpenCell();
+  void openCellKeepsItsRecordAfterASync();
+  void openCellIsSavedBeforeASync();
+  void openWithNoEditWritesNothing();
+  void syncWithAnUnsavedEditMakesACopy();
+  void syncWithNoEditKeepsTheCurrentCell();
+  void refusedValueStaysInItsCell();
+  void headerOnRenamesTheColumn();
+  void fileOver50MiBSaysSo();
+};
+
+void tst_CsvSession::newTableOpensWithThreeColumns() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  Fixture fixture(data);
+  QTRY_VERIFY(!fixture.workspace().repositoryId().isEmpty());
+
+  fixture.workspace().createDocument(
+      {.formatId = u"csv"_s, .folder = {}, .title = u"Budget"_s});
+
+  QTRY_COMPARE(fixture.session().path(), u"Budget.csv"_s);
+  QCOMPARE(fixture.model().rowCount(), 1);
+  QCOMPARE(fixture.model().columnCount(), 3);
+  QCOMPARE(fixture.model().headerData(2, Qt::Horizontal).toString(), u"C"_s);
+  QCOMPARE(contentOf(data.filePath(*repository, u"Budget.csv"_s)), ",,\n"_ba);
+}
+
+void tst_CsvSession::openCellIsSavedAtASwitchOfDocument() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = withFile(data, u"table.csv"_s, "a,b\n1,2\n");
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "x\n"));
+  Fixture fixture(data);
+  QVERIFY(fixture.open(u"table.csv"_s));
+  fixture.session().openCell(0, 0);
+  fixture.session().setTyped(u"z"_s);
+
+  fixture.workspace().setDocumentPath(u"note.md"_s);
+
+  QTRY_COMPARE(contentOf(data.filePath(*repository, u"table.csv"_s)),
+               "a,b\nz,2\n"_ba);
+}
+
+void tst_CsvSession::anotherCellKeepsTheText() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = withFile(data, u"table.csv"_s, "a,b\n1,2\n");
+  QVERIFY2(repository, errorOf(repository).constData());
+  Fixture fixture(data);
+  QVERIFY(fixture.open(u"table.csv"_s));
+  CsvSession &session = fixture.session();
+  session.openCell(0, 0);
+  session.setTyped(u"x"_s);
+
+  session.openCell(0, 1);
+  session.setTyped(u"y"_s);
+  QVERIFY(session.commitCell());
+
+  QCOMPARE(fixture.model().index(0, 0).data().toString(), u"x"_s);
+  QCOMPARE(fixture.model().index(0, 1).data().toString(), u"y"_s);
+}
+
+void tst_CsvSession::timedSaveLeavesTheOpenCell() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = withFile(data, u"table.csv"_s, "a,b\n1,2\n");
+  QVERIFY2(repository, errorOf(repository).constData());
+  const QString file = data.filePath(*repository, u"table.csv"_s);
+  Fixture fixture(data);
+  fixture.configuration().setAutoSave(true);
+  fixture.configuration().setAutoSavePause(10);
+  QVERIFY(fixture.open(u"table.csv"_s));
+  CsvSession &session = fixture.session();
+  QVERIFY(fixture.model().setData(fixture.model().index(0, 1), u"q"_s));
+  session.openCell(0, 0);
+  session.setTyped(u"ha"_s);
+
+  QTRY_COMPARE(contentOf(file), "a,b\n1,q\n"_ba);
+  QVERIFY(session.isCellOpen());
+  QCOMPARE(session.typed(), u"ha"_s);
+
+  session.dropCell();
+  session.save();
+  QVERIFY(fixture.settle());
+  QCOMPARE(contentOf(file), "a,b\n1,q\n"_ba);
+}
+
+void tst_CsvSession::openCellKeepsItsRecordAfterASync() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = withFile(data, u"table.csv"_s, "a,b\n1,2\n3,4\n");
+  QVERIFY2(repository, errorOf(repository).constData());
+  const QString file = data.filePath(*repository, u"table.csv"_s);
+  Fixture fixture(data);
+  QVERIFY(fixture.open(u"table.csv"_s));
+  CsvSession &session = fixture.session();
+  session.openCell(1, 0);
+  session.setTyped(u"x"_s);
+  const QFuture<void> before = fixture.workspace().beforeSync(
+      QUuid::fromString(fixture.workspace().repositoryId()));
+  QTRY_VERIFY(before.isFinished());
+
+  QVERIFY(fixture.syncWrites(u"table.csv"_s, "a,b\n0,0\n1,2\nx,4\n"_ba));
+  QTRY_COMPARE(fixture.model().rowCount(), 3);
+  session.commitCell();
+  session.save();
+  QVERIFY(fixture.settle());
+
+  QCOMPARE(contentOf(file), "a,b\n0,0\n1,2\nx,4\n"_ba);
+}
+
+void tst_CsvSession::openCellIsSavedBeforeASync() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = withFile(data, u"table.csv"_s, "a,b\n1,2\n");
+  QVERIFY2(repository, errorOf(repository).constData());
+  Fixture fixture(data);
+  QVERIFY(fixture.open(u"table.csv"_s));
+  fixture.session().openCell(0, 0);
+  fixture.session().setTyped(u"x"_s);
+
+  const QFuture<void> before =
+      fixture.workspace().beforeSync(fixture.repository());
+
+  QTRY_VERIFY(before.isFinished());
+  QCOMPARE(contentOf(data.filePath(*repository, u"table.csv"_s)),
+           "a,b\nx,2\n"_ba);
+}
+
+void tst_CsvSession::openWithNoEditWritesNothing() {
+  const QByteArray bytes = "\"Name\", Qty\r\n apple ,\"3\"\r\npear"_ba;
+  const QDateTime modified(QDate(2025, 1, 2), QTime(3, 4));
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"table.csv"_s, bytes, modified));
+  const QString file = data.filePath(*repository, u"table.csv"_s);
+  Fixture fixture(data);
+  QVERIFY(fixture.open(u"table.csv"_s));
+  CsvSession &session = fixture.session();
+
+  session.openCell(0, 0);
+  QVERIFY(session.commitCell());
+  session.openCell(0, 1);
+  session.openCell(1, 0);
+  session.save();
+  fixture.workspace().setDocumentPath({});
+  QVERIFY(fixture.settle());
+
+  QCOMPARE(contentOf(file), bytes);
+  QCOMPARE(QFileInfo(file).lastModified(), modified);
+}
+
+void tst_CsvSession::syncWithAnUnsavedEditMakesACopy() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = withFile(data, u"table.csv"_s, "a,b\n1,2\n");
+  QVERIFY2(repository, errorOf(repository).constData());
+  Fixture fixture(data);
+  QVERIFY(fixture.open(u"table.csv"_s));
+  QVERIFY(fixture.model().setData(fixture.model().index(0, 0), u"x"_s));
+
+  QVERIFY(fixture.syncWrites(u"table.csv"_s, "a,b\n1,9\n"_ba));
+  QVERIFY(fixture.settle());
+  fixture.session().save();
+  QVERIFY(fixture.settle());
+
+  QCOMPARE(contentOf(data.filePath(*repository, u"table.csv"_s)),
+           "a,b\n1,9\n"_ba);
+  const QStringList copies = conflictCopiesIn(data, *repository);
+  QCOMPARE(copies.size(), 1);
+  QCOMPARE(contentOf(data.filePath(*repository, copies.first())),
+           "a,b\nx,2\n"_ba);
+}
+
+void tst_CsvSession::syncWithNoEditKeepsTheCurrentCell() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = withFile(data, u"table.csv"_s, "a,b\n1,2\n3,4\n");
+  QVERIFY2(repository, errorOf(repository).constData());
+  Fixture fixture(data);
+  QVERIFY(fixture.open(u"table.csv"_s));
+  fixture.session().selection()->setCurrentIndex(fixture.model().index(1, 1),
+                                                 QItemSelectionModel::NoUpdate);
+
+  QVERIFY(fixture.syncWrites(u"table.csv"_s, "a,b\n1,2\n3,4\n5,6\n"_ba));
+
+  QTRY_COMPARE(fixture.model().rowCount(), 3);
+  QCOMPARE(fixture.session().selection()->currentIndex(),
+           fixture.model().index(1, 1));
+}
+
+void tst_CsvSession::refusedValueStaysInItsCell() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  // C12: the style none, with the separator `,`.
+  const auto repository = withFile(data, u"table.csv"_s, "x,y\n\"abc,1\n");
+  QVERIFY2(repository, errorOf(repository).constData());
+  Fixture fixture(data);
+  QVERIFY(fixture.open(u"table.csv"_s));
+  CsvSession &session = fixture.session();
+  QSignalSpy notified(&session, &CsvSession::notified);
+  session.openCell(0, 1);
+  session.setTyped(u"a,b"_s);
+
+  QVERIFY(!session.commitCell());
+
+  QVERIFY(session.isCellOpen());
+  QCOMPARE(session.typed(), u"a,b"_s);
+  QVERIFY(!session.cellError().isEmpty());
+  QCOMPARE(fixture.model().index(0, 1).data().toString(), u"1"_s);
+
+  session.openCell(0, 0);
+
+  QCOMPARE(fixture.model().index(0, 1).data().toString(), u"1"_s);
+  QCOMPARE(notified.count(), 1);
+}
+
+void tst_CsvSession::headerOnRenamesTheColumn() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = withFile(data, u"table.csv"_s, "Name,Qty\napple,3\n");
+  QVERIFY2(repository, errorOf(repository).constData());
+  Fixture fixture(data);
+  QVERIFY(fixture.open(u"table.csv"_s));
+  CsvSession &session = fixture.session();
+
+  session.openCell(-1, 1);
+  session.setTyped(u"Count"_s);
+  QVERIFY(session.commitCell());
+  session.save();
+  QVERIFY(fixture.settle());
+
+  QCOMPARE(fixture.model().headerData(1, Qt::Horizontal).toString(),
+           u"Count"_s);
+  QCOMPARE(contentOf(data.filePath(*repository, u"table.csv"_s)),
+           "Name,Count\napple,3\n"_ba);
+}
+
+void tst_CsvSession::fileOver50MiBSaysSo() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository =
+      withFile(data, u"large.csv"_s, QByteArray(CsvSession::maxBytes + 1, 'x'));
+  QVERIFY2(repository, errorOf(repository).constData());
+  Fixture fixture(data);
+
+  QVERIFY(fixture.open(u"large.csv"_s));
+
+  QVERIFY(fixture.session().isTooLarge());
+  QVERIFY(fixture.session().isReadOnly());
+  QVERIFY(fixture.model().index(0, 0).data().toString().isEmpty());
+}
+
+QTEST_MAIN(tst_CsvSession)
+#include "tst_csvsession.moc"

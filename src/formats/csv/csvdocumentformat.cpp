@@ -6,7 +6,9 @@
 #include "csvformat.h"
 #include "csvreader.h"
 #include "filenames.h"
+#include "repository.h"
 
+#include <QByteArray>
 #include <QLocale>
 #include <QStringView>
 
@@ -19,7 +21,7 @@ namespace {
 
 // A new version makes the next scan read every table again. It goes up when
 // readFacts() gives other facts for the same file.
-constexpr int factsVersionNumber = 1;
+constexpr int factsVersionNumber = 2;
 constexpr qint64 mebibyte = qint64{1024} * 1024;
 constexpr qint64 factsLimitBytes = 16 * mebibyte;
 constexpr qsizetype maxSearchText = qsizetype{1024} * 1024;
@@ -74,9 +76,25 @@ DocumentFacts CsvDocumentFormat::readFacts(const FactsSource &source,
     return facts;
   }
   const qsizetype rows = format.header == CsvHeader::On ? records - 1 : records;
-  facts.preview = tr("%1 columns, %2 rows")
-                      .arg(QString::number(columns), QString::number(rows));
+  const QString columnCount =
+      columns == 1 ? tr("1 column") : tr("%1 columns").arg(columns);
+  const QString rowCount = rows == 1 ? tr("1 row") : tr("%1 rows").arg(rows);
+  facts.preview = tr("%1, %2").arg(columnCount, rowCount);
   return facts;
+}
+
+std::expected<NewFile, QString>
+CsvDocumentFormat::newFile(const NewFileRequest &request) const {
+  RepositoryProperties properties = *request.properties;
+  if (request.title.trimmed().isEmpty() && properties.dateFormat.isEmpty()) {
+    return std::unexpected(tr("A new table needs a title"));
+  }
+  properties.extension = u"csv"_s;
+  const NewNoteName name =
+      FileNames::newNoteName(request.title, properties, request.now);
+  return NewFile{.fileName =
+                     FileNames(request.names).takeFileName(name.fileName),
+                 .bytes = ",,\n"_ba};
 }
 
 std::optional<MergedFile>

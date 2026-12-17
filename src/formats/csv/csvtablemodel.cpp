@@ -104,8 +104,12 @@ CsvTableModel::CsvTableModel(QObject *parent)
       m_columnCount(static_cast<int>(m_table.columnCount())) {}
 
 void CsvTableModel::read(QByteArrayView bytes, const CsvFormat &format) {
+  setTable(CsvTable(bytes, format));
+}
+
+void CsvTableModel::setTable(CsvTable table) {
   beginResetModel();
-  m_table = CsvTable(bytes, format);
+  m_table = std::move(table);
   m_columnCount = static_cast<int>(m_table.columnCount());
   m_undo.clear();
   m_redo.clear();

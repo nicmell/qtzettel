@@ -51,6 +51,8 @@ public:
 
   // Reads `bytes` in `format`, and ends the history.
   void read(QByteArrayView bytes, const CsvFormat &format);
+  // Shows `table`, and ends the history.
+  void setTable(CsvTable table);
   [[nodiscard]] const CsvTable &table() const { return m_table; }
 
   [[nodiscard]] int rowCount(const QModelIndex &parent = {}) const override;

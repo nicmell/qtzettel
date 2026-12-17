@@ -1,0 +1,212 @@
+#pragma once
+
+#include "appconfiguration.h"
+#include "csvtable.h"
+#include "csvtablemodel.h"
+#include "documentsaver.h"
+#include "filestore.h"
+#include "workspace.h"
+
+#include <QByteArray>
+#include <QFont>
+#include <QItemSelectionModel>
+#include <QList>
+#include <QModelIndex>
+#include <QObject>
+#include <QPointer>
+#include <QString>
+#include <QUrl>
+#include <QUuid>
+#include <QtQmlIntegration/qqmlintegration.h>
+
+#include <memory>
+#include <optional>
+
+// A read of the open CSV file on the worker thread.
+struct CsvRead {
+  FileStamp stamp;
+  QByteArray bytes;
+  // The size of the file, also when it is too large to read.
+  qint64 size = 0;
+  bool tooLarge = false;
+  // None for a file that is too large.
+  std::optional<CsvTable> table;
+};
+
+// The open CSV file of a workspace, as the grid shows it: its read, its save,
+// its format, its model and the open cell. After each documentChanged it reads
+// the file with Workspace::work(). Its messages go to failed() and notified().
+class CsvSession : public QObject {
+  Q_OBJECT
+  QML_ELEMENT
+  Q_PROPERTY(Workspace *workspace READ workspace WRITE setWorkspace NOTIFY
+                 workspaceChanged REQUIRED FINAL)
+  Q_PROPERTY(AppConfiguration *configuration READ configuration WRITE
+                 setConfiguration NOTIFY configurationChanged REQUIRED FINAL)
+  Q_PROPERTY(CsvTableModel *model READ model CONSTANT FINAL)
+  // The current cell and the selected rows or columns of the grid.
+  Q_PROPERTY(QItemSelectionModel *selection READ selection CONSTANT FINAL)
+  // The five parts of the format, as the values of the enums of csvformat.h.
+  Q_PROPERTY(int encoding READ encoding NOTIFY formatChanged FINAL)
+  Q_PROPERTY(int separator READ separator NOTIFY formatChanged FINAL)
+  Q_PROPERTY(int quotes READ quotes NOTIFY formatChanged FINAL)
+  Q_PROPERTY(int decimal READ decimal NOTIFY formatChanged FINAL)
+  Q_PROPERTY(int header READ header NOTIFY formatChanged FINAL)
+  // No edit is possible: during a read, for a file that is too large, and for
+  // a table that CsvTable::isWritable() refuses.
+  Q_PROPERTY(bool readOnly READ isReadOnly NOTIFY readOnlyChanged FINAL)
+  // Why the table is read-only, or an empty text.
+  Q_PROPERTY(QString error READ error NOTIFY readOnlyChanged FINAL)
+  // The state of the save, for the bar of the document.
+  Q_PROPERTY(QString status READ status NOTIFY statusChanged FINAL)
+  // A file over the limit does not open. The message gives its size.
+  Q_PROPERTY(bool tooLarge READ isTooLarge NOTIFY readOnlyChanged FINAL)
+  Q_PROPERTY(
+      QString tooLargeMessage READ tooLargeMessage NOTIFY readOnlyChanged FINAL)
+  // The text of the open cell. The editor writes each change of its text.
+  Q_PROPERTY(QString typed READ typed WRITE setTyped NOTIFY typedChanged FINAL)
+  Q_PROPERTY(bool cellOpen READ isCellOpen NOTIFY openCellChanged FINAL)
+  // The open cell: a row of the model, or -1 for the title of a column.
+  Q_PROPERTY(int openRow READ openRow NOTIFY openCellChanged FINAL)
+  Q_PROPERTY(int openColumn READ openColumn NOTIFY openCellChanged FINAL)
+  // Why the table refused the text of the open cell, or an empty text.
+  Q_PROPERTY(QString cellError READ cellError NOTIFY cellErrorChanged FINAL)
+  Q_PROPERTY(bool canUndo READ canUndo NOTIFY historyChanged FINAL)
+  Q_PROPERTY(bool canRedo READ canRedo NOTIFY historyChanged FINAL)
+  // The font of the cells, and the space at each side of a value, for
+  // columnWidths.
+  Q_PROPERTY(QFont font READ font WRITE setFont NOTIFY fontChanged FINAL)
+  Q_PROPERTY(qreal cellPadding READ cellPadding WRITE setCellPadding NOTIFY
+                 fontChanged FINAL)
+  // The width of each column at the open of the file: the widest value of its
+  // first rows, with its padding, from minColumnWidth to maxColumnWidth.
+  Q_PROPERTY(QList<double> columnWidths READ columnWidths NOTIFY
+                 columnWidthsChanged FINAL)
+
+public:
+  // A larger file does not open.
+  static constexpr qint64 maxBytes = qint64{50} * 1024 * 1024;
+  static constexpr int measuredRows = 200;
+  static constexpr qreal minColumnWidth = 60;
+  static constexpr qreal maxColumnWidth = 320;
+
+  explicit CsvSession(QObject *parent = nullptr);
+
+  [[nodiscard]] Workspace *workspace() const;
+  void setWorkspace(Workspace *workspace);
+  [[nodiscard]] AppConfiguration *configuration() const;
+  void setConfiguration(AppConfiguration *configuration);
+  [[nodiscard]] CsvTableModel *model();
+  [[nodiscard]] QItemSelectionModel *selection();
+  // The path of the file of the last read that the session took.
+  [[nodiscard]] QString path() const;
+  [[nodiscard]] int encoding() const;
+  [[nodiscard]] int separator() const;
+  [[nodiscard]] int quotes() const;
+  [[nodiscard]] int decimal() const;
+  [[nodiscard]] int header() const;
+  [[nodiscard]] bool isReadOnly() const;
+  [[nodiscard]] QString error() const;
+  [[nodiscard]] QString status() const;
+  [[nodiscard]] bool isTooLarge() const;
+  [[nodiscard]] QString tooLargeMessage() const;
+  [[nodiscard]] QString typed() const;
+  void setTyped(const QString &typed);
+  [[nodiscard]] bool isCellOpen() const;
+  [[nodiscard]] int openRow() const;
+  [[nodiscard]] int openColumn() const;
+  [[nodiscard]] QString cellError() const;
+  [[nodiscard]] bool canUndo() const;
+  [[nodiscard]] bool canRedo() const;
+  [[nodiscard]] QFont font() const;
+  void setFont(const QFont &font);
+  [[nodiscard]] qreal cellPadding() const;
+  void setCellPadding(qreal padding);
+  [[nodiscard]] QList<double> columnWidths() const;
+
+  // Opens a cell with its value in `typed`, after the text of the cell that
+  // was open goes into the table. A cell of the model becomes the current
+  // cell.
+  Q_INVOKABLE void openCell(int row, int column);
+  // Puts `typed` into the table, and closes the cell. If the table refuses the
+  // text, the cell stays open, cellError says why, and the answer is false.
+  Q_INVOKABLE bool commitCell();
+  // Closes the cell, and drops its text.
+  Q_INVOKABLE void dropCell();
+  // Makes the cell current, and the only one selected.
+  Q_INVOKABLE void setCurrent(int row, int column);
+  // Moves the current cell by `rows` and `columns`, inside the table.
+  Q_INVOKABLE void moveCurrent(int rows, int columns);
+  // GRID-05: selects the row or the column `index`. Shift selects the range
+  // from the last one, and Control adds it or takes it away.
+  Q_INVOKABLE void selectLine(Qt::Orientation orientation, int index,
+                              Qt::KeyboardModifiers modifiers);
+  // Puts `typed` into the table, and saves now.
+  Q_INVOKABLE void save();
+  Q_INVOKABLE void showInFolder();
+
+Q_SIGNALS:
+  void workspaceChanged();
+  void configurationChanged();
+  void formatChanged();
+  void readOnlyChanged();
+  void statusChanged();
+  void typedChanged();
+  void openCellChanged();
+  void cellErrorChanged();
+  void historyChanged();
+  void fontChanged();
+  void columnWidthsChanged();
+  // The session took a read of the file: of another file, when `opened`.
+  void loaded(bool opened);
+  void failed(const QString &message);
+  void notified(const QString &message);
+
+private:
+  void documentChanged();
+  void read(int load, const QString &path);
+  // A read of another document.
+  void take(int load, QUuid repository, const QString &path,
+            const std::shared_ptr<CsvRead> &read);
+  // A read of the document that the session shows.
+  void follow(const std::shared_ptr<CsvRead> &read);
+  void showTable(CsvTable table);
+  // Puts `typed` into the table, or drops it with a message, and closes the
+  // cell.
+  void leaveCell();
+  void closeCell();
+  void currentChanged(const QModelIndex &current);
+  [[nodiscard]] bool hasUnsavedEdit() const;
+  [[nodiscard]] QString valueOf(int row, int column) const;
+  void measureColumns();
+
+  QPointer<Workspace> m_workspace;
+  QPointer<AppConfiguration> m_configuration;
+  CsvTableModel m_model;
+  QItemSelectionModel m_selection{&m_model};
+  DocumentSaver m_saver;
+  int m_load = -1;
+  QUuid m_repository;
+  QString m_path;
+  // The model takes a read, which is no edit.
+  bool m_reading = false;
+  bool m_tooLarge = false;
+  qint64 m_size = 0;
+  // The last read on its way. The answer of an older one changes nothing.
+  int m_read = 0;
+  // The last read of the document that the session shows, for a save that
+  // settles with no write.
+  std::shared_ptr<CsvRead> m_lastRead;
+  bool m_cellOpen = false;
+  int m_openRow = 0;
+  int m_openColumn = 0;
+  // The row or the column of the last plain selectLine().
+  int m_anchor = 0;
+  QString m_typed;
+  QString m_cellError;
+  // The last refusal of the model.
+  QString m_refusal;
+  QFont m_font;
+  qreal m_cellPadding = 0;
+  QList<double> m_columnWidths;
+};
