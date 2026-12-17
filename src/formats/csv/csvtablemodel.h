@@ -99,6 +99,9 @@ public:
   CsvSelection paste(const QString &text, const CsvSelection &selection,
                      const QModelIndex &current);
 
+  // The letters of `column`, from A.
+  [[nodiscard]] static QString letters(int column);
+
   [[nodiscard]] bool canUndo() const { return !m_undo.isEmpty(); }
   [[nodiscard]] bool canRedo() const { return !m_redo.isEmpty(); }
   CsvSelection undo();
@@ -121,6 +124,8 @@ private:
   [[nodiscard]] static qsizetype bytesOf(const HistoryEntry &entry);
 
   [[nodiscard]] int titleRecords() const;
+  // `index` is a cell of this model. checkIndex() warns about an invalid one.
+  [[nodiscard]] bool isCell(const QModelIndex &index) const;
   [[nodiscard]] QList<int> rowsOf(const CsvSelection &selection,
                                   const QModelIndex &current) const;
   [[nodiscard]] QList<int> columnsOf(const CsvSelection &selection,

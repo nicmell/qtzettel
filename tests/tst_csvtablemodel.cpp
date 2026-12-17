@@ -11,6 +11,7 @@
 #include <QModelIndex>
 #include <QPersistentModelIndex>
 #include <QRandomGenerator>
+#include <QRegularExpression>
 #include <QSignalSpy>
 #include <QString>
 #include <QStringList>
@@ -19,6 +20,7 @@
 
 #include <algorithm>
 #include <numeric>
+#include <tuple>
 
 using namespace Qt::StringLiterals;
 
@@ -202,6 +204,7 @@ private Q_SLOTS:
   void clearOfALongColumnIsQuick();
   void clearOfAColumnSignalsOnce();
   void undoFollowsTheHistory();
+  void commandsWithNoCurrentCellWarnNothing();
 };
 
 void tst_CsvTableModel::rowGoesUnderTheSelection() {
@@ -572,6 +575,22 @@ void tst_CsvTableModel::undoFollowsTheHistory() {
 
   QVERIFY(!notified.isEmpty());
   QVERIFY(!canUndo.read(&model).toBool());
+}
+
+void tst_CsvTableModel::commandsWithNoCurrentCellWarnNothing() {
+  CsvTableModel model;
+  model.read("a,b\n1,2\n", CsvFormat());
+  QTest::failOnWarning(QRegularExpression(u".*"_s));
+
+  model.clear({}, {});
+  std::ignore = model.copy({}, {});
+  model.paste(u"p\tq"_s, {}, {});
+  model.deleteRows({}, {});
+  model.moveRowsDown({}, {});
+  model.deleteColumns({}, {});
+  model.moveColumnsRight({}, {});
+
+  QCOMPARE(model.rowCount(), 3);
 }
 
 QTEST_GUILESS_MAIN(tst_CsvTableModel)

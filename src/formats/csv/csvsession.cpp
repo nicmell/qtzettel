@@ -7,12 +7,17 @@
 #include "fileoperations.h"
 
 #include <QChar>
+#include <QClipboard>
 #include <QDesktopServices>
 #include <QFileInfo>
 #include <QFontMetricsF>
+#include <QGuiApplication>
+#include <QItemSelection>
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QLocale>
+#include <QModelIndexList>
+#include <QScopeGuard>
 #include <QStringList>
 #include <QVariant>
 #include <QVariantMap>
@@ -21,6 +26,7 @@
 #include <array>
 #include <cstddef>
 #include <expected>
+#include <numeric>
 #include <tuple>
 #include <utility>
 
@@ -137,6 +143,41 @@ QString separatorName(CsvSeparator separator) {
                                         : separatorKey(separator);
 }
 
+QString quotesName(CsvQuotes quotes) {
+  switch (quotes) {
+  case CsvQuotes::Doubled:
+    return CsvSession::tr("Quotes: \"\"");
+  case CsvQuotes::Backslash:
+    return CsvSession::tr("Quotes: \\\"");
+  case CsvQuotes::None:
+    return CsvSession::tr("No quotes");
+  }
+  return {};
+}
+
+// C33: writes the copy of "Convert…" as `name` in `folder`, and refuses a
+// name in use.
+std::expected<QString, QString> writeCopy(DocumentWork &work,
+                                          const QString &folder,
+                                          const QString &name,
+                                          const QByteArray &bytes) {
+  const auto listed = work.files->list(folder);
+  if (!listed) {
+    return std::unexpected(listed.error());
+  }
+  for (const auto &entry : *listed) {
+    if (entry.fileName().compare(name, Qt::CaseInsensitive) == 0) {
+      return std::unexpected(
+          CsvSession::tr("%1 exists. Give the copy another name").arg(name));
+    }
+  }
+  auto created = work.files->create(folder, name, bytes);
+  if (created) {
+    work.written.append(*created);
+  }
+  return created;
+}
+
 QVariantMap choice(const QString &text, int value) {
   return {{u"text"_s, text}, {u"value"_s, value}};
 }
@@ -234,6 +275,10 @@ CsvSession::CsvSession(QObject *parent) : QObject(parent) {
           &CsvSession::countsChanged);
   connect(&m_model, &QAbstractItemModel::modelReset, this,
           &CsvSession::countsChanged);
+  connect(&m_model, &QAbstractItemModel::modelReset, this, [this] {
+    m_lineKind = CsvSelection::Kind::None;
+    Q_EMIT currentCellChanged();
+  });
 }
 
 Workspace *CsvSession::workspace() const { return m_workspace; }
@@ -368,11 +413,12 @@ QVariantList CsvSession::separators() {
 }
 
 QVariantList CsvSession::quoteStyles() {
-  return {
-      choice(tr("Quotes: \"\""), static_cast<int>(CsvQuotes::Doubled)),
-      choice(tr("Quotes: \\\""), static_cast<int>(CsvQuotes::Backslash)),
-      choice(tr("No quotes"), static_cast<int>(CsvQuotes::None)),
-  };
+  QVariantList choices;
+  choices.reserve(allQuotes.size());
+  for (const CsvQuotes quotes : allQuotes) {
+    choices.append(choice(quotesName(quotes), static_cast<int>(quotes)));
+  }
+  return choices;
 }
 
 QVariantList CsvSession::decimalSigns() {
@@ -401,6 +447,186 @@ QString CsvSession::counts() const {
   }
   return CsvDocumentFormat::countsText(m_model.columnCount(),
                                        m_model.rowCount());
+}
+
+QString CsvSession::formatText() const {
+  const CsvFormat format = shownFormat();
+  return QStringList{csvEncodingName(format.encoding),
+                     tr("Separator: %1").arg(separatorName(format.separator)),
+                     quotesName(format.quotes),
+                     tr("Decimal: %1").arg(decimalKey(format.decimal)),
+                     format.header == CsvHeader::On ? tr("Header")
+                                                    : tr("No header")}
+      .join(u" · "_s);
+}
+
+QString CsvSession::convertedName() const {
+  if (m_path.isEmpty()) {
+    return {};
+  }
+  return QFileInfo(nameOf(m_path)).completeBaseName() + u"-converted.csv"_s;
+}
+
+QVariantMap CsvSession::convertedFormat() const {
+  return {{u"encoding"_s, static_cast<int>(CsvEncoding::Utf8)},
+          {u"separator"_s, static_cast<int>(CsvSeparator::Comma)},
+          {u"quotes"_s, static_cast<int>(CsvQuotes::Doubled)},
+          {u"decimal"_s, static_cast<int>(CsvDecimal::Point)},
+          {u"header"_s, hasHeader()}};
+}
+
+bool CsvSession::hasCurrent() const {
+  return m_selection.currentIndex().isValid();
+}
+
+void CsvSession::selectForMenu(int row, int column) {
+  if (row < 0 && column >= 0 && column < m_model.columnCount()) {
+    if (m_lineKind != CsvSelection::Kind::Columns ||
+        !m_selection.isColumnSelected(column)) {
+      selectLine(Qt::Horizontal, column, Qt::NoModifier);
+    }
+  } else if (column < 0 && row >= 0 && row < m_model.rowCount()) {
+    if (m_lineKind != CsvSelection::Kind::Rows ||
+        !m_selection.isRowSelected(row)) {
+      selectLine(Qt::Vertical, row, Qt::NoModifier);
+    }
+  } else if (!m_selection.isSelected(m_model.index(row, column))) {
+    setCurrent(row, column);
+  }
+}
+
+void CsvSession::openCurrent() {
+  const QModelIndex current = m_selection.currentIndex();
+  if (m_lineKind == CsvSelection::Kind::Columns && hasHeader()) {
+    const QModelIndexList columns = m_selection.selectedColumns();
+    if (!columns.isEmpty()) {
+      openCell(-1,
+               current.isValid() ? current.column() : columns.first().column());
+      return;
+    }
+  }
+  if (current.isValid()) {
+    openCell(current.row(), current.column());
+  }
+}
+
+void CsvSession::addRowAbove() { run(&CsvTableModel::addRowAbove); }
+
+void CsvSession::addRowBelow() { run(&CsvTableModel::addRowBelow); }
+
+void CsvSession::deleteRows() { run(&CsvTableModel::deleteRows); }
+
+void CsvSession::moveRowsUp() { run(&CsvTableModel::moveRowsUp); }
+
+void CsvSession::moveRowsDown() { run(&CsvTableModel::moveRowsDown); }
+
+void CsvSession::addColumnLeft() { run(&CsvTableModel::addColumnLeft); }
+
+void CsvSession::addColumnRight() { run(&CsvTableModel::addColumnRight); }
+
+void CsvSession::deleteColumns() { run(&CsvTableModel::deleteColumns); }
+
+void CsvSession::moveColumnsLeft() { run(&CsvTableModel::moveColumnsLeft); }
+
+void CsvSession::moveColumnsRight() { run(&CsvTableModel::moveColumnsRight); }
+
+void CsvSession::clear() { run(&CsvTableModel::clear); }
+
+void CsvSession::copy() {
+  if (commitCell()) {
+    QGuiApplication::clipboard()->setText(
+        m_model.copy(selected(), m_selection.currentIndex()));
+  }
+}
+
+void CsvSession::cut() {
+  if (readyForCommand()) {
+    QGuiApplication::clipboard()->setText(
+        m_model.copy(selected(), m_selection.currentIndex()));
+    m_model.clear(selected(), m_selection.currentIndex());
+  }
+}
+
+void CsvSession::paste() {
+  if (readyForCommand()) {
+    select(m_model.paste(QGuiApplication::clipboard()->text(), selected(),
+                         m_selection.currentIndex()));
+  }
+}
+
+void CsvSession::undo() {
+  if (readyForCommand()) {
+    select(m_model.undo());
+  }
+}
+
+void CsvSession::redo() {
+  if (readyForCommand()) {
+    select(m_model.redo());
+  }
+}
+
+void CsvSession::selectAll() {
+  if (!commitCell() || m_model.rowCount() == 0) {
+    return;
+  }
+  QList<int> rows(m_model.rowCount());
+  std::ranges::iota(rows, 0);
+  select({.kind = CsvSelection::Kind::Rows, .items = rows});
+}
+
+void CsvSession::renameColumn() {
+  const QModelIndex current = m_selection.currentIndex();
+  if (hasHeader() && current.isValid()) {
+    openCell(-1, current.column());
+  }
+}
+
+void CsvSession::convert(const QVariantMap &format, const QString &fileName) {
+  const auto encoding =
+      enumValue(allEncodings, format.value(u"encoding"_s).toInt());
+  const auto separator =
+      enumValue(allSeparators, format.value(u"separator"_s).toInt());
+  const auto quotes = enumValue(allQuotes, format.value(u"quotes"_s).toInt());
+  const auto decimal =
+      enumValue(allDecimals, format.value(u"decimal"_s).toInt());
+  QString name = fileName.trimmed();
+  if (!m_workspace || m_path.isEmpty() || m_tooLarge ||
+      m_model.table().error() || !encoding || !separator || !quotes ||
+      !decimal || name.isEmpty() || name.contains(u'/') || !commitCell()) {
+    Q_EMIT convertFailed(tr("This table cannot be converted now"));
+    return;
+  }
+  if (!name.endsWith(u".csv"_s, Qt::CaseInsensitive)) {
+    name += u".csv"_s;
+  }
+  const CsvFormat target{.encoding = *encoding,
+                         .separator = *separator,
+                         .quotes = *quotes,
+                         .decimal = *decimal,
+                         .header = format.value(u"header"_s).toBool()
+                                       ? CsvHeader::On
+                                       : CsvHeader::Off};
+  const std::expected<QByteArray, CsvRefusal> copy =
+      m_model.table().converted(target);
+  if (!copy) {
+    Q_EMIT convertFailed(refusalOf(copy.error()));
+    return;
+  }
+  m_workspace
+      ->work<QString>(
+          m_saver.file().repository,
+          [folder = parentOf(m_path), name, bytes = *copy](
+              DocumentWork &work) -> std::expected<QString, QString> {
+            return writeCopy(work, folder, name, bytes);
+          })
+      .then(this, [this](const std::expected<QString, QString> &written) {
+        if (written) {
+          Q_EMIT converted(*written);
+        } else {
+          Q_EMIT convertFailed(written.error());
+        }
+      });
 }
 
 bool CsvSession::isReadOnly() const {
@@ -552,6 +778,7 @@ void CsvSession::setCurrent(int row, int column) {
   const QModelIndex index = m_model.index(row, column);
   if (index.isValid()) {
     m_selection.setCurrentIndex(index, QItemSelectionModel::ClearAndSelect);
+    m_lineKind = CsvSelection::Kind::None;
   }
 }
 
@@ -568,6 +795,9 @@ void CsvSession::selectLine(Qt::Orientation orientation, int index,
            : m_model.index(std::max(current.row(), 0), index);
   const QItemSelectionModel::SelectionFlags line =
       rows ? QItemSelectionModel::Rows : QItemSelectionModel::Columns;
+  m_selectingLines = true;
+  m_lineKind = rows ? CsvSelection::Kind::Rows : CsvSelection::Kind::Columns;
+  const auto done = qScopeGuard([this] { m_selectingLines = false; });
   if (modifiers.testFlag(Qt::ShiftModifier)) {
     const int first = std::min(m_anchor, index);
     const int last = std::max(m_anchor, index);
@@ -708,6 +938,7 @@ void CsvSession::take(int load, QUuid repository, const QString &path,
   m_newFormat.reset();
   m_formatSaving = false;
   m_load = load;
+  const bool newPath = path != m_path;
   m_path = path;
   m_tooLarge = read->tooLarge;
   m_size = read->size;
@@ -726,6 +957,9 @@ void CsvSession::take(int load, QUuid repository, const QString &path,
   emitFormatChanged();
   Q_EMIT readOnlyChanged();
   Q_EMIT statusChanged();
+  if (newPath) {
+    Q_EMIT pathChanged();
+  }
   Q_EMIT loaded(true);
 }
 
@@ -911,6 +1145,10 @@ void CsvSession::closeCell() {
 }
 
 void CsvSession::currentChanged(const QModelIndex &current) {
+  if (!m_selectingLines) {
+    m_lineKind = CsvSelection::Kind::None;
+  }
+  Q_EMIT currentCellChanged();
   if (m_cellOpen &&
       (m_openRow < 0 || current != m_model.index(m_openRow, m_openColumn))) {
     leaveCell();
@@ -951,4 +1189,80 @@ void CsvSession::measureColumns() {
                                      minColumnWidth, maxColumnWidth));
   }
   Q_EMIT columnWidthsChanged();
+}
+
+bool CsvSession::readyForCommand() { return !isReadOnly() && commitCell(); }
+
+void CsvSession::run(Command command) {
+  if (readyForCommand()) {
+    select((m_model.*command)(selected(), m_selection.currentIndex()));
+  }
+}
+
+CsvSelection CsvSession::selected() const {
+  CsvSelection selection{.kind = m_lineKind, .items = {}};
+  if (m_lineKind == CsvSelection::Kind::Rows) {
+    const QModelIndexList rows = m_selection.selectedRows();
+    selection.items.reserve(rows.size());
+    for (const QModelIndex &row : rows) {
+      selection.items.append(row.row());
+    }
+  } else if (m_lineKind == CsvSelection::Kind::Columns) {
+    const QModelIndexList columns = m_selection.selectedColumns();
+    selection.items.reserve(columns.size());
+    for (const QModelIndex &column : columns) {
+      selection.items.append(column.column());
+    }
+  }
+  std::ranges::sort(selection.items);
+  if (selection.items.isEmpty()) {
+    selection.kind = CsvSelection::Kind::None;
+  }
+  return selection;
+}
+
+void CsvSession::select(const CsvSelection &selection) {
+  const bool rows = selection.kind == CsvSelection::Kind::Rows;
+  if (selection.kind == CsvSelection::Kind::None || selection.items.isEmpty() ||
+      m_model.rowCount() == 0 || m_model.columnCount() == 0) {
+    return;
+  }
+  QItemSelection lines;
+  for (const int item : selection.items) {
+    if (rows) {
+      lines.select(m_model.index(item, 0),
+                   m_model.index(item, m_model.columnCount() - 1));
+    } else {
+      lines.select(m_model.index(0, item),
+                   m_model.index(m_model.rowCount() - 1, item));
+    }
+  }
+  const QModelIndex current = m_selection.currentIndex();
+  const int first = selection.items.first();
+  m_selectingLines = true;
+  m_selection.setCurrentIndex(
+      rows ? m_model.index(first, std::max(current.column(), 0))
+           : m_model.index(std::max(current.row(), 0), first),
+      QItemSelectionModel::NoUpdate);
+  m_selection.select(lines, QItemSelectionModel::ClearAndSelect);
+  m_selectingLines = false;
+  m_lineKind = selection.kind;
+  m_anchor = first;
+}
+
+QString CsvSession::refusalOf(const CsvRefusal &refusal) const {
+  if (!refusal.cell) {
+    return refusal.message;
+  }
+  const QString column =
+      CsvTableModel::letters(static_cast<int>(refusal.cell->column));
+  const qsizetype titles =
+      m_model.table().format().header == CsvHeader::On ? 1 : 0;
+  if (refusal.cell->record < titles) {
+    return tr("Title of column %1: %2").arg(column, refusal.message);
+  }
+  return tr("Cell %1%2: %3")
+      .arg(column)
+      .arg(refusal.cell->record - titles + 1)
+      .arg(refusal.message);
 }

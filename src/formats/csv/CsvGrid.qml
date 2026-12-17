@@ -24,6 +24,46 @@ Item {
     signal commitRequested(rows: int, columns: int)
     signal dropRequested
     signal lineSelected(orientation: int, index: int, modifiers: int)
+    // Enter on the current cell, or on a selected title.
+    signal openCurrentRequested
+    // The key of a command: the name of its method of CsvSession.
+    signal commandRequested(command: string)
+    // The menu of a row with a column of -1, of a column with a row of -1, or
+    // of a cell, at `x` and `y` of `item`.
+    signal menuRequested(row: int, column: int, item: Item, x: real, y: real)
+
+    // GRID-07: the command of a key, or "".
+    function commandOf(event: KeyEvent): string {
+        // qmllint disable compiler
+        if (event.matches(StandardKey.Copy))
+            return "copy";
+        if (event.matches(StandardKey.Cut))
+            return "cut";
+        if (event.matches(StandardKey.Paste))
+            return "paste";
+        if (event.matches(StandardKey.Undo))
+            return "undo";
+        if (event.matches(StandardKey.Redo))
+            return "redo";
+        if (event.matches(StandardKey.SelectAll))
+            return "selectAll";
+        if (event.key === Qt.Key_Delete || (event.key === Qt.Key_Backspace && Qt.platform.os === "osx"))
+            return "clear";
+        // qmllint enable compiler
+        if ((event.modifiers & Qt.AltModifier) === 0)
+            return "";
+        switch (event.key) {
+        case Qt.Key_Up:
+            return "moveRowsUp";
+        case Qt.Key_Down:
+            return "moveRowsDown";
+        case Qt.Key_Left:
+            return "moveColumnsLeft";
+        case Qt.Key_Right:
+            return "moveColumnsRight";
+        }
+        return "";
+    }
 
     // A value on one line: a line break shows as a mark in the secondary
     // color.
@@ -144,6 +184,13 @@ Item {
                         grid.lineSelected(Qt.Horizontal, title.column, point.modifiers);
                     table.forceActiveFocus();
                 }
+                onLongPressed: grid.menuRequested(-1, title.column, title, point.position.x, point.position.y)
+            }
+
+            TapHandler {
+                acceptedButtons: Qt.RightButton
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                onTapped: eventPoint => grid.menuRequested(-1, title.column, title, eventPoint.position.x, eventPoint.position.y)
             }
 
             Loader {
@@ -194,6 +241,13 @@ Item {
                     grid.lineSelected(Qt.Vertical, number.row, point.modifiers);
                     table.forceActiveFocus();
                 }
+                onLongPressed: grid.menuRequested(number.row, -1, number, point.position.x, point.position.y)
+            }
+
+            TapHandler {
+                acceptedButtons: Qt.RightButton
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                onTapped: eventPoint => grid.menuRequested(number.row, -1, number, eventPoint.position.x, eventPoint.position.y)
             }
         }
     }
@@ -228,13 +282,19 @@ Item {
 
         // GRID-04
         Keys.onPressed: event => {
+            const command = grid.commandOf(event);
+            if (command !== "") {
+                grid.commandRequested(command);
+                event.accepted = true;
+                return;
+            }
             if (table.currentRow < 0 || table.currentColumn < 0 || grid.session.readOnly)
                 return;
             if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_F2) {
                 if (grid.session.cellOpen)
                     grid.showEditor();
                 else
-                    grid.openRequested(table.currentRow, table.currentColumn, undefined);
+                    grid.openCurrentRequested();
                 event.accepted = true;
             } else if (event.text !== "" && event.text >= " " && event.text !== "\u007f" && (event.modifiers & (Qt.ControlModifier | Qt.MetaModifier)) === 0) {
                 grid.openRequested(table.currentRow, table.currentColumn, event.text);
@@ -290,6 +350,7 @@ Item {
                     if (pressed)
                         cell.wasCurrent = cell.current;
                 }
+                onLongPressed: grid.menuRequested(cell.row, cell.column, cell, point.position.x, point.position.y)
                 onTapped: {
                     table.forceActiveFocus();
                     if (cell.wasCurrent)
@@ -297,6 +358,12 @@ Item {
                     else
                         grid.currentRequested(cell.row, cell.column);
                 }
+            }
+
+            TapHandler {
+                acceptedButtons: Qt.RightButton
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                onTapped: eventPoint => grid.menuRequested(cell.row, cell.column, cell, eventPoint.position.x, eventPoint.position.y)
             }
 
             TableView.editDelegate: CsvCellEditor {

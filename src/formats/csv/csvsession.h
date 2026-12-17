@@ -18,6 +18,7 @@
 #include <QUrl>
 #include <QUuid>
 #include <QVariantList>
+#include <QVariantMap>
 #include <QtQmlIntegration/qqmlintegration.h>
 
 #include <expected>
@@ -77,6 +78,16 @@ class CsvSession : public QObject {
   // The format in short, such as "; · UTF-8 · Header".
   Q_PROPERTY(
       QString formatSummary READ formatSummary NOTIFY formatChanged FINAL)
+  // The five parts of the format, for the information of the file.
+  Q_PROPERTY(QString formatText READ formatText NOTIFY formatChanged FINAL)
+  // The format that "Convert…" starts with: UTF-8, `,`, `""`, `.` and the
+  // header of the file, with the keys of convert().
+  Q_PROPERTY(QVariantMap convertedFormat READ convertedFormat NOTIFY
+                 formatChanged FINAL)
+  // The name that "Convert…" proposes: `<name>-converted.csv`.
+  Q_PROPERTY(QString convertedName READ convertedName NOTIFY pathChanged FINAL)
+  // The grid has a current cell.
+  Q_PROPERTY(bool hasCurrent READ hasCurrent NOTIFY currentCellChanged FINAL)
   // The columns and the rows, such as "5 columns, 214 rows".
   Q_PROPERTY(QString counts READ counts NOTIFY countsChanged FINAL)
   // No edit is possible: during the read of another file, during a change of
@@ -145,6 +156,10 @@ public:
   [[nodiscard]] static QVariantList decimalSigns();
   [[nodiscard]] QString formatSummary() const;
   [[nodiscard]] QString counts() const;
+  [[nodiscard]] QString formatText() const;
+  [[nodiscard]] QString convertedName() const;
+  [[nodiscard]] QVariantMap convertedFormat() const;
+  [[nodiscard]] bool hasCurrent() const;
   [[nodiscard]] bool isReadOnly() const;
   [[nodiscard]] QString error() const;
   [[nodiscard]] QString status() const;
@@ -181,6 +196,41 @@ public:
   // from the last one, and Control adds it or takes it away.
   Q_INVOKABLE void selectLine(Qt::Orientation orientation, int index,
                               Qt::KeyboardModifiers modifiers);
+  // The row `row` with a column of -1, the column `column` with a row of -1,
+  // else the cell, for its menu. A selection that holds it stays.
+  Q_INVOKABLE void selectForMenu(int row, int column);
+  // Enter or F2: opens the title of the selected column with "Header" on,
+  // else the current cell.
+  Q_INVOKABLE void openCurrent();
+
+  // The commands of the section "Editing and writing" of the contract. Each
+  // one first puts the text of the open cell into the table, and does nothing
+  // if the table refuses it. It works on the selected rows or columns, else on
+  // the current cell, and selects what the command gives.
+  Q_INVOKABLE void addRowAbove();
+  Q_INVOKABLE void addRowBelow();
+  Q_INVOKABLE void deleteRows();
+  Q_INVOKABLE void moveRowsUp();
+  Q_INVOKABLE void moveRowsDown();
+  Q_INVOKABLE void addColumnLeft();
+  Q_INVOKABLE void addColumnRight();
+  Q_INVOKABLE void deleteColumns();
+  Q_INVOKABLE void moveColumnsLeft();
+  Q_INVOKABLE void moveColumnsRight();
+  Q_INVOKABLE void clear();
+  Q_INVOKABLE void copy();
+  Q_INVOKABLE void cut();
+  Q_INVOKABLE void paste();
+  Q_INVOKABLE void undo();
+  Q_INVOKABLE void redo();
+  Q_INVOKABLE void selectAll();
+  // Opens the title of the column of the current cell.
+  Q_INVOKABLE void renameColumn();
+  // "Convert…": writes a copy of the table in `format`, with the keys of
+  // convertedFormat, as `fileName` in the folder of the file. Then
+  // converted() or convertFailed().
+  Q_INVOKABLE void convert(const QVariantMap &format, const QString &fileName);
+
   // Puts `typed` into the table, and saves now.
   Q_INVOKABLE void save();
   Q_INVOKABLE void showInFolder();
@@ -199,6 +249,11 @@ Q_SIGNALS:
   void historyChanged();
   void fontChanged();
   void columnWidthsChanged();
+  void pathChanged();
+  void currentCellChanged();
+  // "Convert…" wrote the copy at `path`.
+  void converted(const QString &path);
+  void convertFailed(const QString &message);
   // The session took a read of the file: of another file, when `opened`.
   void loaded(bool opened);
   void failed(const QString &message);
@@ -250,6 +305,17 @@ private:
   [[nodiscard]] bool hasUnsavedEdit() const;
   [[nodiscard]] QString valueOf(int row, int column) const;
   void measureColumns();
+  using Command = CsvSelection (CsvTableModel::*)(const CsvSelection &,
+                                                  const QModelIndex &);
+  // Runs `command` of the model on the selection, and selects what it gives.
+  void run(Command command);
+  // Puts the text of the open cell into the table, and closes the cell. False
+  // when the table cannot take an edit or refuses the text.
+  [[nodiscard]] bool readyForCommand();
+  [[nodiscard]] CsvSelection selected() const;
+  void select(const CsvSelection &selection);
+  // The message of "Convert…" for `refusal`, with the cell that it names.
+  [[nodiscard]] QString refusalOf(const CsvRefusal &refusal) const;
 
   QPointer<Workspace> m_workspace;
   QPointer<AppConfiguration> m_configuration;
@@ -278,6 +344,11 @@ private:
   int m_openColumn = 0;
   // The row or the column of the last plain selectLine().
   int m_anchor = 0;
+  // Whole rows or whole columns are selected, else cells. The selection
+  // model cannot tell: a cell of a table with one row is a whole column.
+  CsvSelection::Kind m_lineKind = CsvSelection::Kind::None;
+  // select() and selectLine() change the current cell.
+  bool m_selectingLines = false;
   QString m_typed;
   QString m_cellError;
   // The last refusal of the model.

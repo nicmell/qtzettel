@@ -189,6 +189,8 @@ if(TARGET qtzettel_csv)
     target_compile_definitions(tst_gitrepository PRIVATE QTZETTEL_FORMAT_CSV)
     target_compile_definitions(tst_searchcontroller PRIVATE QTZETTEL_FORMAT_CSV)
     target_compile_definitions(tst_app PRIVATE QTZETTEL_FORMAT_CSV)
+    target_compile_definitions(tst_screens PRIVATE QTZETTEL_FORMAT_CSV)
+    target_compile_definitions(bench_core PRIVATE QTZETTEL_FORMAT_CSV)
 endif()
 
 if(TARGET qtzettel_image)

@@ -1,12 +1,18 @@
 // Not a test of the gate: prints the measures of step 33 of phase 10. Run it
 // by hand on a release build. With the argument `large`, it measures only the
 // scan of a note of 200 MB, as on the emulator. With the argument `import`, it
-// measures only the import of a file of 1 GB.
+// measures only the import of a file of 1 GB. With the argument `csv`, it
+// measures only a table of 100,000 rows with 12 columns.
 
 #include "appdata.h"
 #include "apppaths.h"
 #include "appwindow.h"
 #include "benchrepository.h"
+#ifdef QTZETTEL_FORMAT_CSV
+#include "csvformat.h"
+#include "csvsession.h"
+#include "csvtablemodel.h"
+#endif
 #include "documentindex.h"
 #include "gitlibrary.h"
 #include "importer.h"
@@ -30,6 +36,7 @@
 #include <QIODevice>
 #include <QList>
 #include <QMetaObject>
+#include <QModelIndex>
 #include <QObject>
 #include <QPointer>
 #include <QQuickItem>
@@ -52,6 +59,10 @@
 #include <tuple>
 #include <utility>
 
+#ifdef Q_OS_MACOS
+#include <mach/mach.h>
+#endif
+
 using namespace Qt::StringLiterals;
 
 namespace {
@@ -64,14 +75,16 @@ void report(const QString &measure, const QString &value) {
   qInfo().noquote() << u"bench: %1: %2"_s.arg(measure, value);
 }
 
-QString milliseconds(double value) { return u"%1 ms"_s.arg(value, 0, 'f', 1); }
+QString milliseconds(double value, int decimals = 1) {
+  return u"%1 ms"_s.arg(value, 0, 'f', decimals);
+}
 
 double elapsedMs(QElapsedTimer timer) {
   return static_cast<double>(timer.nsecsElapsed()) / 1e6;
 }
 
 // The median and the 95th percentile of `times`.
-QString spread(const QList<double> &measured) {
+QString spread(const QList<double> &measured, int decimals = 1) {
   QList<double> times = measured;
   std::ranges::sort(times);
   const auto percentile = [&times](double share) {
@@ -79,8 +92,9 @@ QString spread(const QList<double> &measured) {
         std::ceil(share * static_cast<double>(times.size())) - 1);
     return times.at(std::clamp<qsizetype>(index, 0, times.size() - 1));
   };
-  return u"median %1, 95th percentile %2"_s.arg(milliseconds(percentile(0.5)),
-                                                milliseconds(percentile(0.95)));
+  return u"median %1, 95th percentile %2"_s.arg(
+      milliseconds(percentile(0.5), decimals),
+      milliseconds(percentile(0.95), decimals));
 }
 
 // A data folder with one repository.
@@ -450,6 +464,180 @@ bool measureImport() {
   return QFileInfo(QDir(data.root()).filePath(*placed)).size() == file.size();
 }
 
+#ifdef QTZETTEL_FORMAT_CSV
+constexpr int tableRows = 100'000;
+constexpr int tableColumns = 12;
+constexpr double mebibyte = 1024.0 * 1024.0;
+
+// The memory of the process that the system counts, in bytes, or 0.
+double footprint() {
+#ifdef Q_OS_MACOS
+  task_vm_info_data_t info{};
+  mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+  auto *answer = reinterpret_cast<task_info_t>(&info);
+  if (task_info(mach_task_self(), TASK_VM_INFO, answer, &count) !=
+      KERN_SUCCESS) {
+    return 0;
+  }
+  return static_cast<double>(info.phys_footprint);
+#else
+  return 0;
+#endif
+}
+
+QString mebibytes(double bytes) {
+  return u"%1 MB"_s.arg(bytes / mebibyte, 0, 'f', 1);
+}
+
+// A table with a header and `tableRows` rows of `tableColumns` values: about
+// 10 MB.
+QByteArray benchTable(BenchWords &words) {
+  QByteArray table;
+  for (int column = 0; column < tableColumns; ++column) {
+    table += (column == 0 ? "" : ",") + QByteArray("column") +
+             QByteArray::number(column + 1);
+  }
+  table += '\n';
+  for (int row = 0; row < tableRows; ++row) {
+    for (int column = 0; column < tableColumns; ++column) {
+      if (column > 0) {
+        table += ',';
+      }
+      table +=
+          column % 2 == 0 ? words.next() : QByteArray::number(row * column);
+    }
+    table += '\n';
+  }
+  return table;
+}
+
+// The table in the model alone: the read, the commands and the memory.
+bool measureTableModel(const QByteArray &file) {
+  const double before = footprint();
+  CsvTableModel model;
+  QElapsedTimer timer;
+  timer.start();
+  model.read(file, CsvFormat{.header = CsvHeader::On});
+  report(u"read of a table of 100,000 rows × 12 columns into the model"_s,
+         milliseconds(elapsedMs(timer)));
+  if (model.rowCount() != tableRows) {
+    return false;
+  }
+  report(u"memory of the model with the table, over the memory before"_s,
+         mebibytes(footprint() - before));
+  QList<double> edits;
+  edits.reserve(runs);
+  QList<double> moves;
+  moves.reserve(runs);
+  for (int run = 0; run < runs; ++run) {
+    const QModelIndex cell = model.index((run * 1999) % tableRows, run % 12);
+    timer.start();
+    model.setData(cell, u"edit %1"_s.arg(run));
+    edits.append(elapsedMs(timer));
+    timer.start();
+    std::ignore = model.moveRowsDown(
+        {.kind = CsvSelection::Kind::Rows, .items = {(run * 997) % 1000}}, {});
+    moves.append(elapsedMs(timer));
+  }
+  report(u"edit of one cell in the model"_s, spread(edits, 3));
+  report(u"move of one row in the model"_s, spread(moves, 3));
+  constexpr int bytesRuns = 10;
+  QList<double> bytes;
+  bytes.reserve(bytesRuns);
+  for (int run = 0; run < bytesRuns; ++run) {
+    timer.start();
+    if (!model.table().bytes()) {
+      return false;
+    }
+    bytes.append(elapsedMs(timer));
+  }
+  report(u"bytes() of the table"_s, spread(bytes));
+  constexpr int addedColumns = 20;
+  QList<double> columns;
+  columns.reserve(addedColumns);
+  for (int added = 0; added < addedColumns; ++added) {
+    timer.start();
+    std::ignore = model.addColumnRight(
+        {.kind = CsvSelection::Kind::Columns, .items = {added % 12}}, {});
+    columns.append(elapsedMs(timer));
+  }
+  report(u"added column"_s, spread(columns));
+  report(u"memory of the model after 20 added columns, over the memory "
+         "before"_s,
+         mebibytes(footprint() - before));
+  return true;
+}
+
+// The table in the main window: the open, a scroll to its end, and an edit
+// with its save.
+bool measureTableView(const BenchData &data) {
+  App app(data.data());
+  QQuickWindow *window = app.load({1280, 800});
+  if (window == nullptr || !QTest::qWaitForWindowExposed(window) ||
+      !QTest::qWaitFor(
+          [&app] { return !app.workspace().repositoryId().isEmpty(); },
+          waitMs)) {
+    return false;
+  }
+  const QString path = u"table.csv"_s;
+  QElapsedTimer timer;
+  timer.start();
+  app.workspace().setDocumentPath(path);
+  CsvSession *session = nullptr;
+  if (!QTest::qWaitFor(
+          [window, &session, &path] {
+            session = window->findChild<CsvSession *>();
+            return session != nullptr && session->path() == path &&
+                   session->model()->rowCount() == tableRows;
+          },
+          waitMs) ||
+      !waitFrame(window)) {
+    return false;
+  }
+  report(u"open of a table of 100,000 rows × 12 columns, to the first frame "
+         "with cells"_s,
+         milliseconds(elapsedMs(timer)));
+  auto *table = window->findChild<QQuickItem *>(u"csvTable"_s);
+  if (table == nullptr) {
+    return false;
+  }
+  timer.start();
+  table->setProperty("contentY", table->property("contentHeight").toReal() -
+                                     table->height());
+  if (!waitFrame(window)) {
+    return false;
+  }
+  report(u"first scroll to the end of the table, to the next frame"_s,
+         milliseconds(elapsedMs(timer)));
+  const QString file = QDir(data.root()).filePath(path);
+  const qint64 size = QFileInfo(file).size();
+  session->openCell(tableRows - 1, 0);
+  session->setTyped(u"an edit of the bench"_s);
+  timer.start();
+  if (!session->commitCell()) {
+    return false;
+  }
+  session->save();
+  if (!QTest::qWaitFor([&file, size] { return QFileInfo(file).size() != size; },
+                       waitMs)) {
+    return false;
+  }
+  report(u"one edit of a cell with its save, to the file"_s,
+         milliseconds(elapsedMs(timer)));
+  return true;
+}
+
+bool measureTable(BenchWords &words) {
+  const BenchData data;
+  const QByteArray file = benchTable(words);
+  report(u"size of the table"_s, mebibytes(static_cast<double>(file.size())));
+  return data.isValid() && measureTableModel(file) &&
+         writeFile(data.root() + u"/table.csv"_s, file) &&
+         measureTableView(data);
+}
+#endif
+
 int run(int argc, char **argv) {
   QApplication application(argc, argv);
   QQuickStyle::setStyle(u"QtUiLib"_s);
@@ -458,6 +646,11 @@ int run(int argc, char **argv) {
   if (QCoreApplication::arguments().contains(u"import"_s)) {
     return measureImport() ? 0 : 1;
   }
+#ifdef QTZETTEL_FORMAT_CSV
+  if (QCoreApplication::arguments().contains(u"csv"_s)) {
+    return measureTable(words) ? 0 : 1;
+  }
+#endif
   if (!QCoreApplication::arguments().contains(u"large"_s)) {
     const BenchData notes;
     const BenchData large;

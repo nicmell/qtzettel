@@ -157,6 +157,29 @@ the process, so it also covers the images in notes. The view says when an image 
 Known limits: the view shows a still image at 4096 pixels on a side at most, so it is not sharp
 over 100% of a larger image. A vector image draws at 4096 pixels of the device on a side at most.
 
+## Tables
+
+The CSV format, in `src/formats/csv/`, shows a CSV file in a grid, and the user edits its cells. The
+section "Editing and writing" of `plans/csv/csv-in-qtzettel.md` has the commands. The menu of the
+document holds them, and so does the menu of a row, a column or a cell: a right click, or a long press
+on a touch screen. The keys:
+
+| Command | Key |
+|---|---|
+| Move rows up or down | Alt+Up, Alt+Down |
+| Move columns left or right | Alt+Left, Alt+Right |
+| Clear | Delete, and Backspace on macOS |
+| Rename a column | Enter on a selected title |
+| Copy, cut, paste, undo, redo, select all | The standard keys of the platform |
+
+The bar at the bottom of the grid shows the format of the file: the encoding, the separator, the
+quotes, the decimal sign and the header. A change there reads the file again in the new format, and
+the app keeps that format for the file. "Convert…" writes a copy in another format, and the file
+stays as it is.
+
+Known limits: the view does not read a file over 50 MiB. The undo history keeps 100 commands, and
+fewer when their changes hold over 64 MiB.
+
 ## Measures
 
 `build-release/tests/bench_core` prints these numbers. It is not a test of the gate. Build it on a
@@ -193,6 +216,27 @@ the save and the import in phase 14.
 | Each model after the save of one note, to the next frame | none | 25 ms. Before phase 14, 306 ms: each save listed each folder of the repository for the picker of "Move to" |
 | Scan of a repository with one note of 200 MB | none | 0.6 ms: the note is over the limit of 16 MiB, so the scan reads only its name. Version 1 took 23.0 s, with a peak of 5.7 GB of memory |
 | Import of a file of 1 GB, with `bench_core import` | none | 0.23 s, with a peak of 35 MB of memory for the process. The bench writes the file just before, so its read comes from the cache of the system |
+
+`bench_core csv` measures a table of 100,000 rows with 12 columns, 8 MB, from a fixed seed. Measured
+on 2026-12-17 on the same Mac, release build, offscreen:
+
+| Measure | Target | Result |
+|---|---|---|
+| Open in the main window, to the first frame with cells | 1 s | 124 ms |
+| First scroll to the end of the table, to the next frame | none | 15 ms |
+| One edit of a cell with its save, to the file | none | 21 ms |
+| Read into the model | part of the 1 s of the open | 20 ms |
+| One edit of a cell in the model | 1 ms | median 0.003 ms |
+| One move of a row in the model | 1 ms | median under 0.001 ms |
+| One added column | 100 ms | median 47 ms, 95th percentile 56 ms |
+| `bytes()` of the table | 16 ms | median 4.5 ms |
+| Memory of the model with the table, over the memory before | 100 MB | 25 MB |
+| The same after 20 added columns | 200 MB | 426 MB, and 64 MB with `MallocLargeCache=0` |
+
+The memory is the footprint of the process. After 20 added columns, the table and its history hold
+about 64 MB. The rest is the cache of large blocks of the allocator of macOS: each column command
+writes its text into one block of about 20 MB, and the allocator keeps the blocks that the history
+frees.
 
 A search gives a snippet to its first 200 rows only. With a snippet for each row, the search of
 9,967 hits took 216 ms at the 95th percentile, and 25 ms with no snippet. A later row shows the

@@ -16,7 +16,9 @@
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QSize>
 #include <QString>
+#include <QStringList>
 #include <QTest>
 #include <QUuid>
 #include <QVariant>
@@ -29,9 +31,10 @@ using namespace Qt::StringLiterals;
 
 namespace {
 
-// The window of `app` at 1280 × 800, with the table of `path` in the grid.
-QQuickWindow *openTable(App &app, const QString &path) {
-  QQuickWindow *window = app.load({1280, 800});
+// The window of `app` at `size`, with the table of `path` in the grid.
+QQuickWindow *openTable(App &app, const QString &path,
+                        QSize size = {1280, 800}) {
+  QQuickWindow *window = app.load(size);
   if (window == nullptr || !QTest::qWaitForWindowExposed(window) ||
       !QTest::qWaitFor(
           [&app] { return !app.workspace().repositoryId().isEmpty(); })) {
@@ -94,6 +97,9 @@ private Q_SLOTS:
   void escapeDropsTheText();
   void valueWithMarkupShowsAsText();
   void tooltipShowsMarkupAsText();
+  void commandsAreInTheMenuAt360();
+  void altDownMovesTheRow();
+  void informationShowsCountsAndFormat();
   void errorLeavesTheBarActive();
 };
 
@@ -229,6 +235,97 @@ void tst_CsvView::tooltipShowsMarkupAsText() {
     return tip != nullptr;
   }));
   QVERIFY(showsPlainText(tip));
+}
+
+void tst_CsvView::commandsAreInTheMenuAt360() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"table.csv"_s, "a,b\n1,2\n"));
+  App app(data);
+  QQuickWindow *window = openTable(app, u"table.csv"_s, {360, 640});
+  QVERIFY(window);
+  QQuickItem *menuButton =
+      shownItem(window->contentItem(), u"noteMenuButton"_s);
+  QVERIFY(menuButton);
+
+  click(window, menuButton);
+
+  const QStringList commands{u"csvUndoButton"_s,
+                             u"csvRedoButton"_s,
+                             u"csvAddRowAboveButton"_s,
+                             u"csvAddRowBelowButton"_s,
+                             u"csvDeleteRowsButton"_s,
+                             u"csvMoveRowsUpButton"_s,
+                             u"csvMoveRowsDownButton"_s,
+                             u"csvAddColumnLeftButton"_s,
+                             u"csvAddColumnRightButton"_s,
+                             u"csvDeleteColumnsButton"_s,
+                             u"csvMoveColumnsLeftButton"_s,
+                             u"csvMoveColumnsRightButton"_s,
+                             u"csvRenameColumnButton"_s,
+                             u"csvClearButton"_s,
+                             u"csvCutButton"_s,
+                             u"csvCopyButton"_s,
+                             u"csvPasteButton"_s,
+                             u"csvSelectAllButton"_s,
+                             u"csvConvertButton"_s};
+  QVERIFY(QTest::qWaitFor([window] {
+    return shownItem(window->contentItem(), u"infoMenuItem"_s) != nullptr;
+  }));
+  for (const QString &command : commands) {
+    QVERIFY2(shownItem(window->contentItem(), command) != nullptr ||
+                 shownItem(window->contentItem(), command + u"MenuItem"_s) !=
+                     nullptr,
+             qPrintable(command));
+  }
+}
+
+void tst_CsvView::altDownMovesTheRow() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"table.csv"_s, "a,b\n1,2\n3,4\n"));
+  App app(data);
+  QQuickWindow *window = openTable(app, u"table.csv"_s);
+  QVERIFY(window);
+  const QQuickItem *cell = delegateAt(window, u"csvCell"_s, 0, 0);
+  QVERIFY(cell);
+  click(window, cell);
+
+  QTest::keyClick(window, Qt::Key_Down, Qt::AltModifier);
+
+  auto *session = window->findChild<CsvSession *>();
+  QVERIFY(session);
+  QCOMPARE(session->model()->index(1, 0).data().toString(), u"1"_s);
+}
+
+void tst_CsvView::informationShowsCountsAndFormat() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"table.csv"_s, "a;b\n1;2\n"));
+  App app(data);
+  QQuickWindow *window = openTable(app, u"table.csv"_s);
+  QVERIFY(window);
+  QQuickItem *infoButton = shownItem(window->contentItem(), u"infoButton"_s);
+  QVERIFY(infoButton);
+
+  click(window, infoButton);
+
+  QQuickItem *counts = nullptr;
+  QVERIFY(QTest::qWaitFor([window, &counts] {
+    counts = shownItem(window->contentItem(), u"infoCsvCounts"_s);
+    return counts != nullptr;
+  }));
+  QCOMPARE(counts->property("text").toString(), u"2 columns, 1 row"_s);
+  QQuickItem *format = shownItem(window->contentItem(), u"infoCsvFormat"_s);
+  QVERIFY(format);
+  QVERIFY2(format->property("text").toString().contains(u";"_s),
+           qPrintable(format->property("text").toString()));
 }
 
 QTEST_MAIN(tst_CsvView)

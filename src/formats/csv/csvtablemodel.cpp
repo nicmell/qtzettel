@@ -302,7 +302,7 @@ CsvSelection CsvTableModel::clear(const CsvSelection &selection,
     std::ranges::iota(records, qsizetype{titles});
     const QList<int> selected = columnsOf(selection, current);
     columns.assign(selected.cbegin(), selected.cend());
-  } else if (checkIndex(current, CheckIndexOption::IndexIsValid)) {
+  } else if (isCell(current)) {
     records = {current.row() + titles};
     columns = {current.column()};
   }
@@ -333,7 +333,7 @@ QString CsvTableModel::copy(const CsvSelection &selection,
     for (int row = 0; row < rowCount(); ++row) {
       lines.append(copiedRow(row, columns));
     }
-  } else if (checkIndex(current, CheckIndexOption::IndexIsValid)) {
+  } else if (isCell(current)) {
     lines.append(copiedRow(current.row(), {current.column()}));
   }
   return lines.join(u'\n');
@@ -346,7 +346,7 @@ CsvSelection CsvTableModel::paste(const QString &text,
     return {};
   }
   const QList<QStringList> rows = pastedRows(text);
-  const bool currentCell = checkIndex(current, CheckIndexOption::IndexIsValid);
+  const bool currentCell = isCell(current);
   if (rows.size() == 1 && rows.first().size() == 1 &&
       selection.kind == CsvSelection::Kind::None && currentCell) {
     HistoryEntry entry;
@@ -389,6 +389,12 @@ CsvSelection CsvTableModel::redo() {
   return selection;
 }
 
+bool CsvTableModel::isCell(const QModelIndex &index) const {
+  return index.isValid() && checkIndex(index, CheckIndexOption::IndexIsValid);
+}
+
+QString CsvTableModel::letters(int column) { return columnLetters(column); }
+
 int CsvTableModel::titleRecords() const {
   return m_table.format().header == CsvHeader::On && m_table.recordCount() > 0
              ? 1
@@ -400,7 +406,7 @@ QList<int> CsvTableModel::rowsOf(const CsvSelection &selection,
   if (selection.kind == CsvSelection::Kind::Rows) {
     return validItems(selection.items, rowCount());
   }
-  if (checkIndex(current, CheckIndexOption::IndexIsValid)) {
+  if (isCell(current)) {
     return {current.row()};
   }
   return {};
@@ -411,7 +417,7 @@ QList<int> CsvTableModel::columnsOf(const CsvSelection &selection,
   if (selection.kind == CsvSelection::Kind::Columns) {
     return validItems(selection.items, m_columnCount);
   }
-  if (checkIndex(current, CheckIndexOption::IndexIsValid)) {
+  if (isCell(current)) {
     return {current.column()};
   }
   return {};

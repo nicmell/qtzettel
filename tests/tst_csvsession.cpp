@@ -1,6 +1,7 @@
 #include "appconfiguration.h"
 #include "appdata.h"
 #include "csvdocumentformat.h"
+#include "csvformat.h"
 #include "csvsession.h"
 #include "csvtablemodel.h"
 #include "formatregistry.h"
@@ -10,19 +11,24 @@
 #include "workspace.h"
 
 #include <QByteArray>
+#include <QClipboard>
 #include <QDate>
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
 #include <QFuture>
+#include <QGuiApplication>
 #include <QItemSelectionModel>
+#include <QModelIndexList>
 #include <QSignalSpy>
 #include <QString>
 #include <QStringList>
 #include <QTest>
 #include <QTime>
 #include <QUuid>
+#include <QVariantMap>
 
+#include <algorithm>
 #include <expected>
 #include <memory>
 #include <tuple>
@@ -164,6 +170,18 @@ private Q_SLOTS:
   void keptFormatGoesWithARename();
   void keptFormatWithAnErrorIsDropped();
   void failedSaveKeepsTheFormat();
+  void movedColumnIsInTheFile();
+  void commandTakesTheOpenCell();
+  void copyGivesTabsAndRows();
+  void refusedTextStopsTheCommand();
+  void pasteOfOneValueReplacesTheCell();
+  void addedRowIsSelectedInTheGrid();
+  void deletedRowsComeBackSelected();
+  void convertLeavesTheFileAlone();
+  void convertNamesTheCellThatDoesNotFit();
+  void convertRefusesANameInUse();
+  void menuOfASelectedRowKeepsTheSelection();
+  void menuOfAColumnSelectsIt();
 };
 
 void tst_CsvSession::newTableOpensWithThreeColumns() {
@@ -695,6 +713,268 @@ void tst_CsvSession::failedSaveKeepsTheFormat() {
   QCOMPARE(failed.count(), 1);
   QCOMPARE(session.separator(), static_cast<int>(CsvSeparator::Comma));
   QCOMPARE(fixture.model().index(0, 0).data().toString(), u"x"_s);
+}
+
+void tst_CsvSession::movedColumnIsInTheFile() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = withFile(data, u"table.csv"_s, "a,b\n1,2\n");
+  QVERIFY2(repository, errorOf(repository).constData());
+  Fixture fixture(data);
+  QVERIFY(fixture.open(u"table.csv"_s));
+  CsvSession &session = fixture.session();
+  session.selectLine(Qt::Horizontal, 0, Qt::NoModifier);
+
+  session.moveColumnsRight();
+  session.save();
+  QVERIFY(fixture.settle());
+
+  QCOMPARE(contentOf(data.filePath(*repository, u"table.csv"_s)),
+           "b,a\n2,1\n"_ba);
+  QVERIFY(session.selection()->isColumnSelected(1));
+}
+
+void tst_CsvSession::commandTakesTheOpenCell() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = withFile(data, u"table.csv"_s, "a,b\n1,2\n3,4\n");
+  QVERIFY2(repository, errorOf(repository).constData());
+  Fixture fixture(data);
+  QVERIFY(fixture.open(u"table.csv"_s));
+  CsvSession &session = fixture.session();
+  session.openCell(0, 0);
+  session.setTyped(u"x"_s);
+
+  session.deleteRows();
+  session.save();
+  QVERIFY(fixture.settle());
+
+  QVERIFY(!session.isCellOpen());
+  QCOMPARE(contentOf(data.filePath(*repository, u"table.csv"_s)),
+           "a,b\n3,4\n"_ba);
+  session.undo();
+  QCOMPARE(fixture.model().index(0, 0).data().toString(), u"x"_s);
+}
+
+void tst_CsvSession::copyGivesTabsAndRows() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  // C29
+  const auto repository =
+      withFile(data, u"table.csv"_s, "a,b\n\"p\tq\",r\n1,2\n");
+  QVERIFY2(repository, errorOf(repository).constData());
+  Fixture fixture(data);
+  QVERIFY(fixture.open(u"table.csv"_s));
+  CsvSession &session = fixture.session();
+  session.selectLine(Qt::Vertical, 0, Qt::NoModifier);
+  session.selectLine(Qt::Vertical, 1, Qt::ShiftModifier);
+
+  session.copy();
+
+  QCOMPARE(QGuiApplication::clipboard()->text(), u"p q\tr\n1\t2"_s);
+}
+
+void tst_CsvSession::refusedTextStopsTheCommand() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  // C12: the style none, with the separator `,`.
+  const auto repository = withFile(data, u"table.csv"_s, "x,y\n\"abc,1\n");
+  QVERIFY2(repository, errorOf(repository).constData());
+  Fixture fixture(data);
+  QVERIFY(fixture.open(u"table.csv"_s));
+  CsvSession &session = fixture.session();
+  session.openCell(0, 1);
+  session.setTyped(u"a,b"_s);
+
+  session.addRowBelow();
+
+  QCOMPARE(fixture.model().rowCount(), 1);
+  QVERIFY(session.isCellOpen());
+  QCOMPARE(session.typed(), u"a,b"_s);
+  QVERIFY(!session.cellError().isEmpty());
+}
+
+void tst_CsvSession::pasteOfOneValueReplacesTheCell() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  // A new table: one row, so a cell is a whole column too.
+  const auto repository = withFile(data, u"table.csv"_s, ",,\n");
+  QVERIFY2(repository, errorOf(repository).constData());
+  Fixture fixture(data);
+  QVERIFY(fixture.open(u"table.csv"_s));
+  CsvSession &session = fixture.session();
+  session.setCurrent(0, 1);
+  QGuiApplication::clipboard()->setText(u"word"_s);
+
+  session.paste();
+
+  QCOMPARE(fixture.model().rowCount(), 1);
+  QCOMPARE(fixture.model().index(0, 1).data().toString(), u"word"_s);
+}
+
+void tst_CsvSession::addedRowIsSelectedInTheGrid() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  // C26
+  const auto repository =
+      withFile(data, u"table.csv"_s, "a,b\n1,1\n2,2\n3,3\n4,4\n");
+  QVERIFY2(repository, errorOf(repository).constData());
+  Fixture fixture(data);
+  QVERIFY(fixture.open(u"table.csv"_s));
+  CsvSession &session = fixture.session();
+  session.selectLine(Qt::Vertical, 1, Qt::NoModifier);
+  session.selectLine(Qt::Vertical, 2, Qt::ShiftModifier);
+
+  session.addRowBelow();
+
+  QCOMPARE(fixture.model().rowCount(), 5);
+  QCOMPARE(fixture.model().index(3, 0).data().toString(), QString());
+  const QModelIndexList selected = session.selection()->selectedRows();
+  QCOMPARE(selected.size(), 1);
+  QCOMPARE(selected.first().row(), 3);
+}
+
+void tst_CsvSession::deletedRowsComeBackSelected() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  // C31: rows 3 and 5 of the grid.
+  const auto repository =
+      withFile(data, u"table.csv"_s, "a,b\n1,1\n2,2\n3,3\n4,4\n5,5\n");
+  QVERIFY2(repository, errorOf(repository).constData());
+  Fixture fixture(data);
+  QVERIFY(fixture.open(u"table.csv"_s));
+  CsvSession &session = fixture.session();
+  session.selectLine(Qt::Vertical, 2, Qt::NoModifier);
+  session.selectLine(Qt::Vertical, 4, Qt::ControlModifier);
+  session.deleteRows();
+  QCOMPARE(fixture.model().rowCount(), 3);
+
+  session.undo();
+
+  QCOMPARE(fixture.model().index(2, 0).data().toString(), u"3"_s);
+  QCOMPARE(fixture.model().index(4, 0).data().toString(), u"5"_s);
+  const QModelIndexList selected = session.selection()->selectedRows();
+  QList<int> rows;
+  rows.reserve(selected.size());
+  for (const QModelIndex &row : selected) {
+    rows.append(row.row());
+  }
+  std::ranges::sort(rows);
+  QCOMPARE(rows, (QList<int>{2, 4}));
+}
+
+void tst_CsvSession::convertLeavesTheFileAlone() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  // C33
+  const auto repository = withFile(data, u"table.csv"_s, "x,y\n1,2.50\n");
+  QVERIFY2(repository, errorOf(repository).constData());
+  Fixture fixture(data);
+  QVERIFY(fixture.open(u"table.csv"_s));
+  CsvSession &session = fixture.session();
+  QSignalSpy converted(&session, &CsvSession::converted);
+  QCOMPARE(session.convertedName(), u"table-converted.csv"_s);
+
+  session.convert({{u"encoding"_s, static_cast<int>(CsvEncoding::Utf8)},
+                   {u"separator"_s, static_cast<int>(CsvSeparator::Semicolon)},
+                   {u"quotes"_s, static_cast<int>(CsvQuotes::Doubled)},
+                   {u"decimal"_s, static_cast<int>(CsvDecimal::Comma)},
+                   {u"header"_s, true}},
+                  session.convertedName());
+
+  QVERIFY(converted.wait());
+  QCOMPARE(converted.constFirst().constFirst().toString(),
+           u"table-converted.csv"_s);
+  QCOMPARE(contentOf(data.filePath(*repository, u"table-converted.csv"_s)),
+           "x;y\n1;2,50\n"_ba);
+  QCOMPARE(contentOf(data.filePath(*repository, u"table.csv"_s)),
+           "x,y\n1,2.50\n"_ba);
+}
+
+void tst_CsvSession::convertNamesTheCellThatDoesNotFit() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  // C23
+  const auto repository =
+      withFile(data, u"table.csv"_s, "x,y\n1,2\n3,\xe4\xb8\xad\n");
+  QVERIFY2(repository, errorOf(repository).constData());
+  Fixture fixture(data);
+  QVERIFY(fixture.open(u"table.csv"_s));
+  CsvSession &session = fixture.session();
+  QSignalSpy failed(&session, &CsvSession::convertFailed);
+
+  session.convert({{u"encoding"_s, static_cast<int>(CsvEncoding::Windows1252)},
+                   {u"separator"_s, static_cast<int>(CsvSeparator::Comma)},
+                   {u"quotes"_s, static_cast<int>(CsvQuotes::Doubled)},
+                   {u"decimal"_s, static_cast<int>(CsvDecimal::Point)},
+                   {u"header"_s, true}},
+                  session.convertedName());
+
+  QTRY_COMPARE(failed.size(), 1);
+  const QString message = failed.constFirst().constFirst().toString();
+  QVERIFY2(message.contains(u"B2"_s), qPrintable(message));
+  QVERIFY(fixture.settle());
+  QVERIFY(
+      !QFileInfo::exists(data.filePath(*repository, u"table-converted.csv"_s)));
+}
+
+void tst_CsvSession::convertRefusesANameInUse() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = withFile(data, u"table.csv"_s, "x,y\n1,2\n");
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"other.csv"_s, "keep\n"));
+  Fixture fixture(data);
+  QVERIFY(fixture.open(u"table.csv"_s));
+  CsvSession &session = fixture.session();
+  QSignalSpy failed(&session, &CsvSession::convertFailed);
+
+  session.convert({{u"encoding"_s, static_cast<int>(CsvEncoding::Utf8)},
+                   {u"separator"_s, static_cast<int>(CsvSeparator::Semicolon)},
+                   {u"quotes"_s, static_cast<int>(CsvQuotes::Doubled)},
+                   {u"decimal"_s, static_cast<int>(CsvDecimal::Point)},
+                   {u"header"_s, true}},
+                  u"other.csv"_s);
+
+  QTRY_COMPARE(failed.size(), 1);
+  QCOMPARE(contentOf(data.filePath(*repository, u"other.csv"_s)), "keep\n"_ba);
+}
+
+void tst_CsvSession::menuOfASelectedRowKeepsTheSelection() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository =
+      withFile(data, u"table.csv"_s, "a,b\n1,1\n2,2\n3,3\n4,4\n");
+  QVERIFY2(repository, errorOf(repository).constData());
+  Fixture fixture(data);
+  QVERIFY(fixture.open(u"table.csv"_s));
+  CsvSession &session = fixture.session();
+  session.selectLine(Qt::Vertical, 0, Qt::NoModifier);
+  session.selectLine(Qt::Vertical, 1, Qt::ShiftModifier);
+
+  session.selectForMenu(1, -1);
+  session.deleteRows();
+
+  QCOMPARE(fixture.model().rowCount(), 2);
+  QCOMPARE(fixture.model().index(0, 0).data().toString(), u"3"_s);
+}
+
+void tst_CsvSession::menuOfAColumnSelectsIt() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = withFile(data, u"table.csv"_s, "a,b,c\n1,2,3\n");
+  QVERIFY2(repository, errorOf(repository).constData());
+  Fixture fixture(data);
+  QVERIFY(fixture.open(u"table.csv"_s));
+  CsvSession &session = fixture.session();
+  session.setCurrent(0, 0);
+
+  session.selectForMenu(-1, 2);
+  session.deleteColumns();
+
+  QCOMPARE(fixture.model().columnCount(), 2);
+  QCOMPARE(fixture.model().index(0, 0).data().toString(), u"1"_s);
+  QCOMPARE(fixture.model().index(0, 1).data().toString(), u"2"_s);
 }
 
 QTEST_MAIN(tst_CsvSession)
