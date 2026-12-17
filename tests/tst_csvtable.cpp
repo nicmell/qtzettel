@@ -72,19 +72,26 @@ QByteArray eachByteBut(QByteArrayView missing) {
 }
 
 void addOpened(const char *name, const QByteArray &bytes) {
-  QTest::newRow(name) << bytes << detectCsvFormat(bytes);
+  QTest::newRow(name) << bytes << detectCsvFormat(bytes) << bytes;
 }
 
 void addRead(const char *name, const QByteArray &bytes,
              const CsvFormat &format) {
-  QTest::newRow(name) << bytes << format;
+  QTest::newRow(name) << bytes << format << bytes;
+}
+
+void addRewritten(const char *name, const QByteArray &bytes,
+                  const CsvFormat &format, const QByteArray &written) {
+  QTest::newRow(name) << bytes << format << written;
 }
 
 // The files of step 40 that read with no error, and forms of a field that a
-// writer can change.
+// writer can change. `written` is the file after each of its fields is
+// written again.
 void addFiles() {
   QTest::addColumn<QByteArray>("bytes");
   QTest::addColumn<CsvFormat>("format");
+  QTest::addColumn<QByteArray>("written");
 
   const CsvFormat doubled;
   const CsvFormat backslash{.quotes = CsvQuotes::Backslash};
@@ -127,9 +134,11 @@ void addFiles() {
           doubled);
   addOpened("C40: longer records after the first", "a,b\n1,2,3\n4,5,6"_ba);
   addRead("mixed line ends", "a,b\r\nc,d\ne,f\rg,h"_ba, doubled);
-  addRead("spaces at the ends of fields with no quotes", " a , b \n"_ba,
-          doubled);
-  addRead("a backslash before a letter", "\"a\\b\",c\n"_ba, backslash);
+  addOpened("C21: quotes around each field", "\"1\",\"a b\",\"3\"\n"_ba);
+  addRewritten("spaces at the ends of fields with no quotes", " a , b \n"_ba,
+               doubled, "\" a \",\" b \"\n"_ba);
+  addRewritten("a backslash before a letter", "\"a\\b\",c\n"_ba, backslash,
+               "\"ab\",c\n"_ba);
   addRead("each byte that Windows-1252 has",
           eachByteBut("\x81\x8D\x8F\x90\x9D"),
           CsvFormat{.encoding = CsvEncoding::Windows1252,
@@ -209,16 +218,20 @@ void tst_CsvTable::cellSetToItsOwnValueKeepsTheBytes_data() { addFiles(); }
 void tst_CsvTable::cellSetToItsOwnValueKeepsTheBytes() {
   QFETCH(QByteArray, bytes);
   QFETCH(CsvFormat, format);
+  QFETCH(QByteArray, written);
   CsvTable table(bytes, format);
 
   for (qsizetype record = 0; record < table.recordCount(); ++record) {
-    for (qsizetype column = 0; column < table.columnCount(); ++column) {
+    for (qsizetype column = 0; column < table.fieldCount(record); ++column) {
       const CsvCell cell{.record = record, .column = column};
-      QVERIFY(table.setValue(cell, table.value(cell)).has_value());
+      const QString value = table.value(cell);
+      const QString other = value == u"x"_s ? u"y"_s : u"x"_s;
+      QVERIFY(table.setValue(cell, other).has_value());
+      QVERIFY(table.setValue(cell, value).has_value());
     }
   }
 
-  QCOMPARE(bytesOf(table), bytes);
+  QCOMPARE(bytesOf(table), written);
 }
 
 void tst_CsvTable::fileReadWithALossIsReadOnly_data() {
@@ -522,6 +535,10 @@ void tst_CsvTable::undoGivesTheBytesBack_data() {
                           << setting({.record = 1, .column = 1}, u"x"_s)
                           << "a,b\nc,x\n"_ba << CsvChange::Kind::Values
                           << CsvRange{.first = 1, .count = 1} << qsizetype{0};
+  QTest::newRow("a cell set to its own value gives an empty change")
+      << "a,b\nc,d\n"_ba << setting({.record = 1, .column = 1}, u"d"_s)
+      << "a,b\nc,d\n"_ba << CsvChange::Kind::Values
+      << CsvRange{.first = 0, .count = 0} << qsizetype{0};
   QTest::newRow("a cell after the end of a short record")
       << "a,b,c\nd\n"_ba << setting({.record = 1, .column = 2}, u"x"_s)
       << "a,b,c\nd,,x\n"_ba << CsvChange::Kind::Values
