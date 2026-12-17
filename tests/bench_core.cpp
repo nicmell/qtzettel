@@ -10,6 +10,7 @@
 #include "gitlibrary.h"
 #include "notedocumentmodel.h"
 #include "noteformats.h"
+#include "notesession.h"
 #include "repository.h"
 #include "repositoryregistry.h"
 #include "searchquery.h"
@@ -221,8 +222,10 @@ bool measureLargeNote(const BenchData &data) {
   {
     Workspace workspace(data.path(), noteFormats(),
                         [] { return QDateTime::currentDateTime(); });
+    NoteSession session;
+    session.setWorkspace(&workspace);
     NoteDocumentModel model;
-    model.setWorkspace(&workspace);
+    model.setSession(&session);
     model.setShown(true);
     QSignalSpy rebuilt(&model, &NoteDocumentModel::rowsRebuilt);
     if (!QTest::qWaitFor(
@@ -232,7 +235,7 @@ bool measureLargeNote(const BenchData &data) {
     }
     QElapsedTimer timer;
     timer.start();
-    workspace.setNotePath(u"large.md"_s);
+    workspace.setDocumentPath(u"large.md"_s);
     if (!rebuilt.wait(waitMs)) {
       return false;
     }
@@ -246,7 +249,7 @@ bool measureLargeNote(const BenchData &data) {
     return false;
   }
   auto *view = window->findChild<QQuickItem *>(u"markdownView"_s);
-  auto *pane = window->findChild<QQuickItem *>(u"notePane"_s);
+  auto *pane = window->findChild<QQuickItem *>(u"noteView"_s);
   auto *text = window->findChild<QQuickItem *>(u"editorText"_s);
   if (view == nullptr || pane == nullptr || text == nullptr ||
       !QTest::qWaitFor(
@@ -254,7 +257,7 @@ bool measureLargeNote(const BenchData &data) {
           waitMs)) {
     return false;
   }
-  app.workspace().setNotePath(u"large.md"_s);
+  app.workspace().setDocumentPath(u"large.md"_s);
   if (!QTest::qWaitFor([view] { return view->property("count").toInt() > 0; },
                        waitMs)) {
     return false;
@@ -343,8 +346,8 @@ bool measureSidebar(const BenchData &data) {
              attributeRows(window).size()),
          milliseconds(elapsedMs(timer)));
   Workspace &workspace = app.workspace();
-  return timedRebuild(window, u"sidebar rebuild after one notesChanged"_s,
-                      [&workspace] { Q_EMIT workspace.notesChanged(); }) &&
+  return timedRebuild(window, u"sidebar rebuild after one documentsChanged"_s,
+                      [&workspace] { Q_EMIT workspace.documentsChanged(); }) &&
          timedRebuild(
              window, u"sidebar rebuild after one step of the bin expiry"_s,
              [&workspace] {

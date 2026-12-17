@@ -7,6 +7,7 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QHash>
+#include <QJsonObject>
 #include <QString>
 #include <QStringList>
 #include <QUuid>
@@ -29,13 +30,6 @@ struct NoteOpen {
   QDateTime time;
 };
 
-// EDIT-02: what edit mode keeps of a note between two opens.
-struct EditorState {
-  // The position of the cursor in the text, in UTF-16 units.
-  int cursor = 0;
-  bool locked = false;
-};
-
 // The data of a repository that stays on this device, in AppPaths::state() of
 // the data folder: the opens of each note, and the state of edit mode.
 class LocalState {
@@ -55,11 +49,13 @@ public:
   // REPO-06: none when no note was opened.
   [[nodiscard]] std::expected<std::optional<NoteOpen>, QString>
   lastOpen() const;
-  // The default state for a note that edit mode never left.
-  [[nodiscard]] std::expected<EditorState, QString>
-  editorState(const QString &path) const;
-  std::expected<void, QString> setEditorState(const QString &path,
-                                              EditorState state);
+  // What a view of the document at `path` kept, such as the cursor of an
+  // editor, in the form of the format of the document. An empty object for a
+  // document that no view left.
+  [[nodiscard]] std::expected<QJsonObject, QString>
+  documentState(const QString &path) const;
+  std::expected<void, QString> setDocumentState(const QString &path,
+                                                const QJsonObject &state);
   // The caller of a rename or a move of a note or a folder tells the state.
   std::expected<void, QString> move(const PathChange &change);
 

@@ -106,6 +106,29 @@ The gate builds `build-gate/` with AddressSanitizer, UBSan and clang-tidy. Then 
 clang-format, clazy, qmlformat and qmllint. The pre-push hook runs it, and then the workflow
 `android` of the section "Android".
 
+## Add a format
+
+A format is a static library with a QML module of its own. The fake format of the tests, in
+`tests/fakeformat/`, is the smallest example.
+
+1. Make the folder `src/formats/<name>/`. Add it to the root `CMakeLists.txt`, after `src/base`.
+2. In its `CMakeLists.txt`, call `qtzettel_add_format(<name> SOURCES … QML_URI QtZettel.<Name>
+   QML_FILES … ICONS …)`.
+3. Write a subclass of `DocumentFormat`: the ID, the extensions and the facts for the index.
+4. Write the view, a QML file with the root `DocumentView`. It reads the file with
+   `Workspace::work()`, and saves it with a `DocumentSaver`.
+5. If the format needs them, write the panels of the right panel (`DocumentPanel`), its section of
+   the configuration page (`ConfigurationSection`) and its pages (`FormatPage`).
+6. Write a function that gives the `FormatView` of the format. Its URLs have the form
+   `qrc:/qt/qml/QtZettel/<Name>/<File>.qml`.
+7. In `addFormats()` of `src/app/formats.cpp`, add the format to the registry and its view to
+   `FormatViews`.
+8. In `src/app/CMakeLists.txt`, link `qtzettel_<name>` and `qtzettel_<name>plugin` to
+   `qtzettel_formats`.
+
+The configure makes the option `QTZETTEL_FORMAT_<NAME>`, and the test `qmllint:<name>`. Configure
+one time with the option off, and make sure that the build and the tests pass.
+
 ## Measures
 
 `build-release/tests/bench_core` prints these numbers. It is not a test of the gate. Build it on a

@@ -157,10 +157,12 @@ bool openNote(Screen screen, const QString &path) {
           [&workspace] { return !workspace.repositoryId().isEmpty(); })) {
     return false;
   }
-  workspace.setNotePath(path);
+  workspace.setDocumentPath(path);
   auto *view = named(screen, u"markdownView"_s);
-  return view != nullptr && QTest::qWaitFor([&workspace, view, &path] {
-           return workspace.notePath() == path &&
+  const NoteSession *session = screen.app->session();
+  return view != nullptr && session != nullptr &&
+         QTest::qWaitFor([session, view, &path] {
+           return session->path() == path &&
                   view->property("count").toInt() > 0;
          });
 }
@@ -218,7 +220,7 @@ bool openRightPanel(Screen screen, int tab) {
 }
 
 bool openEditor(Screen screen) {
-  auto *pane = named(screen, u"notePane"_s);
+  auto *pane = named(screen, u"noteView"_s);
   auto *text = named(screen, u"editorText"_s);
   return openDialect(screen) && pane != nullptr && text != nullptr &&
          QMetaObject::invokeMethod(pane, "setEditing", Q_ARG(bool, true)) &&
@@ -236,7 +238,7 @@ bool openPicker(Screen screen) {
 }
 
 bool openEditorFind(Screen screen) {
-  auto *pane = named(screen, u"notePane"_s);
+  auto *pane = named(screen, u"noteView"_s);
   return openEditor(screen) && QMetaObject::invokeMethod(pane, "openFind");
 }
 

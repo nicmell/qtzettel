@@ -6,6 +6,7 @@
 #include "destinationmodel.h"
 #include "noteformats.h"
 #include "notelistmodel.h"
+#include "notesession.h"
 #include "testhelpers.h"
 #include "workspace.h"
 
@@ -113,6 +114,8 @@ private Q_SLOTS:
   void renameUpdatesTheIndexWhenTheLocalStateFails();
   void startWithTheLastNoteGoneShowsNoError();
   void refreshClosesANoteThatWentAway();
+  void expiryStepsKeepTheSidebar();
+  void folderLinkIsNoDestination();
 };
 
 namespace {
@@ -120,7 +123,7 @@ namespace {
 // Waits until the worker did each task that came before this call, and the
 // main thread took their answers.
 bool workerIsIdle(Workspace &workspace) {
-  QSignalSpy refreshed(&workspace, &Workspace::notesChanged);
+  QSignalSpy refreshed(&workspace, &Workspace::documentsChanged);
   workspace.refresh();
   return refreshed.wait();
 }
@@ -225,15 +228,17 @@ void tst_Workspace::renameOfAFolderKeepsTheOpenNote() {
   QVERIFY2(repository, errorOf(repository).constData());
   QVERIFY(data.put(*repository, u"Projects/plan.md"_s, "# Plan\n\nSteps\n"));
   Session session(data);
+  NoteSession note;
+  note.setWorkspace(&session.workspace());
   QTRY_COMPARE(pathsOf(session.notes()), QStringList{u"Projects"_s});
-  session.workspace().setNotePath(u"Projects/plan.md"_s);
-  QTRY_COMPARE(session.workspace().notePath(), u"Projects/plan.md"_s);
+  session.workspace().setDocumentPath(u"Projects/plan.md"_s);
+  QTRY_COMPARE(session.workspace().documentPath(), u"Projects/plan.md"_s);
 
   session.notes().rename(u"Projects"_s, u"Work"_s);
 
   QTRY_COMPARE(pathsOf(session.notes()), QStringList{u"Work"_s});
-  QCOMPARE(session.workspace().notePath(), u"Work/plan.md"_s);
-  QCOMPARE(session.workspace().noteText(), u"# Plan\n\nSteps\n"_s);
+  QCOMPARE(session.workspace().documentPath(), u"Work/plan.md"_s);
+  QTRY_COMPARE(note.text(), u"# Plan\n\nSteps\n"_s);
 }
 
 void tst_Workspace::fleetingNoteGetsANameFromTheClock() {
@@ -281,13 +286,13 @@ void tst_Workspace::newNoteOpensInThePane() {
   QVERIFY(data.put(*repository, u"old.md"_s, "# Old\n"));
   Session session(data);
   QTRY_COMPARE(session.notes().rowCount(), 1);
-  session.workspace().setNotePath(u"old.md"_s);
-  QTRY_COMPARE(session.workspace().notePath(), u"old.md"_s);
+  session.workspace().setDocumentPath(u"old.md"_s);
+  QTRY_COMPARE(session.workspace().documentPath(), u"old.md"_s);
 
   session.notes().createNote(u"Fresh"_s);
 
-  QTRY_COMPARE(session.workspace().notePath(), u"Fresh.md"_s);
-  QCOMPARE(session.workspace().noteTitle(), u"Fresh"_s);
+  QTRY_COMPARE(session.workspace().documentPath(), u"Fresh.md"_s);
+  QCOMPARE(session.workspace().documentTitle(), u"Fresh"_s);
 }
 
 void tst_Workspace::destinationPickerLeavesOutTheSourceFolder() {
@@ -404,8 +409,7 @@ void tst_Workspace::pinOfTheSelectionChangesOnlyNotes() {
   }
 
   session.notes().setPinned(session.notes().selectedPaths(), true);
-  session.workspace().changeFrontmatter({u"paper.pdf"_s},
-                                        {.key = u"pin"_s, .value = u"true"_s});
+  session.workspace().setMark({u"paper.pdf"_s}, Mark::Pinned, true);
 
   QTRY_VERIFY(session.notes()
                   .data(session.notes().index(1), NoteListModel::PinnedRole)
@@ -426,8 +430,7 @@ void tst_Workspace::pinOfANoteThatIsNotValidTextNamesIt() {
   QSignalSpy failures(&session.workspace(), &Workspace::failed);
   QTRY_COMPARE(pathsOf(session.notes()), QStringList{u"Latin.md"_s});
 
-  session.workspace().changeFrontmatter({u"Latin.md"_s},
-                                        {.key = u"pin"_s, .value = u"true"_s});
+  session.workspace().setMark({u"Latin.md"_s}, Mark::Pinned, true);
 
   QTRY_COMPARE(failures.count(), 1);
   QVERIFY2(failures.constFirst().constFirst().toString().contains(u"Latin.md"),
@@ -630,11 +633,11 @@ void tst_Workspace::closeDuringAReadKeepsTheNoteClosed() {
   Session session(data);
   QTRY_COMPARE(session.notes().rowCount(), 1);
 
-  session.workspace().setNotePath(u"a.md"_s);
-  session.workspace().setNotePath(QString());
+  session.workspace().setDocumentPath(u"a.md"_s);
+  session.workspace().setDocumentPath(QString());
 
   QVERIFY(workerIsIdle(session.workspace()));
-  QCOMPARE(session.workspace().notePath(), QString());
+  QCOMPARE(session.workspace().documentPath(), QString());
 }
 
 void tst_Workspace::renameUpdatesTheIndexWhenTheLocalStateFails() {
@@ -647,8 +650,8 @@ void tst_Workspace::renameUpdatesTheIndexWhenTheLocalStateFails() {
   QSignalSpy failures(&session.workspace(), &Workspace::failed);
   QTRY_COMPARE(session.notes().rowCount(), 1);
   // An open gives the note a row in the local state.
-  session.workspace().setNotePath(u"note.md"_s);
-  QTRY_COMPARE(session.workspace().notePath(), u"note.md"_s);
+  session.workspace().setDocumentPath(u"note.md"_s);
+  QTRY_COMPARE(session.workspace().documentPath(), u"note.md"_s);
   // SQLite cannot write its journal in a folder that is read-only.
   const PermissionChange readOnly(QDir(data.path()).filePath(u"state"_s),
                                   QFileDevice::ReadOwner |
@@ -671,8 +674,8 @@ void tst_Workspace::startWithTheLastNoteGoneShowsNoError() {
   {
     Workspace earlier(data.path(), noteFormats(), thursdayMorning);
     QTRY_VERIFY(!earlier.repositoryId().isEmpty());
-    earlier.setNotePath(u"a.md"_s);
-    QTRY_COMPARE(earlier.notePath(), u"a.md"_s);
+    earlier.setDocumentPath(u"a.md"_s);
+    QTRY_COMPARE(earlier.documentPath(), u"a.md"_s);
   }
   QVERIFY(QFile::remove(data.filePath(*repository, u"a.md"_s)));
 
@@ -682,7 +685,7 @@ void tst_Workspace::startWithTheLastNoteGoneShowsNoError() {
   QTRY_VERIFY(!workspace.repositoryId().isEmpty());
   QVERIFY(workerIsIdle(workspace));
   QCOMPARE(failures.count(), 0);
-  QCOMPARE(workspace.notePath(), QString());
+  QCOMPARE(workspace.documentPath(), QString());
 }
 
 void tst_Workspace::refreshClosesANoteThatWentAway() {
@@ -693,13 +696,57 @@ void tst_Workspace::refreshClosesANoteThatWentAway() {
   QVERIFY(data.put(*repository, u"a.md"_s, "# A\n"));
   Session session(data);
   QTRY_COMPARE(session.notes().rowCount(), 1);
-  session.workspace().setNotePath(u"a.md"_s);
-  QTRY_COMPARE(session.workspace().notePath(), u"a.md"_s);
+  session.workspace().setDocumentPath(u"a.md"_s);
+  QTRY_COMPARE(session.workspace().documentPath(), u"a.md"_s);
   QVERIFY(QFile::remove(data.filePath(*repository, u"a.md"_s)));
 
   session.workspace().refresh();
 
-  QTRY_COMPARE(session.workspace().notePath(), QString());
+  QTRY_COMPARE(session.workspace().documentPath(), QString());
+}
+
+void tst_Workspace::expiryStepsKeepTheSidebar() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  Session session(data);
+  QTRY_VERIFY(!session.workspace().repositoryId().isEmpty());
+  QVERIFY(workerIsIdle(session.workspace()));
+  const QSignalSpy repositoryChanged(&session.workspace(),
+                                     &Workspace::repositoryChanged);
+  const QSignalSpy repositoriesChanged(&session.workspace(),
+                                       &Workspace::repositoriesChanged);
+
+  // Three steps of the spin box of the bin.
+  const int last = defaultBinExpiryDays - 3;
+  for (int days = defaultBinExpiryDays - 1; days >= last; --days) {
+    session.workspace().setBinExpiryDays(days);
+  }
+
+  QTRY_COMPARE(session.workspace().binExpiryDays(), last);
+  QCOMPARE(repositoryChanged.count(), 0);
+  QCOMPARE(repositoriesChanged.count(), 0);
+}
+
+void tst_Workspace::folderLinkIsNoDestination() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"Plans/a.md"_s, "# A\n"));
+  QVERIFY(QFile::link(u"."_s, data.filePath(*repository, u"loop"_s)));
+  Session session(data);
+  DestinationModel destinations;
+  const QAbstractItemModelTester tester(&destinations);
+  destinations.setWorkspace(&session.workspace());
+  QTRY_VERIFY(!session.workspace().repositoryId().isEmpty());
+
+  destinations.setPaths({u"Plans/a.md"_s});
+  destinations.setRepositoryId(session.workspace().repositoryId());
+
+  QTRY_COMPARE(columnOf(destinations, DestinationModel::PathRole),
+               (QStringList{QString(), u"Plans"_s}));
 }
 
 QTEST_GUILESS_MAIN(tst_Workspace)

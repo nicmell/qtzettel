@@ -113,12 +113,18 @@ endif()
 
 enable_testing()
 add_subdirectory(src/core)
+add_subdirectory(src/base)
+add_subdirectory(src/formats/markdown)
+add_subdirectory(src/shell)
 add_subdirectory(src/formats/csv)
 add_subdirectory(src/app)
 add_subdirectory(tests)
 
 if(QTZETTEL_LINT)
-    add_test(NAME qmllint COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR}
+    # Each module of the project, and not the submodules of all_qmllint.
+    add_test(NAME qmllint:base COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR}
+        --target qtzettel_base_qmllint)
+    add_test(NAME qmllint:shell COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR}
         --target qtzettel_ui_qmllint)
     add_test(NAME clang-tidy-config COMMAND ${QTZETTEL_CLANG_TIDY} --verify-config
         WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})

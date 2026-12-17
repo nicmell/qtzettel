@@ -3,6 +3,9 @@
 #include "apppaths.h"
 #include "appwindow.h"
 #include "editoractions.h"
+#ifdef QTZETTEL_FAKE_FORMAT
+#include "fakeformat.h"
+#endif
 #include "githubcontroller.h"
 #include "githubtesting.h"
 #include "gitlibrary.h"
@@ -40,6 +43,7 @@
 #include <QList>
 #include <QMetaMethod>
 #include <QMetaObject>
+#include <QPointer>
 #include <QPointingDevice>
 #include <QQmlComponent>
 #include <QQuickItem>
@@ -48,6 +52,7 @@
 #include <QQuickWindow>
 #include <QRegularExpression>
 #include <QScopeGuard>
+#include <QSemaphore>
 #include <QSignalSpy>
 #include <QStyleHints>
 #include <QTemporaryDir>
@@ -62,6 +67,7 @@
 
 #include <algorithm>
 #include <expected>
+#include <memory>
 #include <optional>
 #include <tuple>
 #include <utility>
@@ -109,9 +115,10 @@ QQuickItem *viewOfNote(App &app, const QQuickWindow *window,
           [&app] { return !app.workspace().repositoryId().isEmpty(); })) {
     return nullptr;
   }
-  app.workspace().setNotePath(path);
-  if (!QTest::qWaitFor(
-          [&app, &path] { return app.workspace().notePath() == path; })) {
+  app.workspace().setDocumentPath(path);
+  if (!QTest::qWaitFor([&app, &path] {
+        return app.session() != nullptr && app.session()->path() == path;
+      })) {
     return nullptr;
   }
   return window->findChild<QQuickItem *>(u"markdownView"_s);
@@ -367,6 +374,8 @@ private Q_SLOTS:
   void missingNoteLinkOffersToCreate();
   void imageTapAsksTheSystemToOpenIt();
   void outlineTapScrollsToTheHeading();
+  void secondTapOnAHeadingScrollsAgain();
+  void conflictMessageShowsAfterTheViewIsGone();
   void panelKeepsItsTabAcrossWidthClasses();
   void informationShowsTheCountsOfTheNote();
   void renameKeepsThePlaceInTheNote();
@@ -460,18 +469,18 @@ void tst_App::noteStaysOpenWhenTheWindowGetsNarrow() {
   QVERIFY(window);
   QVERIFY(QTest::qWaitForWindowExposed(window));
   auto *notesList = window->findChild<QQuickItem *>(u"notesList"_s);
-  auto *notePane = window->findChild<QQuickItem *>(u"notePane"_s);
+  auto *notePane = window->findChild<QQuickItem *>(u"documentPane"_s);
   QVERIFY(notesList);
   QVERIFY(notePane);
   QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
-  app.workspace().setNotePath(u"note.md"_s);
-  QTRY_COMPARE(app.workspace().notePath(), u"note.md"_s);
+  app.workspace().setDocumentPath(u"note.md"_s);
+  QTRY_COMPARE(app.workspace().documentPath(), u"note.md"_s);
 
   window->resize(390, 844);
   QTRY_COMPARE(sceneRect(notePane).width(), 390.0);
   QVERIFY(notePane->isVisible());
   QVERIFY(!notesList->isVisible());
-  QCOMPARE(app.workspace().notePath(), u"note.md"_s);
+  QCOMPARE(app.workspace().documentPath(), u"note.md"_s);
 }
 
 void tst_App::sidebarIsADrawerUnder900() {
@@ -516,7 +525,7 @@ void tst_App::rightPanelIsAColumnFrom1200() {
   QVERIFY(window);
   QVERIFY(QTest::qWaitForWindowExposed(window));
   auto *rightPanel = window->findChild<QQuickItem *>(u"rightPanel"_s);
-  auto *notePane = window->findChild<QQuickItem *>(u"notePane"_s);
+  auto *notePane = window->findChild<QQuickItem *>(u"documentPane"_s);
   QVERIFY(rightPanel);
   QVERIFY(notePane);
 
@@ -541,7 +550,7 @@ void tst_App::toolBarsOfThePanesLineUp() {
   QVERIFY(window);
   QVERIFY(QTest::qWaitForWindowExposed(window));
   auto *notesList = window->findChild<QQuickItem *>(u"notesList"_s);
-  auto *notePane = window->findChild<QQuickItem *>(u"notePane"_s);
+  auto *notePane = window->findChild<QQuickItem *>(u"documentPane"_s);
   QVERIFY(notesList);
   QVERIFY(notePane);
   auto *listBar = notesList->property("header").value<QQuickItem *>();
@@ -593,10 +602,10 @@ void tst_App::noteTitleShowsMarkupAsText() {
   QQuickWindow *window = app.load({1280, 800});
   QVERIFY(window);
   QVERIFY(QTest::qWaitForWindowExposed(window));
-  auto *title = window->findChild<QQuickItem *>(u"noteTitle"_s);
+  auto *title = window->findChild<QQuickItem *>(u"documentTitle"_s);
   QVERIFY(title);
   QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
-  app.workspace().setNotePath(u"note.md"_s);
+  app.workspace().setDocumentPath(u"note.md"_s);
   const QString text = u"<b>x</b>"_s;
   QTRY_COMPARE(title->property("text").toString(), text);
 
@@ -720,7 +729,7 @@ void tst_App::secondTapOnASelectedNoteDeselectsIt() {
   QTest::mouseClick(window, Qt::LeftButton, {}, center + QPoint(40, 0));
 
   QTRY_COMPARE(notes->selectionCount(), 0);
-  QCOMPARE(app.workspace().notePath(), QString());
+  QCOMPARE(app.workspace().documentPath(), QString());
 }
 
 void tst_App::rightClickOnNewRepositoryCreatesOneAtOnce() {
@@ -828,10 +837,10 @@ void tst_App::firstStartOpensTheIntroductionNote() {
   QQuickWindow *window = app.load({1280, 800});
   QVERIFY(window);
   QVERIFY(QTest::qWaitForWindowExposed(window));
-  auto *title = window->findChild<QQuickItem *>(u"noteTitle"_s);
+  auto *title = window->findChild<QQuickItem *>(u"documentTitle"_s);
   QVERIFY(title);
 
-  QTRY_COMPARE(app.workspace().notePath(), u"Welcome.md"_s);
+  QTRY_COMPARE(app.workspace().documentPath(), u"Welcome.md"_s);
   QTRY_COMPARE(title->property("text").toString(), u"Welcome"_s);
 }
 
@@ -850,8 +859,8 @@ void tst_App::startOpensTheLastNote() {
     QTRY_VERIFY(!earlier.repositoryId().isEmpty());
     earlier.setRepositoryId(archiveId);
     QTRY_COMPARE(earlier.repositoryId(), archiveId);
-    earlier.setNotePath(u"b.md"_s);
-    QTRY_COMPARE(earlier.notePath(), u"b.md"_s);
+    earlier.setDocumentPath(u"b.md"_s);
+    QTRY_COMPARE(earlier.documentPath(), u"b.md"_s);
   }
 
   App app(data);
@@ -860,7 +869,7 @@ void tst_App::startOpensTheLastNote() {
   QVERIFY(QTest::qWaitForWindowExposed(window));
 
   QTRY_COMPARE(app.workspace().repositoryId(), archiveId);
-  QTRY_COMPARE(app.workspace().notePath(), u"b.md"_s);
+  QTRY_COMPARE(app.workspace().documentPath(), u"b.md"_s);
 }
 
 void tst_App::formSavesEachEditedField() {
@@ -991,7 +1000,7 @@ void tst_App::deleteAfterAClickActsOnTheClickedRow() {
   QQuickItem *fifth = rowAt(list, 4);
   QVERIFY(fifth);
   click(window, fifth);
-  QTRY_COMPARE(app.workspace().notePath(), u"n4.md"_s);
+  QTRY_COMPARE(app.workspace().documentPath(), u"n4.md"_s);
 
   QTest::keyClick(window, Qt::Key_Delete);
 
@@ -1095,7 +1104,7 @@ void tst_App::returnDuringASelectionTogglesTheRow() {
   QTest::keyClick(window, Qt::Key_Return);
 
   QTRY_COMPARE(notes->selectionCount(), 2);
-  QCOMPARE(app.workspace().notePath(), QString());
+  QCOMPARE(app.workspace().documentPath(), QString());
 }
 
 void tst_App::bookmarkInTheDrawerShowsItsNote() {
@@ -1125,7 +1134,7 @@ void tst_App::bookmarkInTheDrawerShowsItsNote() {
 
   click(window, itemsNamed(sidebar, u"bookmarkRow"_s).constFirst());
 
-  QTRY_COMPARE(app.workspace().notePath(), u"Folder/marked.md"_s);
+  QTRY_COMPARE(app.workspace().documentPath(), u"Folder/marked.md"_s);
   QTRY_VERIFY(!drawer->property("visible").toBool());
   QTRY_COMPARE(pages->property("depth").toInt(), 1);
 }
@@ -1369,9 +1378,9 @@ void tst_App::openedNoteStartsAtItsTop() {
   QVERIFY(view->setProperty("contentY", 4000.0));
   QTRY_COMPARE_GT(topRow(view), 50);
 
-  app.workspace().setNotePath(u"b.md"_s);
+  app.workspace().setDocumentPath(u"b.md"_s);
 
-  QTRY_COMPARE(app.workspace().notePath(), u"b.md"_s);
+  QTRY_COMPARE(app.workspace().documentPath(), u"b.md"_s);
   QTRY_COMPARE(topRow(view), 0);
 }
 
@@ -1398,7 +1407,7 @@ void tst_App::linkWithAHeadingScrollsToIt() {
 
   QVERIFY(clickLink(window, text));
 
-  QTRY_COMPARE(app.workspace().notePath(), u"b.md"_s);
+  QTRY_COMPARE(app.workspace().documentPath(), u"b.md"_s);
   QTRY_COMPARE(topRow(view), 201);
 }
 
@@ -1426,7 +1435,7 @@ void tst_App::missingNoteLinkOffersToCreate() {
   QVERIFY(dialog);
   QTRY_VERIFY(dialog->property("opened").toBool());
   QVERIFY(QMetaObject::invokeMethod(dialog, "accept"));
-  QTRY_COMPARE(app.workspace().notePath(), u"Journal/Ideas.md"_s);
+  QTRY_COMPARE(app.workspace().documentPath(), u"Journal/Ideas.md"_s);
   QVERIFY(QFile::exists(data.filePath(*repository, u"Journal/Ideas.md"_s)));
 }
 
@@ -1460,6 +1469,88 @@ void tst_App::imageTapAsksTheSystemToOpenIt() {
 
   QTRY_COMPARE(catcher.urls().size(), 1);
   QCOMPARE(catcher.urls().constFirst(), app.workspace().fileUrl(u"dot.png"_s));
+}
+
+void tst_App::secondTapOnAHeadingScrollsAgain() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"long.md"_s,
+                   "# Top\n\n" + paragraphs("Filler", 200) + "## Middle\n\n" +
+                       paragraphs("After", 100)));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QQuickItem *view = viewOfNote(app, window, u"long.md"_s);
+  QVERIFY(view);
+  QTRY_COMPARE(view->property("count").toInt(), 302);
+  auto *outline = window->findChild<QQuickItem *>(u"outlineList"_s);
+  QVERIFY(outline);
+  QTRY_COMPARE(outline->property("count").toInt(), 2);
+  QQuickItem *middle = rowAt(outline, 1);
+  QVERIFY(middle);
+  click(window, middle);
+  QTRY_COMPARE(topRow(view), 201);
+  QVERIFY(QMetaObject::invokeMethod(view, "positionViewAtBeginning"));
+  QTRY_COMPARE(topRow(view), 0);
+
+  click(window, middle);
+
+  QTRY_COMPARE(topRow(view), 201);
+}
+
+void tst_App::conflictMessageShowsAfterTheViewIsGone() {
+#ifdef QTZETTEL_FAKE_FORMAT
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "first\n"));
+  QVERIFY(data.put(*repository, u"a.fake"_s, "fake"));
+  App app(data, QUrl(u"http://127.0.0.1:1"_s), addFakeFormats);
+  QVERIFY2(app.formatError().isEmpty(), qPrintable(app.formatError()));
+  app.configuration().setAutoSave(false);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QQuickItem *text = editorOfNote(app, window, u"note.md"_s);
+  QVERIFY(text);
+  QTRY_COMPARE(text->property("text").toString(), u"first\n"_s);
+  const QPointer<QQuickItem> noteView =
+      window->findChild<QQuickItem *>(u"noteView"_s);
+  QVERIFY(noteView);
+  auto *notice = window->findChild<QObject *>(u"notice"_s);
+  QVERIFY(notice);
+  const auto pause = std::make_shared<QSemaphore>();
+  const auto hold = std::make_shared<QSemaphore>();
+  const auto resume = qScopeGuard([pause, hold] {
+    pause->release();
+    hold->release();
+  });
+  app.workspace().runOnWorker([pause] { pause->acquire(); });
+  app.workspace().setDocumentPath(u"a.fake"_s);
+  // Between aboutToChangeDocument and documentChanged: the saver sends these
+  // keys at documentChanged.
+  for (const char key : {'M', 'i', 'n', 'e', ' '}) {
+    QTest::keyClick(window, key);
+  }
+  QTRY_COMPARE(text->property("text").toString(), u"Mine first\n"_s);
+  app.workspace().runOnWorker([hold] { hold->acquire(); });
+  pause->release();
+  QTRY_COMPARE(app.workspace().documentPath(), u"a.fake"_s);
+  QTRY_VERIFY(noteView.isNull());
+  QVERIFY(data.put(*repository, u"note.md"_s, "theirs\n",
+                   thursdayMorning().addDays(1)));
+
+  hold->release();
+
+  QTRY_VERIFY(notice->property("opened").toBool());
+  QVERIFY(notice->property("text").toString().contains(u"note"_s));
+#else
+  QSKIP("The option QTZETTEL_FORMAT_FAKE is off");
+#endif
 }
 
 void tst_App::outlineTapScrollsToTheHeading() {
@@ -1544,8 +1635,8 @@ void tst_App::informationShowsTheCountsOfTheNote() {
   QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
   QTRY_VERIFY(!dialog->property("opened").toBool());
 
-  app.workspace().setNotePath(u"b.md"_s);
-  QTRY_COMPARE(app.workspace().notePath(), u"b.md"_s);
+  app.workspace().setDocumentPath(u"b.md"_s);
+  QTRY_COMPARE(app.workspace().documentPath(), u"b.md"_s);
   click(window, button);
 
   QTRY_VERIFY(dialog->property("opened").toBool());
@@ -1570,13 +1661,13 @@ void tst_App::renameKeepsThePlaceInTheNote() {
   QVERIFY(view->setProperty("contentY", 4000.0));
   QTRY_COMPARE_GT(topRow(view), 50);
   const int top = topRow(view);
-  QSignalSpy shown(&app.workspace(), &Workspace::noteChanged);
+  QSignalSpy shown(app.session(), &NoteSession::noteChanged);
 
   app.workspace().rename({.path = u"a.md"_s, .newName = u"b"_s});
 
-  // The new path, then the read of the note at that path.
+  // The read at the new path, then the read after the reload of its row.
   QTRY_COMPARE(shown.count(), 2);
-  QCOMPARE(app.workspace().notePath(), u"b.md"_s);
+  QCOMPARE(app.workspace().documentPath(), u"b.md"_s);
   QCOMPARE(topRow(view), top);
 }
 
@@ -1597,10 +1688,16 @@ void tst_App::taskTapKeepsThePlaceInATallRow() {
   QVERIFY(view);
   QTRY_COMPARE(view->property("count").toInt(), 52);
   QVERIFY(view->setProperty("contentY", 100.0));
-  QQuickItem *task = itemsNamed(view, u"taskBox"_s).value(0);
+  // A row of the buffer that the view still makes holds a visible task box at
+  // its top (Qt 6.12).
+  QQuickItem *row = nullptr;
+  QVERIFY(QMetaObject::invokeMethod(
+      view, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, row), Q_ARG(int, 1)));
+  QVERIFY(row);
+  QQuickItem *task = itemsNamed(row, u"taskBox"_s).value(0);
   QVERIFY(task);
   QVERIFY(sceneRect(view).contains(sceneRect(task)));
-  QSignalSpy shown(&app.workspace(), &Workspace::noteChanged);
+  QSignalSpy shown(app.session(), &NoteSession::noteChanged);
 
   click(window, task);
 
@@ -1650,7 +1747,7 @@ void tst_App::folderLinkToTheShownFolderShowsTheList() {
 
   QVERIFY(clickLink(window, text));
 
-  QTRY_COMPARE(app.workspace().notePath(), QString());
+  QTRY_COMPARE(app.workspace().documentPath(), QString());
 }
 
 void tst_App::resizeKeepsTheImageShown() {
@@ -1737,7 +1834,7 @@ void tst_App::backlinkInTheDrawerClosesTheDrawer() {
 
   click(window, rowAt(list, 0));
 
-  QTRY_COMPARE(app.workspace().notePath(), u"b.md"_s);
+  QTRY_COMPARE(app.workspace().documentPath(), u"b.md"_s);
   QTRY_VERIFY(!drawer->property("opened").toBool());
 }
 
@@ -1785,10 +1882,10 @@ void tst_App::longPressOnALinkOnlyShowsItsMenu() {
 
   QTRY_VERIFY(menu->property("opened").toBool());
   // The worker answers an open of the link before the refresh.
-  QSignalSpy refreshed(&app.workspace(), &Workspace::notesChanged);
+  QSignalSpy refreshed(&app.workspace(), &Workspace::documentsChanged);
   app.workspace().refresh();
   QVERIFY(refreshed.wait());
-  QCOMPARE(app.workspace().notePath(), u"a.md"_s);
+  QCOMPARE(app.workspace().documentPath(), u"a.md"_s);
 }
 
 void tst_App::touchTapOpensNoMenu_data() {
@@ -1851,7 +1948,7 @@ void tst_App::touchTapOpensNoMenu() {
   QTest::touchEvent(window, touchScreen).release(0, *point, window);
 
   // The worker answers a new repository before the refresh.
-  QSignalSpy refreshed(&app.workspace(), &Workspace::notesChanged);
+  QSignalSpy refreshed(&app.workspace(), &Workspace::documentsChanged);
   app.workspace().refresh();
   QVERIFY(refreshed.wait());
   QCOMPARE(app.workspace().repositories().size(), repositories);
@@ -2098,7 +2195,7 @@ void tst_App::viewTakesTheSavedTextOnlyWhenItShows() {
 
   QTRY_COMPARE(contentOf(data.filePath(*repository, u"note.md"_s)),
                "xText\n"_ba);
-  QTRY_COMPARE(app.workspace().noteText(), u"xText\n"_s);
+  QTRY_COMPARE(app.session()->text(), u"xText\n"_s);
   QCOMPARE(rebuilds.count(), 0);
 
   click(window, window->findChild<QQuickItem *>(u"editButton"_s));

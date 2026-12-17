@@ -1,18 +1,38 @@
+# The format of the tests, which the option QTZETTEL_FORMAT_FAKE leaves out.
+add_subdirectory(fakeformat)
+
 qt_add_executable(tst_app tst_app.cpp)
 set_target_properties(tst_app PROPERTIES MACOSX_BUNDLE FALSE)
 target_link_libraries(tst_app PRIVATE
-    qtzettel_ui qtzettel_uiplugin
+    qtzettel_formats qtzettel_ui qtzettel_uiplugin
     QtUiLibplugin StorageKit::StorageKit StorageKitplugin
     Qt6::QuickControls2 Qt6::QuickTest Qt6::Sql Qt6::Widgets Qt6::Test git2
 )
+if(TARGET qtzettel_fake)
+    target_link_libraries(tst_app PRIVATE qtzettel_fake qtzettel_fakeplugin)
+    target_compile_definitions(tst_app PRIVATE QTZETTEL_FAKE_FORMAT)
+endif()
 qtzettel_checks(tst_app)
 qtzettel_add_test(tst_app)
 set_tests_properties(tst_app PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 
+if(TARGET qtzettel_fake)
+    qt_add_executable(tst_documentpane tst_documentpane.cpp)
+    set_target_properties(tst_documentpane PROPERTIES MACOSX_BUNDLE FALSE)
+    target_link_libraries(tst_documentpane PRIVATE
+        qtzettel_fake qtzettel_fakeplugin qtzettel_formats qtzettel_ui qtzettel_uiplugin
+        QtUiLibplugin StorageKit::StorageKit StorageKitplugin
+        Qt6::QuickControls2 Qt6::QuickTest Qt6::Sql Qt6::Widgets Qt6::Test git2
+    )
+    qtzettel_checks(tst_documentpane)
+    qtzettel_add_test(tst_documentpane)
+    set_tests_properties(tst_documentpane PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+endif()
+
 qt_add_executable(tst_screens tst_screens.cpp)
 set_target_properties(tst_screens PROPERTIES MACOSX_BUNDLE FALSE)
 target_link_libraries(tst_screens PRIVATE
-    qtzettel_ui qtzettel_uiplugin
+    qtzettel_formats qtzettel_ui qtzettel_uiplugin
     QtUiLibplugin StorageKit::StorageKit StorageKitplugin
     Qt6::QuickControls2 Qt6::QuickTest Qt6::Sql Qt6::Widgets Qt6::Test git2
 )
@@ -24,7 +44,7 @@ set_tests_properties(tst_screens PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscree
 qt_add_executable(bench_core bench_core.cpp)
 set_target_properties(bench_core PROPERTIES MACOSX_BUNDLE FALSE)
 target_link_libraries(bench_core PRIVATE
-    qtzettel_ui qtzettel_uiplugin
+    qtzettel_formats qtzettel_ui qtzettel_uiplugin
     QtUiLibplugin StorageKit::StorageKit StorageKitplugin
     Qt6::QuickControls2 Qt6::Sql Qt6::Widgets Qt6::Test git2
 )
@@ -36,19 +56,19 @@ qtzettel_checks(tst_libraries)
 qtzettel_add_test(tst_libraries)
 
 qt_add_executable(tst_gitrepository tst_gitrepository.cpp)
-target_link_libraries(tst_gitrepository PRIVATE qtzettel_core git2 Qt6::Test)
+target_link_libraries(tst_gitrepository PRIVATE qtzettel_core qtzettel_markdown git2 Qt6::Test)
 qtzettel_checks(tst_gitrepository)
 qtzettel_add_test(tst_gitrepository)
 
 # On Android, a program that links Qt Network and no Qt Gui gets no platform plugin in its APK.
 # So the two programs below also link Qt Gui.
 qt_add_executable(tst_gitcredentials tst_gitcredentials.cpp)
-target_link_libraries(tst_gitcredentials PRIVATE qtzettel_core git2 Qt6::Gui Qt6::Network Qt6::Test)
+target_link_libraries(tst_gitcredentials PRIVATE qtzettel_core qtzettel_markdown git2 Qt6::Gui Qt6::Network Qt6::Test)
 qtzettel_checks(tst_gitcredentials)
 qtzettel_add_test(tst_gitcredentials)
 
 qt_add_executable(tst_sshtransport tst_sshtransport.cpp)
-target_link_libraries(tst_sshtransport PRIVATE qtzettel_core git2 Qt6::Gui Qt6::Network Qt6::Test)
+target_link_libraries(tst_sshtransport PRIVATE qtzettel_core qtzettel_markdown git2 Qt6::Gui Qt6::Network Qt6::Test)
 qtzettel_checks(tst_sshtransport)
 qtzettel_add_test(tst_sshtransport)
 
@@ -77,12 +97,17 @@ function(qtzettel_core_test name)
     qtzettel_add_test(${name})
 endfunction()
 
+function(qtzettel_markdown_test name)
+    qtzettel_core_test(${name})
+    target_link_libraries(${name} PRIVATE qtzettel_markdown)
+endfunction()
+
 # A program that links Qt Quick gets on Android only the plugins of the Qt modules that it links
 # itself, so it links Qt Sql for the SQLite of the workspace.
 function(qtzettel_ui_test name)
     qt_add_executable(${name} ${name}.cpp)
     set_target_properties(${name} PROPERTIES MACOSX_BUNDLE FALSE)
-    target_link_libraries(${name} PRIVATE qtzettel_ui Qt6::Sql Qt6::Test)
+    target_link_libraries(${name} PRIVATE qtzettel_ui qtzettel_markdown Qt6::Sql Qt6::Test)
     qtzettel_checks(${name})
     qtzettel_add_test(${name})
 endfunction()
@@ -105,25 +130,25 @@ set_tests_properties(tst_editorcontroller tst_markdownhighlighter tst_notedocume
     PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_LOGGING_RULES=qt.qpa.fonts.warning=false")
 
-qtzettel_core_test(tst_documentindex)
+qtzettel_markdown_test(tst_documentindex)
 target_link_libraries(tst_documentindex PRIVATE Qt6::Gui Qt6::Sql)
-qtzettel_core_test(tst_filenames)
-qtzettel_core_test(tst_filestore)
-qtzettel_core_test(tst_formatregistry)
-qtzettel_core_test(tst_frontmatter)
-qtzettel_core_test(tst_keymanager)
-qtzettel_core_test(tst_linkformatter)
-qtzettel_core_test(tst_linkresolver)
-qtzettel_core_test(tst_markdownparser)
-qtzettel_core_test(tst_notemetadata)
+qtzettel_markdown_test(tst_filenames)
+qtzettel_markdown_test(tst_filestore)
+qtzettel_markdown_test(tst_formatregistry)
+qtzettel_markdown_test(tst_frontmatter)
+qtzettel_markdown_test(tst_keymanager)
+qtzettel_markdown_test(tst_linkformatter)
+qtzettel_markdown_test(tst_linkresolver)
+qtzettel_markdown_test(tst_markdownparser)
+qtzettel_markdown_test(tst_notemetadata)
 qtzettel_core_test(tst_recyclebin)
 qtzettel_core_test(tst_repositoryconfig)
-qtzettel_core_test(tst_repositoryregistry)
-qtzettel_core_test(tst_searchquery)
-qtzettel_core_test(tst_snippetstore)
+qtzettel_markdown_test(tst_repositoryregistry)
+qtzettel_markdown_test(tst_searchquery)
+qtzettel_markdown_test(tst_snippetstore)
 qtzettel_core_test(tst_textfile)
-qtzettel_core_test(tst_textops)
-qtzettel_core_test(tst_triggerdetector)
+qtzettel_markdown_test(tst_textops)
+qtzettel_markdown_test(tst_triggerdetector)
 
 if(TARGET qtzettel_csv)
     function(qtzettel_csv_test name)
@@ -152,7 +177,7 @@ set_tests_properties(format-links-a-format PROPERTIES
 
 add_test(NAME qmlpreview-maps-app-qml COMMAND ${CMAKE_COMMAND}
     -DRSP=$<TARGET_PROPERTY:QtZettel,BINARY_DIR>/.rcc/qmlpreview/$<CONFIG>/QtZettel.rsp
-    -DSOURCE_DIR=${PROJECT_SOURCE_DIR}/src/app
+    -DSOURCE_DIR=${PROJECT_SOURCE_DIR}/src
     -P ${PROJECT_SOURCE_DIR}/cmake/QmlPreviewMapCheck.cmake)
 
 if(ANDROID)

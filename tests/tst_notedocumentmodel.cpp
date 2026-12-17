@@ -2,6 +2,7 @@
 #include "appdata.h"
 #include "notedocumentmodel.h"
 #include "noteformats.h"
+#include "notesession.h"
 #include "richtextwriter.h"
 #include "testhelpers.h"
 #include "workspace.h"
@@ -35,7 +36,8 @@ public:
       : m_workspace(data.path(), noteFormats(), thursdayMorning),
         m_configuration(data.configurationPath()) {
     m_rows.setConfiguration(&m_configuration);
-    m_rows.setWorkspace(&m_workspace);
+    m_session.setWorkspace(&m_workspace);
+    m_rows.setSession(&m_session);
   }
 
   NoteDocumentModel &rows() { return m_rows; }
@@ -46,9 +48,8 @@ public:
             [this] { return !m_workspace.repositoryId().isEmpty(); })) {
       return false;
     }
-    m_workspace.setNotePath(path);
-    return QTest::qWaitFor(
-        [this, &path] { return m_workspace.notePath() == path; });
+    m_workspace.setDocumentPath(path);
+    return QTest::qWaitFor([this, &path] { return m_session.path() == path; });
   }
 
   [[nodiscard]] QVariant at(int row, int role) const {
@@ -58,6 +59,7 @@ public:
 private:
   Workspace m_workspace;
   AppConfiguration m_configuration;
+  NoteSession m_session;
   NoteDocumentModel m_rows;
   QAbstractItemModelTester m_tester{&m_rows};
 };

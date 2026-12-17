@@ -6,6 +6,7 @@
 #include "gitrepository.h"
 #include "gittesting.h"
 #include "noteformats.h"
+#include "notesession.h"
 #include "secretstore.h"
 #include "synccontroller.h"
 #include "syncservice.h"
@@ -323,6 +324,7 @@ public:
   }
 
   [[nodiscard]] SyncService *operator->() const { return m_service.get(); }
+  [[nodiscard]] SyncService *get() const { return m_service.get(); }
   [[nodiscard]] const FakeTimers &timers() const { return m_timers; }
   void quit() { m_service.reset(); }
 
@@ -340,12 +342,21 @@ public:
     m_configuration.setAutoSave(false);
     m_component.setData("import QtQuick\nTextEdit {}"_ba, QUrl());
     m_text.reset(qobject_cast<QQuickItem *>(m_component.create()));
-    m_controller.setWorkspace(&workspace);
+    m_session.setWorkspace(&workspace);
+    m_controller.setSession(&m_session);
     m_controller.setConfiguration(&m_configuration);
     m_controller.setEditor(m_text.get());
   }
 
-  void activate() { m_controller.setActive(true); }
+  // Edit mode, after the session read the open note.
+  void activate() {
+    if (QTest::qWaitFor([this] {
+          return m_session.load() == m_session.workspace()->documentLoad();
+        })) {
+      m_controller.setActive(true);
+    }
+  }
+  void save() { m_controller.save(); }
 
   [[nodiscard]] QString shown() const {
     return m_text ? m_text->property("text").toString() : QString();
@@ -357,6 +368,7 @@ public:
 
 private:
   AppConfiguration m_configuration;
+  NoteSession m_session;
   QQmlEngine m_engine;
   QQmlComponent m_component{&m_engine};
   std::unique_ptr<QQuickItem> m_text;
@@ -406,6 +418,7 @@ private Q_SLOTS:
   void tenSavesStartOneSync();
   void downloadedNoteUpdatesTheIndex();
   void changedEditorIsSavedBeforeTheCommit();
+  void saveStartsTheSync();
   void scheduleStartsASyncAtItsInterval();
   void blockedRepositoryWaitsForTheUser();
   void logHasOneLineForEachChangedPath();
@@ -506,8 +519,8 @@ void tst_SyncService::changedEditorIsSavedBeforeTheCommit() {
   Workspace workspace(remote.data().path(), noteFormats(), thursdayMorning);
   QTRY_VERIFY(!workspace.repositoryId().isEmpty());
   Editing editing(workspace, remote.data());
-  workspace.setNotePath(u"note.md"_s);
-  QTRY_COMPARE(workspace.notePath(), u"note.md"_s);
+  workspace.setDocumentPath(u"note.md"_s);
+  QTRY_COMPARE(workspace.documentPath(), u"note.md"_s);
   editing.activate();
   QTRY_COMPARE(editing.shown(), u"# note.md\n"_s);
   QVERIFY(editing.type(0, u"mine "_s));
@@ -516,6 +529,42 @@ void tst_SyncService::changedEditorIsSavedBeforeTheCommit() {
 
   service->request(id, SyncTrigger::Button);
 
+  QTRY_VERIFY(!isBusy(service->state(id)));
+  QVERIFY2(service->state(id) == SyncState::Idle,
+           qPrintable(service->error(id)));
+  auto other = remote.device(u"other"_s);
+  QVERIFY2(other, errorOf(other).constData());
+  QCOMPARE(contentOf(remote.deviceFile(u"other"_s, u"note.md"_s)),
+           "mine # note.md\n"_ba);
+}
+
+void tst_SyncService::saveStartsTheSync() {
+  Remote remote;
+  QVERIFY(remote.isValid());
+  SyncSettings sync;
+  sync.triggers.save = true;
+  const auto made = remote.make({u"note.md"_s}, sync);
+  QVERIFY2(made, errorOf(made).constData());
+  Workspace workspace(remote.data().path(), noteFormats(), thursdayMorning);
+  QTRY_VERIFY(!workspace.repositoryId().isEmpty());
+  const Service service(remote, workspace);
+  MemoryStore secrets;
+  const SyncController controller(&workspace, service.get(), &secrets);
+  const QUuid id = remote.repository().id;
+  auto stored = workspace.saveSync(id, remote.repository().sync);
+  QTRY_VERIFY(stored.isFinished());
+  QVERIFY2(stored.result(), errorOf(stored.result()).constData());
+  Editing editing(workspace, remote.data());
+  workspace.setDocumentPath(u"note.md"_s);
+  QTRY_COMPARE(workspace.documentPath(), u"note.md"_s);
+  editing.activate();
+  QTRY_COMPARE(editing.shown(), u"# note.md\n"_s);
+  QVERIFY(editing.type(0, u"mine "_s));
+
+  editing.save();
+
+  QTRY_VERIFY(service.timers().active(SyncService::saveDelay) != nullptr);
+  service.timers().active(SyncService::saveDelay)->fire();
   QTRY_VERIFY(!isBusy(service->state(id)));
   QVERIFY2(service->state(id) == SyncState::Idle,
            qPrintable(service->error(id)));

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QObject>
 #include <QString>
 #include <QUuid>
 
@@ -7,6 +8,10 @@
 
 inline constexpr int defaultBinExpiryDays = 7;
 inline constexpr int maxBinExpiryDays = 30;
+
+// The enums of a repository, in a namespace that the meta-object system reads.
+namespace repository_enums {
+Q_NAMESPACE
 
 // Where the title of a note comes from.
 enum class TitleSource {
@@ -16,6 +21,11 @@ enum class TitleSource {
   FileName,
   FirstLine,
 };
+Q_ENUM_NS(TitleSource)
+
+} // namespace repository_enums
+
+using repository_enums::TitleSource;
 
 // The properties of a repository that the user sets.
 struct RepositoryProperties {
