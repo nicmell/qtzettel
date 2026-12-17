@@ -894,11 +894,14 @@ int run(int argc, char **argv) {
     return measureTable(words) ? 0 : 1;
   }
 #endif
-#ifdef QTZETTEL_FORMAT_PDF
   if (QCoreApplication::arguments().contains(u"pdf"_s)) {
+#ifdef QTZETTEL_FORMAT_PDF
     return measurePdf(words) ? 0 : 1;
-  }
+#else
+    report(u"error"_s, u"the build has no format for PDF files"_s);
+    return 1;
 #endif
+  }
   if (!QCoreApplication::arguments().contains(u"large"_s)) {
     const BenchData notes;
     const BenchData large;

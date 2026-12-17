@@ -238,7 +238,6 @@ bool openSidebar(Screen screen) {
 // Shows tab `tab` of the right panel of the open document.
 bool showRightPanelTab(Screen screen, int tab) {
   if (screen.window->width() < 1200) {
-
     auto *shell = named<QObject>(screen, u"shell"_s);
     if (shell == nullptr || !shell->setProperty("rightPanelOpen", true) ||
         !waitOpened(named<QObject>(screen, u"rightDrawer"_s))) {
