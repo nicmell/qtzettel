@@ -11,6 +11,9 @@
 #include <QString>
 #include <QStringList>
 #include <QTest>
+#include <QVariant>
+
+#include <algorithm>
 
 using namespace Qt::StringLiterals;
 
@@ -52,6 +55,19 @@ CsvSelection columns(const QList<int> &items) {
 }
 
 enum class Move { RowDown, RowUp, ColumnRight, ColumnLeft };
+
+// True if a dataChanged() of `spy` names `cell` and the role MissingRole.
+bool signalsMissing(const QSignalSpy &spy, const QModelIndex &cell) {
+  return std::ranges::any_of(spy, [&cell](const QList<QVariant> &arguments) {
+    const auto topLeft = arguments.at(0).toModelIndex();
+    const auto bottomRight = arguments.at(1).toModelIndex();
+    const auto roles = arguments.at(2).value<QList<int>>();
+    return topLeft.row() <= cell.row() && cell.row() <= bottomRight.row() &&
+           topLeft.column() <= cell.column() &&
+           cell.column() <= bottomRight.column() &&
+           (roles.isEmpty() || roles.contains(CsvTableModel::MissingRole));
+  });
+}
 
 // A command of the grid, with a random selection and current cell.
 class RandomCommands {
@@ -172,6 +188,8 @@ private Q_SLOTS:
   void renamedColumnShowsItsTitle();
   void movedItemKeepsItsPersistentIndex_data();
   void movedItemKeepsItsPersistentIndex();
+  void missingCellSignalsItsChange_data();
+  void missingCellSignalsItsChange();
   void undoAfterEachCommandGivesTheFileBack();
 };
 
@@ -345,6 +363,38 @@ void tst_CsvTableModel::movedItemKeepsItsPersistentIndex() {
 
   QCOMPARE(rowMove ? moved.row() : moved.column(), place);
   QCOMPARE(moved.data().toString(), value);
+}
+
+void tst_CsvTableModel::missingCellSignalsItsChange_data() {
+  QTest::addColumn<QByteArray>("bytes");
+  QTest::addColumn<int>("column");
+  QTest::addColumn<int>("changed");
+
+  QTest::newRow("delete column 0 of a record of 1 field")
+      << "a,b,c\nx\n"_ba << 0 << 0;
+  QTest::newRow("move column 2 left in a record of 2 fields")
+      << "a,b,c\nx,y\n"_ba << 2 << 1;
+}
+
+void tst_CsvTableModel::missingCellSignalsItsChange() {
+  QFETCH(QByteArray, bytes);
+  QFETCH(int, column);
+  QFETCH(int, changed);
+  CsvTableModel model;
+  const QAbstractItemModelTester tester(
+      &model, QAbstractItemModelTester::FailureReportingMode::QtTest);
+  model.read(bytes, CsvFormat());
+  QSignalSpy dataChanged(&model, &CsvTableModel::dataChanged);
+
+  if (column == changed) {
+    model.deleteColumns(columns({column}), {});
+  } else {
+    model.moveColumnsLeft(columns({column}), {});
+  }
+
+  const QModelIndex cell = model.index(1, changed);
+  QVERIFY(!cell.data(CsvTableModel::MissingRole).toBool());
+  QVERIFY(signalsMissing(dataChanged, cell));
 }
 
 void tst_CsvTableModel::undoAfterEachCommandGivesTheFileBack() {

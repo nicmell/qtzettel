@@ -514,6 +514,13 @@ CsvChange CsvTableModel::applyToColumns(const CsvChange &change,
   if (titleRecords() == 1) {
     Q_EMIT headerDataChanged(Qt::Horizontal, 0, m_columnCount - 1);
   }
+  // A remove or a move changes the number of fields of short records, which
+  // the signals of the columns do not tell.
+  if (change.kind() != CsvChange::Kind::InsertColumns && rowCount() > 0 &&
+      m_columnCount > 0) {
+    Q_EMIT dataChanged(index(0, 0), index(rowCount() - 1, m_columnCount - 1),
+                       {MissingRole});
+  }
   updateColumnCount();
   return inverse;
 }
