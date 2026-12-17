@@ -304,6 +304,13 @@ SearchResultModel *searchResultsOf(const QQuickWindow *window) {
              : search->property("results").value<SearchResultModel *>();
 }
 
+// A sparse file of 120 MiB at `path`, over the limit of IMP-04.
+bool writeLargeFile(const QString &path) {
+  QFile file(path);
+  return file.open(QIODevice::WriteOnly) &&
+         file.resize(qint64{120} * 1024 * 1024);
+}
+
 // The indicator item `name` of the search field of `window`.
 QQuickItem *searchIndicator(const QQuickWindow *window, const char *name) {
   const auto *field = window->findChild<QQuickItem *>(u"searchField"_s);
@@ -3306,10 +3313,11 @@ void tst_App::largeFileAsksFirst() {
   QVERIFY2(repository, errorOf(repository).constData());
   const QTemporaryDir camera;
   QVERIFY(camera.isValid());
-  QFile video(camera.filePath(u"video.mov"_s));
-  QVERIFY(video.open(QIODevice::WriteOnly));
-  QVERIFY(video.resize(qint64{120} * 1024 * 1024));
-  video.close();
+  const QString video = camera.filePath(u"video.mov"_s);
+  QVERIFY(writeLargeFile(video));
+  // The stop of a copy at 100 MiB asks too. A copy of an unreadable file
+  // fails at once and asks nothing.
+  QVERIFY(QFile::setPermissions(video, QFileDevice::WriteOwner));
   App app(data);
   QQuickWindow *window = app.load({1280, 800});
   QVERIFY(window);
@@ -3320,10 +3328,12 @@ void tst_App::largeFileAsksFirst() {
   QVERIFY(question);
   QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
 
-  importer->importUrls({QUrl::fromLocalFile(video.fileName())}, {});
+  importer->importUrls({QUrl::fromLocalFile(video)}, {});
 
   QTRY_VERIFY(question->property("opened").toBool());
-  QVERIFY(!QFile::exists(data.filePath(*repository, u"video.mov"_s)));
+  QCOMPARE(QDir(data.filePath(*repository, {}))
+               .entryList({u"*video.mov*"_s}, QDir::Files | QDir::Hidden),
+           QStringList());
 }
 
 void tst_App::dropOnAFolderGoesIntoIt() {
