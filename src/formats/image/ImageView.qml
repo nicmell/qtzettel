@@ -22,7 +22,7 @@ DocumentView {
     // The size that a vector image draws at, in logical pixels.
     property size vectorSize
     readonly property size turnedSize: view.turns % 2 === 0 ? file.size : Qt.size(file.size.height, file.size.width)
-    readonly property real fitZoom: view.turnedSize.width > 0 && view.turnedSize.height > 0 ? Math.min(flick.width / view.turnedSize.width, flick.height / view.turnedSize.height) : 1
+    readonly property real fitZoom: view.turnedSize.width > 0 && view.turnedSize.height > 0 ? Math.min(view.maxZoom, flick.width / view.turnedSize.width, flick.height / view.turnedSize.height) : 1
     readonly property real minZoom: Math.min(view.fitZoom, 0.1)
     readonly property real maxZoom: 8
     readonly property real shownZoom: view.fits ? view.fitZoom : view.zoom

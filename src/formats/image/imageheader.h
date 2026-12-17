@@ -14,6 +14,9 @@ struct ImageHeader {
   QString kindName;
   bool vector = false;
   bool animated = false;
+  // Of the format that the reader decodes to, such as 8 for a PNG of 16 bits
+  // a channel. The memory limit of the readers counts them.
+  int bytesPerPixel = 4;
 };
 
 // Reads the header of the image in `device`. `fileName` names the kind when the

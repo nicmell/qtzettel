@@ -2,6 +2,7 @@
 
 #include "workspace.h"
 
+#include <QDateTime>
 #include <QObject>
 #include <QPointer>
 #include <QSize>
@@ -10,7 +11,8 @@
 #include <QtQmlIntegration/qqmlintegration.h>
 
 // The open image of a workspace: its URL, and what its header says. Each read
-// again of the document, such as after a sync, reads the header again.
+// again of the document, such as after a sync, reads the header again if the
+// file changed.
 class ImageFile : public QObject {
   Q_OBJECT
   QML_ELEMENT
@@ -47,11 +49,20 @@ public:
 
 Q_SIGNALS:
   void workspaceChanged();
-  // Also after a read again of the same file.
+  // At each change of the file, also with the same URL.
   void changed();
   void failed(const QString &message);
 
 private:
+  // A file with an equal stamp did not change.
+  struct FileStamp {
+    qint64 bytes = -1;
+    QDateTime modified;
+    QDateTime born;
+
+    friend bool operator==(const FileStamp &, const FileStamp &) = default;
+  };
+
   void read();
 
   QPointer<Workspace> m_workspace;
@@ -59,5 +70,6 @@ private:
   QSize m_size;
   Kind m_kind = Kind::None;
   bool m_tooLarge = false;
+  FileStamp m_stamp;
   int m_request = 0;
 };

@@ -19,6 +19,7 @@
 #include <QQuickWindow>
 #include <QRegularExpression>
 #include <QScopeGuard>
+#include <QSignalSpy>
 #include <QSize>
 #include <QTest>
 #include <QUrl>
@@ -93,6 +94,9 @@ private Q_SLOTS:
   void vectorIsSharpAfterAZoom();
   void zoomKeepsThePointUnderThePointer();
   void changedImageShowsAgain();
+  void smallImageFitsAtMost800Percent();
+  void deepImageOverTheLimitSaysSo();
+  void refreshKeepsTheTurnOfTheImage();
 };
 
 void tst_ImageView::initTestCase() { QQuickStyle::setStyle(u"QtUiLib"_s); }
@@ -258,6 +262,76 @@ void tst_ImageView::changedImageShowsAgain() {
   app.workspace().refresh();
 
   QTRY_COMPARE(colorAtCenterOf(window, image), QColor(Qt::blue).toRgb());
+}
+
+void tst_ImageView::smallImageFitsAtMost800Percent() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(filled({16, 16}, Qt::red)
+              .save(data.filePath(*repository, u"icon.png"_s)));
+  App app(data);
+
+  QQuickWindow *window = openImage(app, u"icon.png"_s);
+
+  QVERIFY(window);
+  QVERIFY(readyImage(window));
+  const auto *view = window->findChild<QQuickItem *>(u"imageView"_s);
+  QVERIFY(view);
+  QCOMPARE(view->property("shownZoom").toDouble(), 8.0);
+}
+
+void tst_ImageView::deepImageOverTheLimitSaysSo() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  // 16 bits a channel: 8 bytes a pixel, 2.9 MB decoded. At 4 bytes a pixel it
+  // would be 1.4 MB, under the limit.
+  QImage deep(600, 600, QImage::Format_RGBA64);
+  deep.fill(Qt::blue);
+  QVERIFY(deep.save(data.filePath(*repository, u"deep.png"_s)));
+  const int limit = QImageReader::allocationLimit();
+  QImageReader::setAllocationLimit(2);
+  const auto restore =
+      qScopeGuard([limit] { QImageReader::setAllocationLimit(limit); });
+  QTest::ignoreMessage(QtWarningMsg,
+                       QRegularExpression(u"exceeds the current allocation"_s));
+  QTest::ignoreMessage(QtWarningMsg,
+                       QRegularExpression(u"Error decoding.*deep\\.png"_s));
+  App app(data);
+
+  QQuickWindow *window = openImage(app, u"deep.png"_s);
+
+  QVERIFY(window);
+  QVERIFY(shown(window, u"imageProblem"_s));
+  QVERIFY(shown(window, u"imageShowInFolderButton"_s));
+}
+
+void tst_ImageView::refreshKeepsTheTurnOfTheImage() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(filled({40, 20}, Qt::red)
+              .save(data.filePath(*repository, u"wide.png"_s)));
+  App app(data);
+  QQuickWindow *window = openImage(app, u"wide.png"_s);
+  QVERIFY(window);
+  QVERIFY(readyImage(window));
+  auto *view = window->findChild<QQuickItem *>(u"imageView"_s);
+  QVERIFY(view);
+  QVERIFY(QMetaObject::invokeMethod(view, "rotate"));
+  QCOMPARE(view->property("turns").toInt(), 1);
+  QSignalSpy reread(&app.workspace(), &Workspace::documentChanged);
+
+  app.workspace().refresh();
+
+  QVERIFY(reread.wait());
+  // The header of the image is read on the global thread pool.
+  QTest::qWait(500);
+  QCOMPARE(view->property("turns").toInt(), 1);
 }
 
 int main(int argc, char *argv[]) {

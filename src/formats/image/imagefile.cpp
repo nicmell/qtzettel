@@ -4,8 +4,10 @@
 #include "imageformat.h"
 #include "imageheader.h"
 
+#include <QDateTime>
 #include <QDesktopServices>
 #include <QFile>
+#include <QFileInfo>
 #include <QFuture>
 #include <QImageReader>
 #include <QThreadPool>
@@ -14,14 +16,26 @@
 namespace {
 
 constexpr qint64 mebibyte = qint64{1024} * 1024;
-constexpr qint64 bytesPerPixel = 4;
 
-ImageHeader headerOf(const QString &file) {
+// The header of the image in `file`, and its stamp.
+struct ImageRead {
+  ImageHeader header;
+  qint64 bytes = -1;
+  QDateTime modified;
+  QDateTime born;
+};
+
+ImageRead readOf(const QString &file) {
+  const QFileInfo info(file);
+  ImageRead read{.header = {},
+                 .bytes = info.size(),
+                 .modified = info.lastModified(),
+                 .born = info.birthTime()};
   QFile device(file);
-  if (!device.open(QIODevice::ReadOnly)) {
-    return {};
+  if (device.open(QIODevice::ReadOnly)) {
+    read.header = readImageHeader(&device, file);
   }
-  return readImageHeader(&device, file);
+  return read;
 }
 
 ImageFile::Kind kindOf(const ImageHeader &header) {
@@ -89,19 +103,26 @@ void ImageFile::read() {
     return;
   }
   const QUrl url = m_workspace->fileUrl(m_workspace->documentPath());
-  QtConcurrent::run(QThreadPool::globalInstance(), headerOf, url.toLocalFile())
-      .then(this, [this, request, url](const ImageHeader &header) {
-        if (request != m_request) {
+  QtConcurrent::run(QThreadPool::globalInstance(), readOf, url.toLocalFile())
+      .then(this, [this, request, url](const ImageRead &read) {
+        const FileStamp stamp{
+            .bytes = read.bytes, .modified = read.modified, .born = read.born};
+        // A refresh reads the open document again also with no change: the
+        // view keeps its zoom and its turn.
+        if (request != m_request ||
+            (url == m_url && stamp == m_stamp && m_kind != Kind::None)) {
           return;
         }
+        const ImageHeader &header = read.header;
+        m_stamp = stamp;
         const qint64 limit = qint64{QImageReader::allocationLimit()} * mebibyte;
         m_url = url;
         m_size = header.size;
         m_kind = kindOf(header);
-        m_tooLarge =
-            header.readable && limit > 0 &&
-            qint64{header.size.width()} * header.size.height() * bytesPerPixel >
-                limit;
+        m_tooLarge = header.readable && limit > 0 &&
+                     qint64{header.size.width()} * header.size.height() *
+                             header.bytesPerPixel >
+                         limit;
         Q_EMIT changed();
       });
 }
