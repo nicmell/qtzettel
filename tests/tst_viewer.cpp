@@ -44,6 +44,7 @@ public:
   }
 
   Workspace &workspace() { return m_workspace; }
+  NoteSession &session() { return m_session; }
   NoteDocumentModel &rows() { return m_rows; }
   LinkRouter &router() { return m_router; }
 
@@ -450,7 +451,7 @@ void tst_Viewer::openCountGoesUpOnceForEachOpen() {
   Viewer viewer(data);
   QVERIFY(viewer.open(u"a.md"_s));
   QCOMPARE(shownText(viewer.textAt(0)), u"1"_s);
-  QSignalSpy renders(&viewer.workspace(), &Workspace::documentChanged);
+  QSignalSpy renders(&viewer.session(), &NoteSession::noteChanged);
 
   viewer.workspace().refresh();
 
