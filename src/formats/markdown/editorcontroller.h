@@ -141,6 +141,8 @@ private:
   void addLinkedNote(const QString &title, const std::optional<QString> &text,
                      TextRange range);
   void storeState();
+  // Emits readOnlyChanged(), and keeps the cursor where it was.
+  void updateReadOnly();
   void placeCursor(int position);
   [[nodiscard]] TextRange selection() const;
   [[nodiscard]] std::optional<TextChange>

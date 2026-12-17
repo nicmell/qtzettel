@@ -135,7 +135,7 @@ EditorController::EditorController(QObject *parent) : QObject(parent) {
   connect(&m_saver, &DocumentSaver::stateChanged, this,
           &EditorController::stateChanged);
   connect(&m_saver, &DocumentSaver::conflictCopyChanged, this,
-          &EditorController::readOnlyChanged);
+          &EditorController::updateReadOnly);
   // After a write, the note of the session is older than the write until the
   // read that documentChanged starts.
   connect(&m_saver, &DocumentSaver::settled, this, [this](bool wrote) {
@@ -190,7 +190,7 @@ void EditorController::takeWorkspace() {
   m_saver.setWorkspace(workspace);
   if (m_workspace) {
     connect(m_workspace, &Workspace::documentChanged, this,
-            &EditorController::readOnlyChanged);
+            &EditorController::updateReadOnly);
     connect(m_workspace, &Workspace::aboutToChangeDocument, this, [this] {
       if (m_active) {
         storeState();
@@ -276,7 +276,7 @@ void EditorController::setLocked(bool locked) {
   m_locked = locked;
   storeState();
   Q_EMIT lockedChanged();
-  Q_EMIT readOnlyChanged();
+  updateReadOnly();
 }
 
 bool EditorController::isReadOnly() const {
@@ -499,7 +499,7 @@ int EditorController::positionOfLine(int line) const {
 }
 
 void EditorController::takeNote() {
-  Q_EMIT readOnlyChanged();
+  updateReadOnly();
   // A read again, a save, a rename or a move. The saver took the path.
   if (m_session->load() == m_saver.load()) {
     if (m_active) {
@@ -561,7 +561,7 @@ void EditorController::load(const NoteContent &note) {
                               m_document->characterCount() - 1));
   }
   Q_EMIT lockedChanged();
-  Q_EMIT readOnlyChanged();
+  updateReadOnly();
 }
 
 void EditorController::reload(const NoteContent &note) {
@@ -574,7 +574,7 @@ void EditorController::reload(const NoteContent &note) {
   const QTextBlock block = m_document->findBlockByNumber(
       std::min(line, m_document->blockCount() - 1));
   placeCursor(block.position() + std::min(column, block.length() - 1));
-  Q_EMIT readOnlyChanged();
+  updateReadOnly();
   m_saver.changed(false);
 }
 
@@ -668,6 +668,16 @@ void EditorController::storeState() {
       note.repository == QUuid::fromString(m_workspace->repositoryId())) {
     m_session->setEditorState(note.path,
                               {.cursor = cursorPosition(), .locked = m_locked});
+  }
+}
+
+void EditorController::updateReadOnly() {
+  const int cursor = cursorPosition();
+  Q_EMIT readOnlyChanged();
+  // A TextEdit moves its cursor to the end at each change of readOnly (Qt
+  // 6.12).
+  if (cursorPosition() != cursor) {
+    placeCursor(cursor);
   }
 }
 

@@ -32,19 +32,27 @@ using namespace Qt::StringLiterals;
 
 namespace {
 
-// A workspace on a data folder, and an editor of its open note in a TextEdit.
+// A workspace on a data folder, and an editor of its open note in a TextEdit
+// that is read-only when the controller is, as in NoteEditor.qml.
 class Editing {
 public:
   explicit Editing(const AppData &data)
       : m_workspace(data.path(), noteFormats(), thursdayMorning),
         m_configuration(data.configurationPath()) {
     m_configuration.setAutoSavePause(20);
-    m_component.setData("import QtQuick\nTextEdit {}"_ba, QUrl());
+    m_component.setData("import QtQuick\n"
+                        "TextEdit {\n"
+                        "    property QtObject controller\n"
+                        "    readOnly: controller?.readOnly ?? false\n"
+                        "}\n"_ba,
+                        QUrl());
     m_text.reset(qobject_cast<QQuickItem *>(m_component.create()));
     m_session.setWorkspace(&m_workspace);
     m_controller.setSession(&m_session);
     m_controller.setConfiguration(&m_configuration);
     m_controller.setEditor(m_text.get());
+    m_text->setProperty("controller",
+                        QVariant::fromValue<QObject *>(&m_controller));
   }
 
   Workspace &workspace() { return m_workspace; }
