@@ -14,6 +14,35 @@ shows in the app yet. These are steps 40 to 42a of version 2.
   `src/core/syncservice.*`, `src/core/documentformat.h` and the tests of those files. The merge of
   `origin/main` can meet conflicts in `src/app/main.cpp`, `tests/appwindow.h`, `tests/CMakeLists.txt`
   and `TODO.md`. Keep both sides.
+- Phase 12 moved the Markdown files to `src/formats/markdown/` in its step 37 (2a80c71, not on `main`
+  yet). Its merge also meets the root `CMakeLists.txt`, which adds `src/formats/markdown` after
+  `src/core`, and `cmake/QtZettelFormats.cmake`, which gives each format its folder as a public include
+  folder and stops the configure if the core links md4c. After that merge, a test that calls
+  `noteFormats()` links `qtzettel_markdown`, such as `tst_gitrepository` and `tst_syncservice`. Phase 12 has
+  the function `qtzettel_markdown_test(name)` for it.
+
+### Surface of phase 11
+
+The lead wrote this section from the reports of phase 11 (pull request #25, merged as 9ebf122).
+
+- `DocumentFormat` (`src/core/documentformat.h`): `id()`, `extensions()`, `isNote()`, `factsLimit()`,
+  `factsVersion(const FactsContext &)` and `readFacts(const FactsSource &, const FactsContext &)`.
+  `FactsSource::file` and `FactsContext::config` are pointers. Each function is `const` and holds no state.
+- `DocumentFacts`: `created` is an invalid `QDateTime` when a format gives none.
+- `FormatRegistry`: `add()` returns `std::expected<void, QString>`. `formatOf(name)`, `format(id)` and
+  `noteFormat()`.
+- `qtzettel_add_format(<name> [REQUIRED] SOURCES … LIBRARIES …)`: the libraries link privately. The
+  library links `qtzettel_core` publicly. The option `QTZETTEL_FORMAT_<NAME>` is on by default.
+- `FileStore(root, formats, clock)`: `read(path)` gives `FileContent { bytes, stamp }`,
+  `save(path, bytes, FileStamp)`, `create(folder, fileName, bytes)`.
+- `TextFile` (`src/core/textfile.h`) decodes and encodes the text of a note. The CSV module has its own
+  `csvencoding.h`, because D32 has encodings that `TextFile` does not have.
+- The index stores the facts of each format with `factsVersion()`. A file over `factsLimit()` gets its
+  file name without the extension as title, and the index does not open it.
+- `SyncContext` is in `src/core/syncservice.h`, with `clock`. `GitRepository::sync(options, …)` has no
+  registry yet.
+- Tests: `tests/noteformats.h` holds `noteFormats()`, a registry with Markdown only, and
+  `TestFormat(id, extensions)`.
 - The contract is `plans/csv/csv-in-qtzettel.md`. Read it in full first. It is the owner of each rule
   on CSV, and this plan does not repeat them. The specification of Table Tool is in the same
   folder. You do not need it.
