@@ -652,12 +652,14 @@ void tst_CsvSession::keptFormatGoesWithARename() {
   Fixture fixture(data);
   QVERIFY(fixture.open(u"table.csv"_s));
   CsvSession &session = fixture.session();
-  session.setHeader(false);
-  QTRY_VERIFY(!session.isChangingFormat());
-  QVERIFY(!session.hasHeader());
 
+  // With no edit, the read in the new format is on the worker before the
+  // rename.
+  session.setHeader(false);
+  QVERIFY(session.isChangingFormat());
   fixture.workspace().rename({.path = u"table.csv"_s, .newName = u"renamed"_s});
   QTRY_COMPARE(session.path(), u"renamed.csv"_s);
+  QTRY_VERIFY(!session.isChangingFormat());
   fixture.workspace().setDocumentPath({});
   QVERIFY(fixture.open(u"renamed.csv"_s));
 

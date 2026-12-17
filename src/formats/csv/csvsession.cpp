@@ -189,6 +189,8 @@ struct ReadPlan {
   // None: the format that the user chose for the file, else the one of the
   // detection.
   std::optional<CsvFormat> format;
+  // Keeps `format` for the path, for the next open.
+  bool keep = false;
   // The bytes of the last save: a file that holds them gets no table.
   std::optional<QByteArray> known;
 };
@@ -218,6 +220,12 @@ readOn(DocumentWork &work, const QString &path, const ReadPlan &plan) {
   }
   if (plan.format) {
     read->table.emplace(read->bytes, *plan.format);
+    // In the task of the read: keptFormatGoesWithARename.
+    if (plan.keep) {
+      read->keepError =
+          work.state->setDocumentState(path, stateOf(*plan.format))
+              .error_or(QString());
+    }
     return read;
   }
   const std::optional<CsvFormat> kept =
@@ -876,9 +884,11 @@ void CsvSession::read(int load, const QString &path) {
   ReadPlan plan{.localFile =
                     QFileInfo(m_workspace->fileUrl(path).toLocalFile()),
                 .format = std::nullopt,
+                .keep = false,
                 .known = std::nullopt};
   if (request.newFormat) {
     plan.format = m_newFormat;
+    plan.keep = true;
   } else if (again) {
     plan.format = m_model.table().format();
     plan.known = m_saver.file().bytes;
@@ -1077,12 +1087,13 @@ void CsvSession::settleFormatSave() {
 
 void CsvSession::showNewFormat(const std::shared_ptr<CsvRead> &read,
                                CsvTable table) {
-  const CsvFormat format = table.format();
   m_newFormat.reset();
   m_readWaits = false;
   showAgain(std::move(table), *read);
   measureColumns();
-  keepFormat(format);
+  if (!read->keepError.isEmpty()) {
+    Q_EMIT failed(read->keepError);
+  }
 }
 
 void CsvSession::stopFormatChange() {
@@ -1093,27 +1104,6 @@ void CsvSession::stopFormatChange() {
   m_newFormat.reset();
   emitFormatChanged();
   Q_EMIT readOnlyChanged();
-}
-
-void CsvSession::keepFormat(const CsvFormat &format) {
-  if (!m_workspace) {
-    return;
-  }
-  m_workspace
-      ->work<void>(m_saver.file().repository,
-                   [path = m_path, state = stateOf(format)](
-                       DocumentWork &work) -> std::expected<void, QString> {
-                     // The repository closed after the read.
-                     if (work.state == nullptr) {
-                       return {};
-                     }
-                     return work.state->setDocumentState(path, state);
-                   })
-      .then(this, [this](const std::expected<void, QString> &kept) {
-        if (!kept) {
-          Q_EMIT failed(kept.error());
-        }
-      });
 }
 
 void CsvSession::emitFormatChanged() {

@@ -34,6 +34,9 @@ struct CsvRead {
   bool tooLarge = false;
   // None for a file that is too large, and for the bytes of the last save.
   std::optional<CsvTable> table;
+  // Why the read in the format that the user chose did not keep it for the
+  // next open, or an empty text.
+  QString keepError;
 };
 
 // The open CSV file of a workspace, as the grid shows it: its read, its save,
@@ -292,7 +295,6 @@ private:
   // Shows `table`, the table of `read` in the format that the user chose.
   void showNewFormat(const std::shared_ptr<CsvRead> &read, CsvTable table);
   void stopFormatChange();
-  void keepFormat(const CsvFormat &format);
   void emitFormatChanged();
   // Puts `typed` into the table, and keeps the cell open. False, with
   // cellError, if the table refuses the text.
