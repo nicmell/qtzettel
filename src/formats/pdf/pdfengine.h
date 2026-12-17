@@ -79,6 +79,9 @@ public:
   // The engine of the process: the first call makes it, and the end of the
   // QCoreApplication destroys it. Null after that end.
   [[nodiscard]] static PdfEngine *instance();
+  // The engine of the process, or null when no call of instance() made it, or
+  // after its end.
+  [[nodiscard]] static PdfEngine *existing();
 
   void post(Task task);
   // Runs `task`, a function of a `Document *` that gives a Result, on the

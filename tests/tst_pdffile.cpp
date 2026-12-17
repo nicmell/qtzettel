@@ -315,6 +315,8 @@ class tst_PdfFile : public QObject {
 
 private Q_SLOTS:
   void init();
+  // First: the engine lives until the end of the process.
+  void fileThatNeverLoadedMakesNoEngine();
   void windowStaysFreeDuringARender();
   void lockedFileLoadsAgainAfterASync();
   void scrollCancelsThePagesThatLeft();
@@ -651,6 +653,17 @@ void tst_PdfFile::largePageStaysUnderTheLimit() {
   QVERIFY2(withinTheLimit(detailSize),
            qPrintable(
                u"%1 × %2"_s.arg(detailSize.width()).arg(detailSize.height())));
+}
+
+void tst_PdfFile::fileThatNeverLoadedMakesNoEngine() {
+  if (PdfEngine::existing() != nullptr) {
+    QSKIP("A test before this one made the engine.");
+  }
+  auto file = std::make_unique<PdfFile>();
+
+  file.reset();
+
+  QVERIFY(PdfEngine::existing() == nullptr);
 }
 
 void tst_PdfFile::partOfAPageShowsItsPlace() {

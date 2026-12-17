@@ -87,7 +87,7 @@ PdfFile::PdfFile(QObject *parent)
 
 PdfFile::~PdfFile() {
   m_loading.cancel();
-  if (PdfEngine *engine = PdfEngine::instance(); engine != nullptr) {
+  if (PdfEngine *engine = PdfEngine::existing(); engine != nullptr) {
     engine->close(m_number);
   }
 }

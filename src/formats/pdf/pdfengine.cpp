@@ -92,6 +92,12 @@ PdfEngine *PdfEngine::instance() {
   return slot.engine.get();
 }
 
+PdfEngine *PdfEngine::existing() {
+  EngineSlot &slot = engineSlot();
+  const std::scoped_lock lock(slot.mutex);
+  return slot.engine.get();
+}
+
 void PdfEngine::post(Task task) {
   std::unique_lock lock(m_mutex);
   if (m_ending) {
