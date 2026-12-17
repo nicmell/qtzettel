@@ -10,41 +10,38 @@ file is right.
 
 ## One lead
 
-One session leads all seven phases. It can lose its context at any time, by a compaction or a stop. So the state
+On 2026-12-17 the owner split the work: one session ends phase 12, a new one builds phase 14 only, and a new one goes on
+from phase 15. A session builds the phases that its prompt names, and stops after them. Where the prompt differs from
+this file, the prompt is right.
+
+A session leads its phases alone. It can lose its context at any time, by a compaction or a stop. So the state
 lives outside it:
 
 - In git: `git worktree list`, the tips of the branches, `TODO.md`, `gh pr list` and the descriptions of the
   pull requests.
 - In the project memory: `session-handoff.md`. The lead writes it at each merge, at each start of a coder, and at the
-  three checkpoints, when no coder runs: after 12 and 13, after 14 to 16, and after 17.
+  four checkpoints, when no coder runs: after 12 and 13, after 14, after 15 and 16, and after 17.
 
 A new session with the same prompt reads these and goes on from there. After a compaction, the lead does the same.
 
 ## The order in the lanes
 
-| Order | Main checkout | `lane-b` | `lane-c` | Starts when |
-|---|---|---|---|---|
-| 1 | | 11 | | The list "Before phase 11" is done |
-| 2 | 12 | 11 in review | | The coder of 11 reports done. 12 starts from the tip of 11 |
-| 3 | 12 | 13 | | 11 is merged. 13 starts from `main` |
-| 4 | 14 | 15, steps 46 to 48 | 16, steps 49 to 51 | 12 and 13 are merged, and the list "Before phase 14" is done. The three start from `main` |
-| 5 | | 15, step 48a | 16, step 52 | 14 is merged. The coders of 15 and 16 merge `main` |
-| 6 | | 17 | | 15 and 16 are merged. 17 starts from `main` |
+| Order | Main checkout | `lane-b` | Starts when |
+|---|---|---|---|
+| 1 | | 11 | The list "Before phase 11" is done |
+| 2 | 12 | 11 in review | The coder of 11 reports done. 12 starts from the tip of 11 |
+| 3 | 12 | 13 | 11 is merged. 13 starts from `main` |
+| 4 | 14 | | 12 and 13 are merged. 14 starts from `main`, and runs alone |
+| 5 | 16 | 15 | 14 is merged. Both start from `main` |
+| 6 | | 17 | 15 and 16 are merged. 17 starts from `main` |
 
 - 12 and 13 work in different folders, and so do 15 and 16. The plan of each phase names the files that
   both touch.
-- 15 and 16 need phase 14 for their last step only: the format in the app, the links to a page, and the text of the
-  PDF files in the index. Until then, their tests register the format, and `addFormats()` does not change.
-- If the coder of 15 or 16 ends its other steps before 14 is merged, it stops there. The reviews of those steps start,
-  and their fixes come before the last step.
-- 14 merges before 15 and 16. Of those two, the one that is done first merges first. The other one merges `main`, and
-  runs the gate again.
-- At most one phase is in each lane, from its first commit to its merge, and at most one coder. So at most three
+- The owner wants a light load on the Mac, so 14 has no other phase next to it.
+- Of 15 and 16, the one that is done first merges first. The other one merges `main`, and runs the gate again.
+- At most one phase is in each lane, from its first commit to its merge, and at most one coder. So at most two
   coders work at once.
-- Nobody measured three coders at once on this Mac, which has 16 GB. In phases 12 and 13, with two, the longest gate took
-  385 s. If a gate takes more than 600 s with three, the phase of 15 and 16 with fewer steps left waits after its step,
-  until another coder is done.
-- One emulator serves all the lanes. One lane at a time runs the device tests.
+- One emulator serves both lanes. One lane at a time runs the device tests.
 - If 13 ends before 12, it goes through review and merge first. 12 then merges `main`. On 2026-12-17 that merge had 6
   conflicts in 4 files, all of lines that both sides added or ticked.
 - Version 1 took 11.5 hours for eight phases with this method. Seven phases of the same size take about
@@ -71,21 +68,14 @@ A new session with the same prompt reads these and goes on from there. After a c
 
 ## Before phase 14
 
-1. Make sure that the pull requests of phases 12 and 13 are merged, and that no coder runs.
-2. Move `lane-b` to `origin/main`, with its submodules.
-3. Make the third lane. It takes about 33 GB of disk with its builds, as `lane-b` does:
-
-   ```sh
-   git fetch origin
-   git worktree add --detach .claude/worktrees/lane-c origin/main
-   git -C .claude/worktrees/lane-c submodule update --init
-   (cd .claude/worktrees/lane-c/external/qtuilib && npm ci --omit=dev)
-   (cd .claude/worktrees/lane-c && cmake --preset dev)
-   ```
-
-4. Run the gate one time in `lane-c`, before the first coder. The first gate of `lane-b` took 258 s.
-5. Compare the plans of 14, 15 and 16 with the reports of 12 and 13, and correct each one in the first commit of its
+1. Make sure that the pull request of phase 12 is merged, that no coder runs, and that the main checkout is on `main`
+   at `origin/main` with no change.
+2. `git submodule update --init` and `cmake --preset dev` in the main checkout.
+3. Run the gate one time. The result is the base for the phase.
+4. Compare the plan of 14 with the report of phase 12 and with the code, and correct it in the first commit of the
    branch.
+
+`lane-b` stays as it is. It has a change of the IDE in `.run/`, which is not for a commit.
 
 ## Tests with a real GitHub account
 
@@ -200,11 +190,16 @@ These limits hold in each case:
   wait for the owner.
 - `pipeline-timeline.md`: the times. `gate-run-measures.md`: the compiles.
 - `notes-for-later-phases.md`: new findings in, fixed ones out.
+- The scratch folder loses its files when a session stops and starts again. On 2026-12-17 it lost the corrections of the
+  plan of 14. What the next session needs goes into git or into the memory.
 
-At the first two checkpoints, the lead also compares the plans of the phases ahead with the reports, and corrects
-them in the first commit of the next branch.
+At the first three checkpoints, the lead also compares the plans of the phases ahead with the reports, and corrects
+them in the first commit of the next branch. If the session stops there, the corrections go into the last commit of its
+own branch, before the push.
 
 ## The prompt
+
+This is the prompt of the first session. A later session gets its own prompt from the owner.
 
 Start a new session in the main checkout, with a high reasoning effort and with a permission mode that asks
 nothing. The Mac must not sleep: start it with `caffeinate -i claude`.
@@ -216,7 +211,7 @@ phase 17 is merged.
 
 Use the skill nick-rules:phase-pipeline. I ask you to use the agents nick-rules:coder, nick-rules:coder-deep for the
 steps that the plans mark as hard, and nick-rules:reviewer, and the skills qt-cpp-review and qt-qml-review with their
-agents. You coordinate, review and merge. The coders write the code, in the lanes of the table.
+agents. You coordinate, review and merge. The coders write the code, in two lanes.
 
 Read first: plans/version-2-sessions.md, plans/README.md, TODO.md, and session-handoff.md and
 notes-for-later-phases.md in your memory. Read the plan of a phase before you start its coder, and

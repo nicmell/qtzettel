@@ -63,8 +63,8 @@ Lanes hold the work. A lane is a checkout of the repository, with one phase in i
 
 - In version 1, an even phase worked in the main checkout, and an odd phase in the linked worktree
   `.claude/worktrees/lane-b`.
-- In version 2, `version-2-sessions.md` gives the lane of each phase: the main checkout, `lane-b` or
-  `lane-c`.
+- In version 2, `version-2-sessions.md` gives the lane of each phase: the main checkout or
+  `lane-b`.
 - `git worktree add` makes a linked lane one time, and it stays. It needs
   `git submodule update --init` and a configure of its own. Git does not move a worktree with
   submodules.
@@ -102,8 +102,8 @@ Rules:
 
 - In a chain of phases that need each other, at most two are not merged. The coder of n+1 starts only
   after the pull request of n-1 merges. The limit is for each chain. In version 2, phases 12 and 13 run
-  side by side, and so do phases 14, 15 and 16: `version-2-sessions.md` has the order and the largest
-  number of coders.
+  side by side, and so do phases 15 and 16: `version-2-sessions.md` has the order and the largest number of
+  coders.
 - Each lane has one writer. The lead writes in a lane only while no agent works there.
 - The lead reads a lane with `git -C <lane>` and absolute paths, or in a subshell,
   `(cd <lane> && …)`. A plain `cd <lane> && …` in a command of the lead moves the session of the
@@ -383,8 +383,8 @@ Version 2. `version-2-sessions.md` says which phases run side by side.
 | `phase-12-markdown-module.md` | 37 to 39 | phase 11 |
 | `phase-13-csv-data.md` | 40 to 42a | phase 11. `csv/csv-in-qtzettel.md` is its contract |
 | `phase-14-lists-import-images.md` | 43 to 45 | phases 12 and 13 |
-| `phase-15-csv-grid.md` | 46 to 48a | phases 12 and 13. Step 48a needs phase 14 |
-| `phase-16-pdf.md` | 49 to 52 | phase 12. Step 52 needs phase 14 |
+| `phase-15-csv-grid.md` | 46 to 48 | phase 14 |
+| `phase-16-pdf.md` | 49 to 52 | phase 14 |
 | `phase-17-closing-2.md` | 53 to 56 | all phases. Step 56 writes the list of the tests by hand of the owner |
 
 The types and functions in a plan are a starting design. The phase that builds a type decides its
