@@ -2,6 +2,8 @@
 #include "appwindow.h"
 #include "filestore.h"
 #include "pdfengine.h"
+#include "pdffile.h"
+#include "pdfpagemodel.h"
 #include "testhelpers.h"
 #include "workspace.h"
 
@@ -14,12 +16,15 @@
 #include <QDesktopServices>
 #include <QFile>
 #include <QGuiApplication>
+#include <QHash>
 #include <QIODevice>
 #include <QImage>
 #include <QKeySequence>
 #include <QList>
 #include <QMarginsF>
 #include <QMetaObject>
+#include <QMetaProperty>
+#include <QModelIndex>
 #include <QObject>
 #include <QPageSize>
 #include <QPainter>
@@ -34,16 +39,19 @@
 #include <QRect>
 #include <QRectF>
 #include <QScopeGuard>
+#include <QSignalSpy>
 #include <QSizeF>
 #include <QString>
 #include <QTest>
 #include <QUrl>
+#include <QVariant>
 #include <QtQuickTest/quicktest.h>
 
 #include <cmath>
 #include <future>
 #include <memory>
 #include <optional>
+#include <semaphore>
 #include <tuple>
 
 using namespace Qt::StringLiterals;
@@ -84,6 +92,30 @@ bool isNear(const QColor &color, const QColor &expected) {
          qAbs(color.green() - expected.green()) <= 8 &&
          qAbs(color.blue() - expected.blue()) <= 8;
 }
+
+// Holds the engine while it exists: the tasks after it wait.
+class EngineHold {
+public:
+  EngineHold() {
+    std::ignore = PdfEngine::instance()->run<void>(
+        0, PdfEngine::Lane::Visible,
+        [gate = m_gate](PdfEngine::Document *) { gate->acquire(); });
+  }
+  ~EngineHold() { release(); }
+  Q_DISABLE_COPY_MOVE(EngineHold)
+
+  void release() {
+    if (!m_released) {
+      m_released = true;
+      m_gate->release();
+    }
+  }
+
+private:
+  std::shared_ptr<std::binary_semaphore> m_gate =
+      std::make_shared<std::binary_semaphore>(0);
+  bool m_released = false;
+};
 
 // Waits until the engine ran each task before this call, and the main thread
 // took their answers.
@@ -245,6 +277,35 @@ private:
   QList<QUrl> m_urls;
 };
 
+// The pages whose image became ready, in the order of their images.
+class ImageOrder : public QObject {
+  Q_OBJECT
+
+public:
+  // Follows `image`, the image of the page `page`.
+  void follow(QObject *image, int page) {
+    m_pages.insert(image, page);
+    const QMetaObject *type = image->metaObject();
+    connect(image,
+            type->property(type->indexOfProperty("status")).notifySignal(),
+            this, metaObject()->method(metaObject()->indexOfSlot("changed()")));
+  }
+  [[nodiscard]] const QList<int> &ready() const { return m_ready; }
+
+private Q_SLOTS:
+  void changed() {
+    const QObject *image = sender();
+    // Image.Ready
+    if (image != nullptr && image->property("status").toInt() == 1) {
+      m_ready.append(m_pages.value(image, -1));
+    }
+  }
+
+private:
+  QHash<const QObject *, int> m_pages;
+  QList<int> m_ready;
+};
+
 class tst_PdfView : public QObject {
   Q_OBJECT
 
@@ -266,6 +327,8 @@ private Q_SLOTS:
   void reopenedFindKeepsItsTerm();
   void linkFromAnotherPdfShowsItsPage();
   void linkToABrokenPdfLeavesTheNextOne();
+  void scrolledPagesGetTheirImagesFirst();
+  void pageThatLeftDropsItsLinksAndMarks();
 };
 
 void tst_PdfView::initTestCase() { QQuickStyle::setStyle(u"QtUiLib"_s); }
@@ -734,6 +797,113 @@ void tst_PdfView::linkToABrokenPdfLeavesTheNextOne() {
   QTRY_VERIFY(view->property("restored").toBool());
   QVERIFY(settled(window));
   QCOMPARE(currentPageOf(window), 0);
+}
+
+void tst_PdfView::scrolledPagesGetTheirImagesFirst() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Papers"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"book.pdf"_s, filledPdf(60, Qt::gray)));
+  App app(data);
+  QQuickWindow *window = openPdf(app, u"book.pdf"_s);
+  QVERIFY(window);
+  auto *view = window->findChild<QQuickItem *>(u"pdfView"_s);
+  auto *list = window->findChild<QQuickItem *>(u"pdfPageList"_s);
+  QVERIFY(view && list);
+  EngineHold hold;
+  // Page 21 and its cache ask for their images while the engine waits.
+  QVERIFY(view->setProperty("place", 20));
+  QTRY_COMPARE(view->property("place").toInt(), -1);
+  QVERIFY(QQuickTest::qWaitForPolish(window));
+  QTest::qWait(400);
+
+  // Page 21 goes above the view, into the cache of the column.
+  QVERIFY(list->setProperty("contentY", list->property("contentY").toReal() +
+                                            (list->height() * 1.2)));
+  QVERIFY(QQuickTest::qWaitForPolish(window));
+  QTest::qWait(400);
+
+  const QRectF shown = sceneRect(list);
+  QList<int> inView;
+  ImageOrder order;
+  int waiting = 0;
+  for (int index = 0; index < 60; ++index) {
+    QQuickItem *page = pageAt(window, index);
+    auto *image = page != nullptr
+                      ? page->findChild<QQuickItem *>(u"pdfPageImage"_s)
+                      : nullptr;
+    // Image.Loading
+    if (image == nullptr || image->property("status").toInt() != 2) {
+      continue;
+    }
+    order.follow(image, index);
+    ++waiting;
+    const QRectF rect = sceneRect(page);
+    if (rect.bottom() > shown.top() && rect.top() < shown.bottom()) {
+      inView.append(index);
+    }
+  }
+  QVERIFY2(waiting > inView.size() && !inView.contains(20),
+           qPrintable(u"%1 images wait, in view %2"_s.arg(waiting).arg(
+               inView.size())));
+  hold.release();
+
+  QTRY_COMPARE(order.ready().size(), waiting);
+  QVERIFY2(inView.contains(order.ready().constFirst()),
+           qPrintable(u"page %1 came first"_s.arg(order.ready().constFirst())));
+}
+
+void tst_PdfView::pageThatLeftDropsItsLinksAndMarks() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Papers"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(
+      data.put(*repository, u"numbered.pdf"_s, resource(u"numbered.pdf"_s)));
+  App app(data);
+  QQuickWindow *window = openPdf(app, u"numbered.pdf"_s);
+  QVERIFY(window);
+  auto *view = window->findChild<QQuickItem *>(u"pdfView"_s);
+  QVERIFY(view);
+  auto *file = view->property("pdfFile").value<PdfFile *>();
+  QVERIFY(file);
+  QVERIFY(QMetaObject::invokeMethod(view, "openFind"));
+  auto *field = window->findChild<QQuickItem *>(u"pdfFindField"_s);
+  QVERIFY(field);
+  QVERIFY(field->setProperty("text", u"page"_s));
+  auto *finder = window->findChild<QObject *>(u"pdfFinder"_s);
+  QVERIFY(finder);
+  QTRY_COMPARE(finder->property("count").toInt(), 40);
+  QVERIFY(settled(window));
+  QSignalSpy changed(file->pages(), &PdfPageModel::dataChanged);
+  {
+    const EngineHold hold;
+    QVERIFY(view->setProperty("place", 20));
+    QTRY_COMPARE(view->property("place").toInt(), -1);
+    QVERIFY(pageAt(window, 20));
+    // The page asks for its links and its marks.
+    QTest::qWait(50);
+
+    QVERIFY(view->setProperty("place", 2));
+
+    QTRY_COMPARE(view->property("place").toInt(), -1);
+    QVERIFY(QQuickTest::qWaitForPolish(window));
+    QTRY_VERIFY(pageAt(window, 20) == nullptr);
+  }
+
+  QVERIFY(engineIsIdle());
+  QVERIFY(engineIsIdle());
+  int cameFor20 = 0;
+  for (const QList<QVariant> &change : std::as_const(changed)) {
+    const auto roles = change.at(2).value<QList<int>>();
+    if (change.at(0).toModelIndex().row() == 20 &&
+        (roles.contains(PdfPageModel::LinksRole) ||
+         roles.contains(PdfPageModel::MarksRole))) {
+      ++cameFor20;
+    }
+  }
+  QCOMPARE(cameFor20, 0);
 }
 
 int main(int argc, char *argv[]) {

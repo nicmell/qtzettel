@@ -239,7 +239,8 @@ if(TARGET qtzettel_pdf)
         Qt6::QuickControls2 Qt6::QuickTest Qt6::Sql Qt6::Widgets Qt6::Test git2
     )
     target_link_libraries(tst_pdfview PRIVATE qtzettel_pdf)
-    qt_add_resources(tst_pdfview pdfviewdata PREFIX / FILES data/pdf/outline.pdf data/pdf/locked.pdf)
+    qt_add_resources(tst_pdfview pdfviewdata PREFIX / FILES
+        data/pdf/outline.pdf data/pdf/locked.pdf data/pdf/numbered.pdf)
     qtzettel_checks(tst_pdfview)
     qtzettel_add_test(tst_pdfview)
     set_tests_properties(tst_pdfview PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
