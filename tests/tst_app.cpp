@@ -443,6 +443,7 @@ private Q_SLOTS:
   void removeTakesTheKeyThatTheDialogNamed();
   void largeFileAsksFirst();
   void answerWithoutThemKeepsAnAllowedFile();
+  void importQuestionClosesWithItsImport();
   void dropOnAFolderGoesIntoIt();
   void saveRunsDuringAnImport();
   void importedNoteIsInTheSearch();
@@ -3370,6 +3371,39 @@ void tst_App::answerWithoutThemKeepsAnAllowedFile() {
 
   QTRY_VERIFY_WITH_TIMEOUT(!importer->running(), 30000);
   QVERIFY(QFile::exists(data.filePath(*repository, u"video2.mov"_s)));
+}
+
+// IMP-04: a switch of repository ends the import while its question is open.
+void tst_App::importQuestionClosesWithItsImport() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto notes = data.addRepository(u"Notes"_s);
+  QVERIFY2(notes, errorOf(notes).constData());
+  const auto archive = data.addRepository(u"Archive"_s);
+  QVERIFY2(archive, errorOf(archive).constData());
+  const QString notesId = notes->id.toString(QUuid::WithoutBraces);
+  const QString archiveId = archive->id.toString(QUuid::WithoutBraces);
+  const QTemporaryDir camera;
+  QVERIFY(camera.isValid());
+  const QString video = camera.filePath(u"video.mov"_s);
+  QVERIFY(writeLargeFile(video));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *importer = window->findChild<ImportController *>(u"importer"_s);
+  auto *question = window->findChild<QQuickItem *>(u"importQuestion"_s);
+  QVERIFY(importer);
+  QVERIFY(question);
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+  importer->importUrls({QUrl::fromLocalFile(video)}, {});
+  QTRY_VERIFY(question->property("opened").toBool());
+
+  app.workspace().setRepositoryId(
+      app.workspace().repositoryId() == notesId ? archiveId : notesId);
+
+  QTRY_VERIFY(!importer->running());
+  QTRY_VERIFY(!question->property("opened").toBool());
 }
 
 void tst_App::dropOnAFolderGoesIntoIt() {

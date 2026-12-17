@@ -48,6 +48,13 @@ AdaptiveDialog {
         if (!dialog.opened)
             Qt.callLater(dialog.settle);
     }
+    // The import ended, or the question has its answer.
+    onFilesChanged: {
+        if (dialog.files.length > 0)
+            return;
+        dialog.answered = true;
+        dialog.close();
+    }
 
     Label {
         text: qsTr("GitHub refuses a file over 100 MiB, so each sync of this repository then fails. A delete of the file does not help, because the commit still holds it.")
