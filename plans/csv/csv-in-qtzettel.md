@@ -216,7 +216,7 @@ open cell into the table. If the table refuses that text, the command does nothi
 | Delete rows | These records go away. The last record of a file cannot go away | Not active |
 | Move rows up or down by one | Only these records change their place | Not active |
 | Paste one value, with no selection | The current cell gets the value | The same as more values |
-| Paste more values, or with a selection | The rows of the clipboard become new records after the last row of the selection. Values after the last column make new columns | The new rows are the last ones |
+| Paste more values, or with a selection | The rows of the clipboard become new records after the last selected row. With a selection of columns, after the row of the current cell. Values after the last column make new columns | The new rows are the last ones |
 | Add a column left or right | See below | The new column is the first one or the last one |
 | Delete columns | See below. One column must stay | Not active |
 | Move columns left or right by one | See below | Not active |
@@ -236,7 +236,11 @@ it. The history ends when the app reads the file again.
 
 Copy takes the selected rows, or each row of the selected columns, or the current cell. Cut is Copy, then
 Clear. Fields go apart with tabs and rows with LF. A tab or a line end in a value becomes a space. Paste
-splits the text at tabs and line ends, and takes quotes as they are.
+splits the text at tabs and line ends, and takes quotes as they are. A line end at the end of the text makes
+no row, so `p⇥q↵` adds one row.
+
+Decided by the lead on 2026-12-17: the paste with a selection of columns, and the line end at the end of
+the text.
 
 ## Save
 

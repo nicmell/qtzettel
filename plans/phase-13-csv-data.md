@@ -250,6 +250,10 @@ Tests in `tests/tst_csvtablemodel.cpp`, with a `QAbstractItemModelTester` in eac
 | `copyPutsASpaceForATab` | C29 | A pasted row has one more column |
 | `pasteMakesItsColumns` | C30 | The values after the last column are lost |
 | `undoPutsDeletedRowsBack` | C31 | Rows 3 and 5 come back at rows 3 and 4 |
+| `deleteSelectsTheColumnAtItsPlace` | none | After a delete of the last columns, no column is selected, or one out of the table |
+| `renamedColumnShowsItsTitle` | none | A rename of a column changes the file, but the header shows the old title |
+| `movedItemKeepsItsPersistentIndex` | none | A move signal names a wrong destination that Qt accepts, such as one more on a move down, so the view shows the row or the column at another place |
+| `missingCellSignalsItsChange` | none | After a delete or a move of a column, a cell of a short record changes from missing to present with no `dataChanged` |
 | `undoAfterEachCommandGivesTheFileBack` | none | One inverse is wrong. The test runs 200 random commands with a fixed seed, then undoes them all, and compares the bytes |
 
 ### Step 42a: merge in a sync
