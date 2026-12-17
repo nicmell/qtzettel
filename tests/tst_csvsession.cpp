@@ -183,6 +183,7 @@ private Q_SLOTS:
   void menuOfASelectedRowKeepsTheSelection();
   void menuOfAColumnSelectsIt();
   void commandTakesTheRowThatShowsSelected();
+  void waitingReadDoesNotHideTheNextFile();
 };
 
 void tst_CsvSession::newTableOpensWithThreeColumns() {
@@ -1007,6 +1008,34 @@ void tst_CsvSession::commandTakesTheRowThatShowsSelected() {
 
   QCOMPARE(shown, QList<int>{3});
   QCOMPARE(fixture.model().index(3, 0).data().toString(), u"5"_s);
+}
+
+void tst_CsvSession::waitingReadDoesNotHideTheNextFile() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = withFile(data, u"a.csv"_s, "a,b\n1,2\n");
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"b.csv"_s, "x,y\n3,4\n"));
+  Fixture fixture(data);
+  QVERIFY(fixture.open(u"a.csv"_s));
+  CsvSession &session = fixture.session();
+  // A sync that changed nothing: the session reads a.csv again.
+  QSignalSpy reloaded(&fixture.workspace(), &Workspace::documentChanged);
+  fixture.workspace().afterSync(fixture.repository(), {u"a.csv"_s});
+  QVERIFY(reloaded.wait());
+  // The tap on b.csv, then an edit and its save before b.csv opens: the read
+  // of a.csv comes back during the save, and the save settles after the open
+  // of b.csv.
+  fixture.workspace().setDocumentPath(u"b.csv"_s);
+  QVERIFY(fixture.model().setData(fixture.model().index(0, 0), u"x"_s));
+  session.save();
+
+  QVERIFY(fixture.settle());
+  QVERIFY(fixture.settle());
+
+  QTRY_COMPARE(session.path(), u"b.csv"_s);
+  QVERIFY(!session.isReadOnly());
+  QCOMPARE(contentOf(data.filePath(*repository, u"a.csv"_s)), "a,b\nx,2\n"_ba);
 }
 
 QTEST_MAIN(tst_CsvSession)

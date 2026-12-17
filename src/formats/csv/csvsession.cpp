@@ -1002,8 +1002,15 @@ void CsvSession::follow(const std::shared_ptr<CsvRead> &read) {
 }
 
 void CsvSession::readAgainIfWaiting() {
-  if (m_readWaits && !m_newFormat && !m_saver.isSaving() && m_workspace &&
-      !hasUnsavedEdit()) {
+  if (!m_readWaits || !m_workspace) {
+    return;
+  }
+  // The read of the next document replaces the one that waits.
+  if (m_opening || m_workspace->documentLoad() != m_load) {
+    m_readWaits = false;
+    return;
+  }
+  if (!m_newFormat && !m_saver.isSaving() && !hasUnsavedEdit()) {
     m_readWaits = false;
     read(m_load, m_path);
   }
