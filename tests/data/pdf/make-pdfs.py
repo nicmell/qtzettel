@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Writes outline.pdf, one-page.pdf and marks.pdf into the folder of the first argument."""
+"""Writes outline.pdf, one-page.pdf, marks.pdf and letters.pdf into the folder of the first
+argument."""
 
 import sys
 from pathlib import Path
@@ -95,7 +96,24 @@ def marks(path):
     ])
 
 
+def letters(path):
+    """One page with 100 lines of 100 times "a", in Helvetica at 3 points."""
+    ops = [b"BT /F1 3 Tf"]
+    for row in range(100):
+        ops.append(b"1 0 0 1 20 %.1f Tm (%s) Tj" % (390 - row * 3.5, b"a" * 100))
+    ops.append(b"ET")
+    body = b"\n".join(ops) + b"\n"
+    write(path, [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [4 0 R] /Count 1 >>",
+        FONT,
+        page(5),
+        b"<< /Length %d >>\nstream\n%s\nendstream" % (len(body), body),
+    ])
+
+
 folder = Path(sys.argv[1])
 outline(folder / "outline.pdf")
 one_page(folder / "one-page.pdf")
 marks(folder / "marks.pdf")
+letters(folder / "letters.pdf")

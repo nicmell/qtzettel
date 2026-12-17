@@ -356,6 +356,7 @@ private Q_SLOTS:
   void findNextGoesOverTheEnd();
   void thumbnailsDoNotStopThePages();
   void nextFileDropsTheMatchesAtOnce();
+  void tenThousandMatchesAreNotMore();
 };
 
 void tst_PdfFile::init() { QTest::failOnWarning(); }
@@ -920,6 +921,24 @@ void tst_PdfFile::nextFileDropsTheMatchesAtOnce() {
   QTRY_COMPARE(file.pageCount(), 0);
   QCOMPARE(finder.count(), 0);
   QVERIFY(selection.text().isEmpty());
+}
+
+void tst_PdfFile::tenThousandMatchesAreNotMore() {
+  Papers papers;
+  QVERIFY(papers.isValid());
+  QVERIFY(papers.put(u"letters.pdf"_s, resource(u"letters.pdf"_s)));
+  QVERIFY(papers.open(u"letters.pdf"_s));
+  PdfFile file;
+  file.setWorkspace(&papers.workspace());
+  QTRY_COMPARE(file.state(), PdfFile::State::Ready);
+  PdfFinder finder;
+  finder.setFile(&file);
+
+  finder.setTerm(u"a"_s);
+
+  QTRY_VERIFY(!finder.running());
+  QCOMPARE(finder.count(), PdfFinder::maxMatches);
+  QVERIFY(!finder.limited());
 }
 
 QTEST_MAIN(tst_PdfFile)

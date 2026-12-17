@@ -30,7 +30,7 @@ class PdfFinder : public QObject {
   Q_PROPERTY(int current READ current NOTIFY matchesChanged FINAL)
   // True while pages are left to read.
   Q_PROPERTY(bool running READ running NOTIFY matchesChanged FINAL)
-  // True when the find stopped at maxMatches.
+  // True when the file has more than maxMatches matches: the find stopped.
   Q_PROPERTY(bool limited READ limited NOTIFY matchesChanged FINAL)
   // The page of the current match, or -1, and its rectangle in points.
   Q_PROPERTY(int currentPage READ currentPage NOTIFY placeChanged FINAL)

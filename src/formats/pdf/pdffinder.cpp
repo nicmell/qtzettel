@@ -173,7 +173,8 @@ void PdfFinder::took(Reading reading, const QList<PdfTextRun> &runs) {
     return;
   }
   QList<PdfTextRun> kept = runs;
-  if (m_count + kept.size() >= maxMatches) {
+  // At maxMatches, the find goes on until it finds one more.
+  if (m_count + kept.size() > maxMatches) {
     kept.resize(maxMatches - m_count);
     m_limited = true;
   }
