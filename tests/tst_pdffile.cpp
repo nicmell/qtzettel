@@ -324,6 +324,7 @@ private Q_SLOTS:
   void closeDuringALoadLeavesNothing();
   void largePageStaysUnderTheLimit();
   void partOfAPageShowsItsPlace();
+  void requestsOfAClosedFileDoNotDelayTheNextFile();
   void newTermDropsTheOldMatches();
   void findNextGoesOverTheEnd();
   void thumbnailsDoNotStopThePages();
@@ -677,6 +678,45 @@ void tst_PdfFile::partOfAPageShowsItsPlace() {
   // from its top left, and at 40 to 100 and 200 to 260 of the turned one.
   QCOMPARE(redBoxOf(upright.image), QRect(100, 200, 120, 120));
   QCOMPARE(redBoxOf(turned.image), QRect(80, 100, 120, 120));
+}
+
+void tst_PdfFile::requestsOfAClosedFileDoNotDelayTheNextFile() {
+  Papers papers;
+  QVERIFY(papers.isValid());
+  QVERIFY(papers.put(u"book.pdf"_s, grayPdf(3)));
+  QVERIFY(papers.open(u"book.pdf"_s));
+  auto closed = std::make_unique<PdfFile>();
+  closed->setWorkspace(&papers.workspace());
+  PdfFile next;
+  next.setWorkspace(&papers.workspace());
+  QTRY_COMPARE(closed->state(), PdfFile::State::Ready);
+  QTRY_COMPARE(next.state(), PdfFile::State::Ready);
+  const QUrl gone = closed->imageSource(0, {}, false);
+  closed.reset();
+  PdfImageProvider provider;
+  std::vector<std::unique_ptr<QQuickImageResponse>> left;
+  std::unique_ptr<QQuickImageResponse> page;
+  QElapsedTimer timer;
+  std::optional<qint64> drawnAfter;
+  {
+    const EngineHold hold;
+    for (int request = 0; request < 400; ++request) {
+      left.emplace_back(
+          provider.requestImageResponse(idOf(gone), QSize(60, 85)));
+    }
+    page.reset(provider.requestImageResponse(
+        idOf(next.imageSource(0, {}, false)), QSize(60, 85)));
+    QVERIFY(page);
+    connect(page.get(), &QQuickImageResponse::finished, page.get(),
+            [&drawnAfter, &timer] { drawnAfter = timer.elapsed(); });
+
+    timer.start();
+  }
+
+  QTRY_VERIFY(drawnAfter.has_value());
+  // Measured on 2026-12-17: 614 ms with a pause after each task, 15 ms with no
+  // pause after a task of a closed file.
+  QVERIFY2(*drawnAfter < 200, qPrintable(u"%1 ms"_s.arg(*drawnAfter)));
 }
 
 void tst_PdfFile::newTermDropsTheOldMatches() {

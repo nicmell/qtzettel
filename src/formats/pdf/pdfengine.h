@@ -63,7 +63,8 @@ public:
     int file = 0;
     Lane lane = Lane::Visible;
     // On the engine thread, with the document of `file`, or with null when
-    // the file has none.
+    // the file has none. The engine pauses after it only when `file` has a
+    // document before or after it: README.md, "PDF".
     std::function<void(Document *)> run;
     // In place of `run`, for a task that the queue drops: after its cancel,
     // and at the end of the engine. Can be empty.

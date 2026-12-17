@@ -165,7 +165,9 @@ process, and the lock is not fair: the thread that just let it go takes it again
 pages with no pause. With a pause of 1 ms between two pages, it waited 6.5 ms.
 
 So one thread, `PdfEngine`, makes each call to Qt PDF for the views, and the GUI thread makes none.
-The engine sleeps for 1 ms after each task that it runs, so that another thread also gets the lock.
+The engine sleeps for 1 ms after each task of a file that has a document before or after the task,
+so that another thread also gets the lock. A task of a file with no document calls no function of
+Qt PDF, so it gets no pause.
 
 `qAddPostRoutine()` destroys the engine at the end of the `QApplication`, after the QML engine. A
 static object goes after the lock of Qt PDF, which is a static object too. The last `QPdfDocument`

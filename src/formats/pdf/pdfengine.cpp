@@ -142,9 +142,12 @@ void PdfEngine::work() {
       continue;
     }
     const auto found = m_documents.find(task->file);
-    task->run(found != m_documents.end() ? found->second.get() : nullptr);
+    const bool hadDocument = found != m_documents.end();
+    task->run(hadDocument ? found->second.get() : nullptr);
     // The lock of Qt PDF is not fair: README.md, "PDF".
-    std::this_thread::sleep_for(1ms);
+    if (hadDocument || m_documents.contains(task->file)) {
+      std::this_thread::sleep_for(1ms);
+    }
   }
   std::deque<Task> rest;
   {
