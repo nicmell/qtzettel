@@ -7,40 +7,6 @@ using namespace Qt::StringLiterals;
 
 namespace {
 
-using EditorSource = RepositoryEditor::TitleSource;
-
-EditorSource editorSourceOf(TitleSource source) {
-  switch (source) {
-  case TitleSource::Default:
-    return EditorSource::Default;
-  case TitleSource::Frontmatter:
-    return EditorSource::Frontmatter;
-  case TitleSource::FirstHeading:
-    return EditorSource::FirstHeading;
-  case TitleSource::FileName:
-    return EditorSource::FileName;
-  case TitleSource::FirstLine:
-    return EditorSource::FirstLine;
-  }
-  return EditorSource::Default;
-}
-
-TitleSource titleSourceOf(EditorSource source) {
-  switch (source) {
-  case EditorSource::Default:
-    return TitleSource::Default;
-  case EditorSource::Frontmatter:
-    return TitleSource::Frontmatter;
-  case EditorSource::FirstHeading:
-    return TitleSource::FirstHeading;
-  case EditorSource::FileName:
-    return TitleSource::FileName;
-  case EditorSource::FirstLine:
-    return TitleSource::FirstLine;
-  }
-  return TitleSource::Default;
-}
-
 QStringList linesOf(const QString &text) {
   QStringList lines;
   const QStringList split = text.split(u'\n');
@@ -120,13 +86,13 @@ void RepositoryEditor::setExtension(const QString &extension) {
   }
 }
 
-RepositoryEditor::TitleSource RepositoryEditor::titleSource() const {
-  return editorSourceOf(m_settings.properties.titleSource);
+TitleSource RepositoryEditor::titleSource() const {
+  return m_settings.properties.titleSource;
 }
 
 void RepositoryEditor::setTitleSource(TitleSource source) {
   if (source != titleSource()) {
-    m_settings.properties.titleSource = titleSourceOf(source);
+    m_settings.properties.titleSource = source;
     Q_EMIT settingsChanged();
   }
 }

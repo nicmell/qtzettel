@@ -203,23 +203,23 @@ Page {
                 valueRole: "value"
                 model: [
                     {
-                        value: RepositoryEditor.TitleSource.Default,
+                        value: RepositoryEnums.TitleSource.Default,
                         text: qsTr("The title key, else the first heading")
                     },
                     {
-                        value: RepositoryEditor.TitleSource.Frontmatter,
+                        value: RepositoryEnums.TitleSource.Frontmatter,
                         text: qsTr("The title key")
                     },
                     {
-                        value: RepositoryEditor.TitleSource.FirstHeading,
+                        value: RepositoryEnums.TitleSource.FirstHeading,
                         text: qsTr("The first heading")
                     },
                     {
-                        value: RepositoryEditor.TitleSource.FileName,
+                        value: RepositoryEnums.TitleSource.FileName,
                         text: qsTr("The file name")
                     },
                     {
-                        value: RepositoryEditor.TitleSource.FirstLine,
+                        value: RepositoryEnums.TitleSource.FirstLine,
                         text: qsTr("The first line")
                     }
                 ]
