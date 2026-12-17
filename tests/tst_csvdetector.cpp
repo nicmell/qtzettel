@@ -123,6 +123,25 @@ void tst_CsvDetector::detectsTheFormat_data() {
                    .decimal = CsvDecimal::Point,
                    .header = CsvHeader::Off}
       << QList<QStringList>{{u"a"_s, u"b"_s}, {u"c"_s}, {u"d"_s}};
+  // More than the 1,048,576 units that the candidates read.
+  const qsizetype longLength = 1'153'434;
+  QTest::newRow("quoted field that the cut splits")
+      << "a,b\n\""_ba + QByteArray(longLength, 'x') + "\",c\n"_ba
+      << CsvFormat{.encoding = CsvEncoding::Utf8,
+                   .separator = CsvSeparator::Comma,
+                   .quotes = CsvQuotes::Doubled,
+                   .decimal = CsvDecimal::Point,
+                   .header = CsvHeader::On}
+      << QList<QStringList>{{u"a"_s, u"b"_s},
+                            {QString(longLength, u'x'), u"c"_s}};
+  QTest::newRow("record that the cut splits")
+      << "a,b\n"_ba + QByteArray("x;").repeated(longLength)
+      << CsvFormat{.encoding = CsvEncoding::Utf8,
+                   .separator = CsvSeparator::Comma,
+                   .quotes = CsvQuotes::Doubled,
+                   .decimal = CsvDecimal::Point,
+                   .header = CsvHeader::On}
+      << QList<QStringList>{{u"a"_s, u"b"_s}, {u"x;"_s.repeated(longLength)}};
 }
 
 void tst_CsvDetector::detectsTheFormat() {
