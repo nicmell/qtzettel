@@ -863,8 +863,9 @@ QString NoteDocumentModel::contentsHtml() const {
     html +=
         u"<p style=\"margin-top:0;margin-bottom:0;margin-left:%1px\">"_s.arg(
             (heading.level - top) * contentsIndent) +
-        plainAnchor(viewerHref(u"line", QString::number(heading.line)),
-                    m_context.colors.link, heading.text) +
+        plainAnchor(
+            viewerHref(ViewerLink::Kind::Line, QString::number(heading.line)),
+            m_context.colors.link, heading.text) +
         u"</p>"_s;
   }
   return html;

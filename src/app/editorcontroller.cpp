@@ -474,7 +474,8 @@ QString EditorController::linkAt(int position) const {
     }
     const QString target =
         match.hasCaptured(1) ? match.captured(1) : match.captured(2);
-    return hasUriScheme(target) ? target : viewerHref(u"link", target);
+    return hasUriScheme(target) ? target
+                                : viewerHref(ViewerLink::Kind::Link, target);
   }
   return {};
 }

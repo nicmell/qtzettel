@@ -77,19 +77,28 @@ void LinkRouter::activate(const QString &href) {
   const std::optional<ViewerLink> link = viewerLinkOf(href);
   if (!link) {
     openOutside(href);
-  } else if (link->kind == u"link") {
+    return;
+  }
+  switch (link->kind) {
+  case ViewerLink::Kind::Link:
     openTarget(link->value);
-  } else if (link->kind == u"line") {
+    break;
+  case ViewerLink::Kind::Line:
     Q_EMIT lineRequested(link->value.toInt());
-  } else if (link->kind == u"footnote") {
+    break;
+  case ViewerLink::Kind::Footnote:
     Q_EMIT footnoteRequested(link->value.toInt());
-  } else if (link->kind == u"spoiler") {
+    break;
+  case ViewerLink::Kind::Spoiler:
     Q_EMIT spoilerRequested(link->value.toInt());
-  } else if (link->kind == u"tag") {
+    break;
+  case ViewerLink::Kind::Tag:
     m_workspace->requestSearch({.attribute = u"tags"_s, .value = link->value});
-  } else if (link->kind == u"author") {
+    break;
+  case ViewerLink::Kind::Author:
     m_workspace->requestSearch(
         {.attribute = u"authors"_s, .value = link->value});
+    break;
   }
 }
 
@@ -98,14 +107,17 @@ QString LinkRouter::targetOf(const QString &href) {
   if (!link) {
     return href;
   }
-  if (link->kind == u"link") {
+  switch (link->kind) {
+  case ViewerLink::Kind::Link:
     return link->value;
-  }
-  if (link->kind == u"tag") {
+  case ViewerLink::Kind::Tag:
     return u'#' + link->value;
-  }
-  if (link->kind == u"author") {
+  case ViewerLink::Kind::Author:
     return u'@' + link->value;
+  case ViewerLink::Kind::Line:
+  case ViewerLink::Kind::Footnote:
+  case ViewerLink::Kind::Spoiler:
+    return {};
   }
   return {};
 }
@@ -116,7 +128,8 @@ void LinkRouter::copyTarget(const QString &href) {
 
 int LinkRouter::spoilerOf(const QString &href) {
   const std::optional<ViewerLink> link = viewerLinkOf(href);
-  return link && link->kind == u"spoiler" ? link->value.toInt() : -1;
+  return link && link->kind == ViewerLink::Kind::Spoiler ? link->value.toInt()
+                                                         : -1;
 }
 
 void LinkRouter::createNote(const QString &title) {

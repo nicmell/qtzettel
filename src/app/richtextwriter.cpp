@@ -62,8 +62,41 @@ QString cssColorOf(const QColor &color) {
       .arg(color.alpha());
 }
 
-QString viewerHref(QStringView kind, const QString &value) {
-  return u"qtzettel-"_s + kind + u':' +
+namespace {
+
+QStringView nameOf(ViewerLink::Kind kind) {
+  switch (kind) {
+  case ViewerLink::Kind::Link:
+    return u"link";
+  case ViewerLink::Kind::Line:
+    return u"line";
+  case ViewerLink::Kind::Footnote:
+    return u"footnote";
+  case ViewerLink::Kind::Spoiler:
+    return u"spoiler";
+  case ViewerLink::Kind::Tag:
+    return u"tag";
+  case ViewerLink::Kind::Author:
+    return u"author";
+  }
+  return {};
+}
+
+std::optional<ViewerLink::Kind> viewerLinkKindOf(QStringView name) {
+  using enum ViewerLink::Kind;
+  for (const ViewerLink::Kind kind :
+       {Link, Line, Footnote, Spoiler, Tag, Author}) {
+    if (nameOf(kind) == name) {
+      return kind;
+    }
+  }
+  return std::nullopt;
+}
+
+} // namespace
+
+QString viewerHref(ViewerLink::Kind kind, const QString &value) {
+  return u"qtzettel-"_s + nameOf(kind) + u':' +
          QString::fromLatin1(QUrl::toPercentEncoding(value));
 }
 
@@ -73,8 +106,13 @@ std::optional<ViewerLink> viewerLinkOf(const QString &href) {
   if (!href.startsWith(prefix) || colon < 0) {
     return std::nullopt;
   }
+  const std::optional<ViewerLink::Kind> kind = viewerLinkKindOf(
+      QStringView(href).sliced(prefix.size(), colon - prefix.size()));
+  if (!kind) {
+    return std::nullopt;
+  }
   return ViewerLink{
-      .kind = href.sliced(prefix.size(), colon - prefix.size()),
+      .kind = *kind,
       .value = QUrl::fromPercentEncoding(href.sliced(colon + 1).toLatin1())};
 }
 
@@ -217,12 +255,12 @@ void RichTextWriter::writeNode(const InlineNode &node) {
     m_plain += u'\n';
     break;
   case InlineType::Tag:
-    writeAnchor(viewerHref(u"tag", node.text), m_context->colors.link,
-                u'#' + node.text);
+    writeAnchor(viewerHref(ViewerLink::Kind::Tag, node.text),
+                m_context->colors.link, u'#' + node.text);
     break;
   case InlineType::Author:
-    writeAnchor(viewerHref(u"author", node.text), m_context->colors.link,
-                u'@' + node.text);
+    writeAnchor(viewerHref(ViewerLink::Kind::Author, node.text),
+                m_context->colors.link, u'@' + node.text);
     break;
   case InlineType::Variable:
     writeVariable(node.text);
@@ -290,9 +328,9 @@ void RichTextWriter::writeLink(const InlineNode &node) {
               .kind != LinkKind::Invalid;
   const QColor &color =
       valid ? m_context->colors.link : m_context->colors.invalidLink;
-  const QString start =
-      anchorStart(outside ? node.target : viewerHref(u"link", node.target),
-                  u"color:%1"_s.arg(cssColorOf(color)));
+  const QString start = anchorStart(
+      outside ? node.target : viewerHref(ViewerLink::Kind::Link, node.target),
+      u"color:%1"_s.arg(cssColorOf(color)));
   if (node.children.isEmpty()) {
     m_html += start;
     writeText(node.target);
@@ -332,8 +370,9 @@ void RichTextWriter::writeImage(const InlineNode &node) {
 
 void RichTextWriter::writeFootnoteReference(const InlineNode &node) {
   m_html += u"<sup>"_s;
-  writeAnchor(viewerHref(u"footnote", QString::number(node.number)),
-              m_context->colors.link, QString::number(node.number));
+  writeAnchor(
+      viewerHref(ViewerLink::Kind::Footnote, QString::number(node.number)),
+      m_context->colors.link, QString::number(node.number));
   m_html += u"</sup>"_s;
 }
 
@@ -353,7 +392,8 @@ void RichTextWriter::writeSpoiler(const InlineNode &node) {
     m_html += u"<span style=\"%1\">%2</span>"_s.arg(style, text);
     return;
   }
-  m_html += anchorStart(viewerHref(u"spoiler", QString::number(number)), style);
+  m_html += anchorStart(
+      viewerHref(ViewerLink::Kind::Spoiler, QString::number(number)), style);
   m_html += text;
   m_html += u"</a>"_s;
 }

@@ -36,8 +36,16 @@ struct TextMatch {
 
 // A link of the viewer, as viewerHref() writes it.
 struct ViewerLink {
-  // Such as `tag`.
-  QString kind;
+  enum class Kind {
+    Link,
+    Line,
+    Footnote,
+    Spoiler,
+    Tag,
+    Author,
+  };
+
+  Kind kind = Kind::Link;
   QString value;
 };
 
@@ -61,7 +69,7 @@ QString cssColorOf(const QColor &color);
 
 // A link of the viewer, such as `qtzettel-tag:travel`, with `value`
 // percent-encoded.
-QString viewerHref(QStringView kind, const QString &value);
+QString viewerHref(ViewerLink::Kind kind, const QString &value);
 
 // The link of `href`, or none for a link that viewerHref() did not write.
 std::optional<ViewerLink> viewerLinkOf(const QString &href);
