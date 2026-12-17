@@ -9,7 +9,7 @@
 
 #include <algorithm>
 #include <array>
-#include <utility>
+#include <cstddef>
 
 namespace {
 
@@ -70,6 +70,8 @@ struct Reading {
   QList<qsizetype> fieldCounts;
   QStringList firstValues;
   qsizetype numbers = 0;
+  // A quoted field holds the separator or a line end.
+  bool quotesASplit = false;
 };
 
 // The start of a file, which the candidates read.
@@ -106,9 +108,15 @@ Sample sampleOf(QByteArrayView bytes, CsvEncoding encoding) {
 
 void addRecord(QStringView text, const CsvRecord &record, Candidate candidate,
                Reading &reading) {
+  const char16_t separator = separatorCharacter(candidate.separator);
   for (const CsvField &field : record.fields) {
-    const QString value =
-        csvValue(text.sliced(field.start, field.length), candidate.quotes);
+    const QStringView fieldText = text.sliced(field.start, field.length);
+    if (candidate.quotes != CsvQuotes::None && fieldText.startsWith(u'"') &&
+        (fieldText.contains(separator) || fieldText.contains(u'\n') ||
+         fieldText.contains(u'\r'))) {
+      reading.quotesASplit = true;
+    }
+    const QString value = csvValue(fieldText, candidate.quotes);
     reading.numbers += isCsvNumber(value, candidate.decimal) ? 1 : 0;
     if (reading.fieldCounts.isEmpty()) {
       reading.firstValues.append(value);
@@ -172,21 +180,31 @@ CsvHeader headerOf(const Reading &reading, CsvDecimal decimal) {
 CsvFormat detectCsvFormat(QByteArrayView bytes) {
   const CsvEncoding encoding = detectEncoding(bytes);
   const Sample sample = sampleOf(bytes, encoding);
-  Candidate best = candidates.front();
-  Reading bestReading;
-  qsizetype bestScore = -1;
-  for (const Candidate &candidate : candidates) {
-    Reading reading = readCandidate(sample, candidate);
-    const qsizetype score = scoreOf(reading);
-    if (score > bestScore) {
-      best = candidate;
-      bestReading = std::move(reading);
-      bestScore = score;
+  std::array<Reading, candidates.size()> readings;
+  std::array<qsizetype, candidates.size()> scores{};
+  for (std::size_t index = 0; index < candidates.size(); ++index) {
+    readings.at(index) = readCandidate(sample, candidates.at(index));
+    scores.at(index) = scoreOf(readings.at(index));
+  }
+  // The rule of the lead in the section "Detection" of the contract.
+  for (std::size_t quoted = 0; quoted < candidates.size(); ++quoted) {
+    if (readings.at(quoted).failed || !readings.at(quoted).quotesASplit) {
+      continue;
+    }
+    for (std::size_t index = 0; index < candidates.size(); ++index) {
+      if (candidates.at(index).quotes == CsvQuotes::None &&
+          candidates.at(index).separator == candidates.at(quoted).separator) {
+        scores.at(index) = 0;
+      }
     }
   }
+  // With equal scores, the first candidate wins.
+  const auto best = static_cast<std::size_t>(std::ranges::max_element(scores) -
+                                             scores.begin());
+  const Candidate candidate = candidates.at(best);
   return {.encoding = encoding,
-          .separator = best.separator,
-          .quotes = best.quotes,
-          .decimal = best.decimal,
-          .header = headerOf(bestReading, best.decimal)};
+          .separator = candidate.separator,
+          .quotes = candidate.quotes,
+          .decimal = candidate.decimal,
+          .header = headerOf(readings.at(best), candidate.decimal)};
 }

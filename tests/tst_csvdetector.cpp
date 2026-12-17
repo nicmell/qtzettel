@@ -34,6 +34,8 @@ private Q_SLOTS:
   void detectionDoesNotReadTheLocale_data();
   void detectionDoesNotReadTheLocale();
   void scoreCountsOnlyFiveRecords();
+  void quotedSeparatorKeepsItsColumns_data();
+  void quotedSeparatorKeepsItsColumns();
 };
 
 void tst_CsvDetector::detectsTheFormat_data() {
@@ -229,6 +231,38 @@ void tst_CsvDetector::scoreCountsOnlyFiveRecords() {
                                               .quotes = CsvQuotes::Doubled,
                                               .decimal = CsvDecimal::Point,
                                               .header = CsvHeader::On}));
+}
+
+void tst_CsvDetector::quotedSeparatorKeepsItsColumns_data() {
+  QTest::addColumn<QByteArray>("bytes");
+  QTest::addColumn<QList<QStringList>>("cells");
+
+  QTest::newRow("commas in quotes")
+      << "name,address,city\n"
+         "\"Rossi, Mario\",\"Via Roma 1, int. 2\",\"Milano, MI\"\n"
+         "\"Bianchi, Anna\",\"Via Po 3, int. 4\",\"Torino, TO\"\n"_ba
+      << QList<QStringList>{
+             {u"name"_s, u"address"_s, u"city"_s},
+             {u"Rossi, Mario"_s, u"Via Roma 1, int. 2"_s, u"Milano, MI"_s},
+             {u"Bianchi, Anna"_s, u"Via Po 3, int. 4"_s, u"Torino, TO"_s}};
+  QTest::newRow("line ends in quotes")
+      << "a,b,c\n\"p\nq\nr\ns\",t,u\n"_ba
+      << QList<QStringList>{{u"a"_s, u"b"_s, u"c"_s},
+                            {u"p\nq\nr\ns"_s, u"t"_s, u"u"_s}};
+}
+
+void tst_CsvDetector::quotedSeparatorKeepsItsColumns() {
+  QFETCH(QByteArray, bytes);
+  QFETCH(QList<QStringList>, cells);
+
+  const CsvFormat detected = detectCsvFormat(bytes);
+
+  QCOMPARE(detected, (CsvFormat{.encoding = CsvEncoding::Utf8,
+                                .separator = CsvSeparator::Comma,
+                                .quotes = CsvQuotes::Doubled,
+                                .decimal = CsvDecimal::Point,
+                                .header = CsvHeader::On}));
+  QCOMPARE(cellsOf(bytes, detected), cells);
 }
 
 QTEST_GUILESS_MAIN(tst_CsvDetector)
