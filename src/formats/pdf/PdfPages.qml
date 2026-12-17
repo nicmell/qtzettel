@@ -42,8 +42,12 @@ ListView {
         list.positionViewAtIndex(page, ListView.Beginning);
         list.positionViewAtIndex(page, ListView.Beginning);
         const item = list.pageAt(page);
-        if (item && top >= 0)
-            list.scrollTo(list.contentPoint(item, Qt.point(0, top)).y);
+        if (item && top >= 0) {
+            // On a turned page the line at `top` is upright: its upper end.
+            const start = list.contentPoint(item, Qt.point(0, top));
+            const end = list.contentPoint(item, Qt.point(item.pointSize.width, top));
+            list.scrollTo(Math.min(start.y, end.y));
+        }
         list.updateCurrentPage();
     }
 

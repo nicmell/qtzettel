@@ -255,6 +255,7 @@ private Q_SLOTS:
   void outlineGoesToItsPlace();
   void fileOpensAtItsLastPage();
   void positionGoesWithARename();
+  void placeOnATurnedPageShowsItsPage();
 };
 
 void tst_PdfView::initTestCase() { QQuickStyle::setStyle(u"QtUiLib"_s); }
@@ -585,6 +586,35 @@ void tst_PdfView::positionGoesWithARename() {
   app.workspace().setDocumentPath(renamed);
   QTRY_COMPARE(app.workspace().documentPath(), renamed);
   QTRY_COMPARE(viewStateOf(window)->property("currentPage").toInt(), 6);
+}
+
+void tst_PdfView::placeOnATurnedPageShowsItsPage() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Papers"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"book.pdf"_s, filledPdf(10, Qt::gray)));
+  App app(data);
+  QQuickWindow *window = openPdf(app, u"book.pdf"_s);
+  QVERIFY(window);
+  auto *view = window->findChild<QQuickItem *>(u"pdfView"_s);
+  QVERIFY(view);
+  for (int turn = 0; turn < 3; ++turn) {
+    QVERIFY(QMetaObject::invokeMethod(view, "rotate"));
+  }
+  QCOMPARE(viewStateOf(window)->property("pageRotation").toInt(), 270);
+  QVERIFY(settled(window));
+
+  // As a link or an entry of the outline.
+  QVERIFY(view->setProperty("placeTop", 100.0));
+  QVERIFY(view->setProperty("place", 4));
+
+  QTRY_COMPARE(view->property("place").toInt(), -1);
+  QVERIFY(settled(window));
+  auto *list = window->findChild<QQuickItem *>(u"pdfPageList"_s);
+  int top = -1;
+  QVERIFY(QMetaObject::invokeMethod(list, "topPage", Q_RETURN_ARG(int, top)));
+  QCOMPARE(top, 4);
 }
 
 int main(int argc, char *argv[]) {
