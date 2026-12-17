@@ -101,6 +101,21 @@ CsvLineEnd lineEndFor(const QList<CsvTableRecord> &records, qsizetype place) {
   return CsvLineEnd::Lf;
 }
 
+// Rule 6 of the contract, for an empty record after a record that ends with
+// `previous`.
+CsvLineEnd lineEndApart(const CsvTableRecord &record, CsvLineEnd previous) {
+  if (record.length > 0 || previous == CsvLineEnd::None) {
+    return record.lineEnd;
+  }
+  if (record.lineEnd == CsvLineEnd::None) {
+    return previous;
+  }
+  if (record.lineEnd == CsvLineEnd::Lf && previous == CsvLineEnd::Cr) {
+    return CsvLineEnd::CrLf;
+  }
+  return record.lineEnd;
+}
+
 QList<CsvField> fieldsIn(QStringView text, const CsvFormat &format) {
   CsvReader reader(text, format.separator, format.quotes);
   std::optional<CsvRecord> record = reader.next();
@@ -450,7 +465,7 @@ std::expected<CsvChange, CsvRefusal> CsvTable::setValue(CsvCell cell,
   change.m_replaced = 1;
   change.m_records = {addText(m_records.at(cell.record),
                               textWithValue(cell, value), fieldCount)};
-  return apply(change);
+  return applyCommand(std::move(change));
 }
 
 std::expected<CsvChange, CsvRefusal> CsvTable::insertRows(CsvRange rows) {
@@ -503,7 +518,7 @@ std::expected<CsvChange, CsvRefusal> CsvTable::removeRows(CsvRange rows) {
   CsvChange change(CsvChange::Kind::RemoveRows, rows);
   change.m_at = rows.first;
   change.m_replaced = rows.count;
-  return apply(change);
+  return applyCommand(std::move(change));
 }
 
 std::expected<CsvChange, CsvRefusal> CsvTable::moveRows(CsvRange rows,
@@ -536,7 +551,7 @@ std::expected<CsvChange, CsvRefusal> CsvTable::moveRows(CsvRange rows,
   change.m_at = low;
   change.m_replaced = high - low;
   change.m_records = order.sliced(low, high - low);
-  return apply(change);
+  return applyCommand(std::move(change));
 }
 
 std::expected<CsvChange, CsvRefusal> CsvTable::insertColumns(CsvRange columns) {
@@ -729,7 +744,7 @@ CsvChange CsvTable::insertRecords(qsizetype place,
     change.m_replaced = 1;
   }
   change.m_records = std::move(records);
-  return apply(change);
+  return applyCommand(std::move(change));
 }
 
 CsvChange CsvTable::editColumns(CsvChange change) {
@@ -744,6 +759,31 @@ CsvChange CsvTable::editColumns(CsvChange change) {
     change.m_records.append(
         text == textOf(record) ? record : addText(record, text, cells.size()));
   }
+  return applyCommand(std::move(change));
+}
+
+void CsvTable::keepRecordsApart(CsvChange &change) const {
+  CsvLineEnd previous = change.m_at > 0 ? m_records.at(change.m_at - 1).lineEnd
+                                        : CsvLineEnd::None;
+  for (CsvTableRecord &record : change.m_records) {
+    record.lineEnd = lineEndApart(record, previous);
+    previous = record.lineEnd;
+  }
+  const qsizetype next = change.m_at + change.m_replaced;
+  if (next == m_records.size()) {
+    return;
+  }
+  CsvTableRecord record = m_records.at(next);
+  const CsvLineEnd lineEnd = lineEndApart(record, previous);
+  if (lineEnd != record.lineEnd) {
+    record.lineEnd = lineEnd;
+    change.m_records.append(record);
+    ++change.m_replaced;
+  }
+}
+
+CsvChange CsvTable::applyCommand(CsvChange change) {
+  keepRecordsApart(change);
   return apply(change);
 }
 

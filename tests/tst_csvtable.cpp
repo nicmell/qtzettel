@@ -148,6 +148,7 @@ void compareAfterCommand() {
   QVERIFY(command(table).has_value());
 
   QCOMPARE(bytesOf(table), expected);
+  QCOMPARE(CsvTable(expected, CsvFormat{}).recordCount(), table.recordCount());
 }
 
 void addCommandColumns() {
@@ -297,6 +298,18 @@ void tst_CsvTable::editChangesOneRecord_data() {
       << "\"a\",b\n"_ba << doubled << first << QString() << "\"\",b\n"_ba;
   QTest::newRow("a quote with no style")
       << "a;b\n"_ba << bare << second << uR"(x"y)"_s << "a;x\"y\n"_ba;
+  QTest::newRow("the last cell of a file of one column is cleared")
+      << "a\nx"_ba << doubled << CsvCell{.record = 1, .column = 0} << QString()
+      << "a\n\n"_ba;
+  QTest::newRow("the only cell of the last record is cleared")
+      << "a,b\nx"_ba << doubled << CsvCell{.record = 1, .column = 0}
+      << QString() << "a,b\n\n"_ba;
+  QTest::newRow("a record after a CR is cleared")
+      << "a\rb\n"_ba << doubled << CsvCell{.record = 1, .column = 0}
+      << QString() << "a\r\r\n"_ba;
+  QTest::newRow("the last record after a CR is cleared")
+      << "a\rx"_ba << doubled << CsvCell{.record = 1, .column = 0} << QString()
+      << "a\r\r"_ba;
 }
 
 void tst_CsvTable::editChangesOneRecord() {
@@ -311,6 +324,7 @@ void tst_CsvTable::editChangesOneRecord() {
 
   QCOMPARE(bytesOf(table), expected);
   QCOMPARE(table.value(cell), value);
+  QCOMPARE(CsvTable(expected, format).recordCount(), table.recordCount());
 }
 
 void tst_CsvTable::newRecordTakesTheLineEndOfItsPlace_data() {
@@ -332,6 +346,8 @@ void tst_CsvTable::newRecordTakesTheLineEndOfItsPlace_data() {
       << "a,b"_ba << inserting({.first = 1, .count = 1}) << "a,b\n,\n"_ba;
   QTest::newRow("two rows in a CR file")
       << "a\rb\r"_ba << inserting({.first = 2, .count = 2}) << "a\rb\r\r\r"_ba;
+  QTest::newRow("a row above the empty record of an empty file")
+      << ""_ba << inserting({.first = 0, .count = 1}) << "\n\n"_ba;
   QTest::newRow("pasted rows")
       << "a,b,c\r\nd,e,f"_ba
       << pasting(2, {{u"p"_s}, {u"q"_s, u"r"_s, u"s"_s, u"t"_s}})
@@ -367,6 +383,11 @@ void tst_CsvTable::columnCommandLeavesShortRecords_data() {
   QTest::newRow("the last column moves left")
       << file << movingColumns({.first = 2, .count = 1}, 1)
       << "a,c,b\nd\ne,g,f\n"_ba;
+  QTest::newRow("the first column goes from a last record of one field")
+      << "a,b\nc"_ba << removingColumns({.first = 0, .count = 1}) << "b\n\n"_ba;
+  QTest::newRow("the first column goes from a record after a CR")
+      << "a,b\rc\n"_ba << removingColumns({.first = 0, .count = 1})
+      << "b\r\r\n"_ba;
 }
 
 void tst_CsvTable::columnCommandLeavesShortRecords() { compareAfterCommand(); }
@@ -383,6 +404,9 @@ void tst_CsvTable::lastRecordMovesUpWithALineEnd_data() {
       << "a\nb\nc"_ba << moving({.first = 1, .count = 2}, 0) << "b\nc\na\n"_ba;
   QTest::newRow("the first record moves to the end")
       << "a\nb\nc"_ba << moving({.first = 0, .count = 1}, 2) << "b\nc\na\n"_ba;
+  QTest::newRow("an empty record moves after a CR")
+      << "a\rb\n\n"_ba << moving({.first = 2, .count = 1}, 1)
+      << "a\r\r\nb\n"_ba;
 }
 
 void tst_CsvTable::lastRecordMovesUpWithALineEnd() { compareAfterCommand(); }
@@ -513,6 +537,10 @@ void tst_CsvTable::undoGivesTheBytesBack_data() {
   QTest::newRow("rows removed")
       << "a\nb\nc\nd"_ba << removing({.first = 1, .count = 2}) << "a\nd"_ba
       << CsvChange::Kind::InsertRows << CsvRange{.first = 1, .count = 2}
+      << qsizetype{0};
+  QTest::newRow("the record between a CR and an empty record removed")
+      << "a\rb\n\n"_ba << removing({.first = 1, .count = 1}) << "a\r\r\n"_ba
+      << CsvChange::Kind::InsertRows << CsvRange{.first = 1, .count = 1}
       << qsizetype{0};
   QTest::newRow("the last record moved up")
       << "a\r\nb\r\nc"_ba << moving({.first = 2, .count = 1}, 1)

@@ -175,6 +175,10 @@ private:
                          qsizetype fieldCount);
   CsvChange insertRecords(qsizetype place, QList<CsvTableRecord> records);
   CsvChange editColumns(CsvChange change);
+  // Gives the records of `change`, and the one after them, the line ends that
+  // keep each record of text() a record of its own.
+  void keepRecordsApart(CsvChange &change) const;
+  CsvChange applyCommand(CsvChange change);
   void replaceRecords(const CsvChange &change);
 
   CsvFormat m_format;
