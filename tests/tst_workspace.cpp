@@ -4,6 +4,7 @@
 #include "binmodel.h"
 #include "clock.h"
 #include "destinationmodel.h"
+#include "documentlinkmodels.h"
 #include "noteformats.h"
 #include "notelistmodel.h"
 #include "notesession.h"
@@ -26,6 +27,7 @@
 #include <QThread>
 #include <QUuid>
 
+#include <array>
 #include <atomic>
 #include <memory>
 #include <tuple>
@@ -120,6 +122,7 @@ private Q_SLOTS:
   void folderLinkIsNoDestination();
   void recentListIsFullWithMissingFiles();
   void saveListsNoFolders();
+  void saveKeepsTheLinkLists();
 };
 
 namespace {
@@ -812,6 +815,51 @@ void tst_Workspace::saveListsNoFolders() {
   QTRY_VERIFY(later.isFinished());
   QCoreApplication::processEvents();
   QCOMPARE(resets.count(), 0);
+}
+
+void tst_Workspace::saveKeepsTheLinkLists() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "---\nbookmark: true\n---\n# A\n"));
+  QVERIFY(data.put(*repository, u"b.md"_s, "# B\n\n[[a]]\n"));
+  Session session(data);
+  Workspace &workspace = session.workspace();
+  QTRY_COMPARE(session.notes().rowCount(), 2);
+  RecentNotesModel recent;
+  BookmarkModel bookmarks;
+  BacklinkModel backlinks;
+  const std::array<WorkspaceModel *, 3> models{&recent, &bookmarks, &backlinks};
+  for (WorkspaceModel *model : models) {
+    model->setWorkspace(&workspace);
+  }
+  workspace.setDocumentPath(u"b.md"_s);
+  QTRY_COMPARE(workspace.documentPath(), u"b.md"_s);
+  workspace.setDocumentPath(u"a.md"_s);
+  QTRY_COMPARE(workspace.documentPath(), u"a.md"_s);
+  QTRY_COMPARE(recent.rowCount(), 2);
+  QTRY_COMPARE(bookmarks.rowCount(), 1);
+  QTRY_COMPARE(backlinks.rowCount(), 1);
+  const auto settled = workspace.binItems();
+  QTRY_VERIFY(settled.isFinished());
+  QCoreApplication::processEvents();
+  const QSignalSpy recentResets(&recent, &WorkspaceModel::modelReset);
+  const QSignalSpy bookmarkResets(&bookmarks, &WorkspaceModel::modelReset);
+  const QSignalSpy backlinkResets(&backlinks, &WorkspaceModel::modelReset);
+  const QSignalSpy reloaded(&workspace, &Workspace::documentChanged);
+
+  std::ignore =
+      saveDocument(workspace, u"a.md"_s, "---\nbookmark: true\n---\n# A2\n");
+
+  QTRY_COMPARE(reloaded.count(), 1);
+  // The worker runs its tasks in order: the loads of the models end first.
+  const auto later = workspace.binItems();
+  QTRY_VERIFY(later.isFinished());
+  QCoreApplication::processEvents();
+  QCOMPARE(recentResets.count(), 0);
+  QCOMPARE(bookmarkResets.count(), 0);
+  QCOMPARE(backlinkResets.count(), 0);
 }
 
 QTEST_GUILESS_MAIN(tst_Workspace)

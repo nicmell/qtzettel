@@ -47,7 +47,8 @@ protected:
 
   int startLoad();
   [[nodiscard]] bool isLatest(int load) const;
-  // LST-07: true for a load that a change of named documents started. Its
+  // LST-07: true for a load that a change of named documents or a read again
+  // of the open document started, with no reset unanswered before it. Its
   // rows go on screen through updateRows(), with no reset.
   [[nodiscard]] bool keepsRows(int load) const;
 
@@ -128,13 +129,20 @@ private:
   virtual void load();
   void connectWorkspace();
   void documentsChanged(const QStringList &paths);
+  void documentChanged();
 
   QPointer<Workspace> m_workspace;
   Reloads m_reloads;
   int m_load = 0;
   // The load that keepsRows() answers true for.
   int m_keptLoad = 0;
+  // The last load that resets the rows.
+  int m_resetLoad = 0;
+  // The last load whose answer came: isLatest() was true for it.
+  mutable int m_answeredLoad = 0;
   bool m_keepingRows = false;
+  // The open document at the last load of Reload::Note.
+  QString m_document;
 };
 
 Q_DECLARE_OPERATORS_FOR_FLAGS(WorkspaceModel::Reloads)

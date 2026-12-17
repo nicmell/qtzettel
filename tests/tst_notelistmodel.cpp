@@ -56,6 +56,7 @@ private Q_SLOTS:
   void pinOfATableIsNotActive();
   void autosaveKeepsThePlaceOfTheList();
   void titleChangeMovesTheRow();
+  void folderChangeBeforeASaveResetsTheList();
 };
 
 void tst_NoteListModel::folderChangeDuringALoadShowsTheNewFolder() {
@@ -285,6 +286,30 @@ void tst_NoteListModel::titleChangeMovesTheRow() {
 
   QTRY_COMPARE(pathsOf(model), (QStringList{u"b.md"_s, u"c.md"_s, u"a.md"_s}));
   QCOMPARE(columnOf(model, NoteListModel::TitleRole).value(2), u"Zebra"_s);
+}
+
+void tst_NoteListModel::folderChangeBeforeASaveResetsTheList() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"Old/a.md"_s, "# A"));
+  QVERIFY(data.put(*repository, u"New/b.md"_s, "# B"));
+  Workspace workspace(data.path(), noteFormats(), thursdayMorning);
+  AppConfiguration configuration(data.configurationPath());
+  NoteListModel model;
+  const QAbstractItemModelTester tester(&model);
+  model.setConfiguration(&configuration);
+  model.setWorkspace(&workspace);
+  QTRY_COMPARE(pathsOf(model), (QStringList{u"New"_s, u"Old"_s}));
+  const QSignalSpy resets(&model, &NoteListModel::modelReset);
+
+  workspace.setFolder(u"Old"_s);
+  // A save that the worker answers after the list of the new folder.
+  Q_EMIT workspace.documentsChanged({u"Old/a.md"_s});
+
+  QTRY_COMPARE(pathsOf(model), QStringList{u"Old/a.md"_s});
+  QCOMPARE(resets.count(), 1);
 }
 
 QTEST_GUILESS_MAIN(tst_NoteListModel)
