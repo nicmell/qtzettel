@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes outline.pdf and one-page.pdf into the folder of the first argument."""
+"""Writes outline.pdf, one-page.pdf and marks.pdf into the folder of the first argument."""
 
 import sys
 from pathlib import Path
@@ -80,6 +80,22 @@ def one_page(path):
     ])
 
 
+def marks(path):
+    """Two pages, each with a red square at (200, 40), 60 points wide. The second page has
+    /Rotate 90."""
+    square = b"1 0 0 rg 200 40 60 60 re f\n"
+    stream = b"<< /Length %d >>\nstream\n%s\nendstream" % (len(square), square)
+    write(path, [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [4 0 R 5 0 R] /Count 2 >>",
+        FONT,
+        page(6),
+        page(6, b" /Rotate 90"),
+        stream,
+    ])
+
+
 folder = Path(sys.argv[1])
 outline(folder / "outline.pdf")
 one_page(folder / "one-page.pdf")
+marks(folder / "marks.pdf")

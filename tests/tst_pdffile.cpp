@@ -192,6 +192,19 @@ QColor centerOf(const QImage &image) {
   return image.pixelColor(image.width() / 2, image.height() / 2);
 }
 
+// The smallest rectangle of `image` that holds each red pixel.
+QRect redBoxOf(const QImage &image) {
+  QRect box;
+  for (int row = 0; row < image.height(); ++row) {
+    for (int column = 0; column < image.width(); ++column) {
+      if (isNear(image.pixelColor(column, row), Qt::red)) {
+        box |= QRect(column, row, 1, 1);
+      }
+    }
+  }
+  return box;
+}
+
 // Holds the engine, as a long task does, until the end of the scope.
 class EngineHold {
 public:
@@ -310,6 +323,7 @@ private Q_SLOTS:
   void changedFileShowsAtTheSamePage();
   void closeDuringALoadLeavesNothing();
   void largePageStaysUnderTheLimit();
+  void partOfAPageShowsItsPlace();
   void newTermDropsTheOldMatches();
   void findNextGoesOverTheEnd();
   void thumbnailsDoNotStopThePages();
@@ -636,6 +650,33 @@ void tst_PdfFile::largePageStaysUnderTheLimit() {
   QVERIFY2(withinTheLimit(detailSize),
            qPrintable(
                u"%1 × %2"_s.arg(detailSize.width()).arg(detailSize.height())));
+}
+
+void tst_PdfFile::partOfAPageShowsItsPlace() {
+  Papers papers;
+  QVERIFY(papers.isValid());
+  QVERIFY(papers.put(u"marks.pdf"_s, resource(u"marks.pdf"_s)));
+  QVERIFY(papers.open(u"marks.pdf"_s));
+  PdfFile file;
+  file.setWorkspace(&papers.workspace());
+  QTRY_COMPARE(file.state(), PdfFile::State::Ready);
+  PdfImageProvider provider;
+
+  // At 2 pixels for each point, from (150, 200) points of a page of 300 × 400.
+  const Answer upright =
+      answerOf(provider, file.imageSource(0, QRectF(0.5, 0.5, 0.5, 0.5), false),
+               QSize(300, 400));
+  // The same page turned a quarter: 400 × 300 points, from (0, 150).
+  const Answer turned =
+      answerOf(provider, file.imageSource(1, QRectF(0, 0.5, 0.5, 0.5), false),
+               QSize(400, 300));
+
+  QVERIFY2(upright.error.isEmpty(), qPrintable(upright.error));
+  QVERIFY2(turned.error.isEmpty(), qPrintable(turned.error));
+  // The square is at 200 to 260 and 300 to 360 points of the upright page,
+  // from its top left, and at 40 to 100 and 200 to 260 of the turned one.
+  QCOMPARE(redBoxOf(upright.image), QRect(100, 200, 120, 120));
+  QCOMPARE(redBoxOf(turned.image), QRect(80, 100, 120, 120));
 }
 
 void tst_PdfFile::newTermDropsTheOldMatches() {
