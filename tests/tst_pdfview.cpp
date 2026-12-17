@@ -251,6 +251,7 @@ private Q_SLOTS:
   void selectionCopiesItsText();
   void dragScrollsOnATouchScreen();
   void webLinkAsksFirst();
+  void fileAndScriptLinksDoNotOpen();
   void darkPagesInvertTheImage();
   void outlineGoesToItsPlace();
   void fileOpensAtItsLastPage();
@@ -471,6 +472,39 @@ void tst_PdfView::webLinkAsksFirst() {
   QVERIFY(catcher.urls().isEmpty());
   QVERIFY(QMetaObject::invokeMethod(dialog, "accept"));
   QCOMPARE(catcher.urls(), QList<QUrl>{QUrl(u"https://example.com/"_s)});
+}
+
+void tst_PdfView::fileAndScriptLinksDoNotOpen() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Papers"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"outline.pdf"_s, resource(u"outline.pdf"_s)));
+  UrlCatcher catcher;
+  QDesktopServices::setUrlHandler(u"file"_s, &catcher, "open");
+  QDesktopServices::setUrlHandler(u"javascript"_s, &catcher, "open");
+  const auto unset = qScopeGuard([] {
+    QDesktopServices::unsetUrlHandler(u"file"_s);
+    QDesktopServices::unsetUrlHandler(u"javascript"_s);
+  });
+  App app(data);
+  QQuickWindow *window = openPdf(app, u"outline.pdf"_s);
+  QVERIFY(window);
+  auto *dialog = window->findChild<QQuickItem *>(u"pdfLinkDialog"_s);
+  QVERIFY(dialog);
+
+  // As the link of a page.
+  for (const QUrl &address : {QUrl(u"file:///nonexistent/qtzettel"_s),
+                              QUrl(u"FILE:///nonexistent/qtzettel"_s),
+                              QUrl(u"javascript:app.alert(1)"_s),
+                              QUrl(u"JavaScript:app.alert(1)"_s)}) {
+    QVERIFY(QMetaObject::invokeMethod(dialog, "ask", Q_ARG(QUrl, address)));
+    QTRY_VERIFY(dialog->property("opened").toBool());
+    QVERIFY(QMetaObject::invokeMethod(dialog, "accept"));
+    QTRY_VERIFY(!dialog->property("opened").toBool());
+  }
+
+  QCOMPARE(catcher.urls(), QList<QUrl>());
 }
 
 void tst_PdfView::darkPagesInvertTheImage() {
