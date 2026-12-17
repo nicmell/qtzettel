@@ -120,6 +120,7 @@ private Q_SLOTS:
   void taskTapAfterALateReadOfTheNoteBeforeSaves();
   void taskTapDuringAReadWithMoreLinesTogglesNoOtherTask();
   void taskTapAfterAPinChangesNothing();
+  void taskTapRightAfterARenameTogglesTheRenamedFile();
   void folderLinkShowsTheFolder();
   void headingOfAFailedOpenIsForgotten();
   void outsideLinkLeavesTheApp();
@@ -257,6 +258,34 @@ void tst_Viewer::taskTapAfterAPinChangesNothing() {
   QCOMPARE(QDir(data.filePath(*repository, {}))
                .entryList({u"note (conflict*"_s}, QDir::Files),
            QStringList());
+}
+
+void tst_Viewer::taskTapRightAfterARenameTogglesTheRenamedFile() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "- [ ] task\n"));
+  Viewer viewer(data);
+  QVERIFY(viewer.open(u"note.md"_s));
+  const QObject receiver;
+  bool tapped = false;
+  // The tap comes after the signal of the rename, before the end of the read
+  // of the renamed note.
+  QObject::connect(&viewer.workspace(), &Workspace::documentChanged, &receiver,
+                   [&viewer, &tapped] {
+                     if (!tapped &&
+                         viewer.workspace().documentPath() == u"renamed.md"_s) {
+                       tapped = true;
+                       viewer.rows().toggleTask(0);
+                     }
+                   });
+
+  viewer.workspace().rename({.path = u"note.md"_s, .newName = u"renamed"_s});
+
+  QTRY_VERIFY(tapped);
+  QTRY_COMPARE(contentOf(data.filePath(*repository, u"renamed.md"_s)),
+               "- [x] task\n"_ba);
 }
 
 void tst_Viewer::folderLinkShowsTheFolder() {

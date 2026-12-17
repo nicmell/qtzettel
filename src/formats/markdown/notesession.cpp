@@ -301,6 +301,11 @@ void NoteSession::documentChanged() {
   // A document of another format closes the note.
   if (!path.isEmpty() &&
       m_workspace->documentFormat() == MarkdownFormat().id()) {
+    // The same note after a rename or a move: a task tap goes to the new path
+    // before the read ends.
+    if (m_workspace->documentLoad() == m_load) {
+      m_note.path = path;
+    }
     read(m_workspace->documentLoad(), path);
     return;
   }
