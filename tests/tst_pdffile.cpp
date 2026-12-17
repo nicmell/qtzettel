@@ -3,6 +3,7 @@
 #include "markdownformat.h"
 #include "pdfengine.h"
 #include "pdffile.h"
+#include "pdffinder.h"
 #include "pdfformat.h"
 #include "pdfimageprovider.h"
 #include "pdfpagemodel.h"
@@ -309,6 +310,9 @@ private Q_SLOTS:
   void changedFileShowsAtTheSamePage();
   void closeDuringALoadLeavesNothing();
   void largePageStaysUnderTheLimit();
+  void newTermDropsTheOldMatches();
+  void findNextGoesOverTheEnd();
+  void thumbnailsDoNotStopThePages();
 };
 
 void tst_PdfFile::init() { QTest::failOnWarning(); }
@@ -329,6 +333,8 @@ void tst_PdfFile::windowStaysFreeDuringARender() {
   std::unique_ptr<QQuickImageResponse> response;
   PdfSelection selection;
   selection.setFile(&file);
+  PdfFinder finder;
+  finder.setFile(&file);
 
   {
     const BusyEngine busy(book);
@@ -369,6 +375,26 @@ void tst_PdfFile::windowStaysFreeDuringARender() {
     QVERIFY(returnsAtOnce([&selection] { std::ignore = selection.text(); }));
     QVERIFY(returnsAtOnce([&selection] { selection.copy(); }));
     QVERIFY(returnsAtOnce([&selection] { selection.clear(); }));
+    QVERIFY(returnsAtOnce([&pages] {
+      std::ignore = pages.data(pages.index(1), PdfPageModel::MarksRole);
+    }));
+    QVERIFY(returnsAtOnce([&pages] {
+      std::ignore = pages.data(pages.index(1), PdfPageModel::ThumbnailRole);
+    }));
+    QVERIFY(
+        returnsAtOnce([&file] { std::ignore = file.outline()->rowCount(); }));
+    QVERIFY(returnsAtOnce([&finder] { finder.setFromPage(3); }));
+    QVERIFY(returnsAtOnce([&finder] { finder.setTerm(u"page"_s); }));
+    QVERIFY(returnsAtOnce([&finder] { finder.next(); }));
+    QVERIFY(returnsAtOnce([&finder] { finder.previous(); }));
+    QVERIFY(returnsAtOnce([&finder] {
+      std::ignore = finder.count();
+      std::ignore = finder.current();
+      std::ignore = finder.running();
+      std::ignore = finder.limited();
+      std::ignore = finder.currentPage();
+      std::ignore = finder.currentRect();
+    }));
     QVERIFY(returnsAtOnce([&provider, &file, &response] {
       response.reset(provider.requestImageResponse(
           idOf(file.imageSource(2, {}, false)), QSize(600, 850)));
@@ -607,6 +633,104 @@ void tst_PdfFile::largePageStaysUnderTheLimit() {
   QVERIFY2(withinTheLimit(detailSize),
            qPrintable(
                u"%1 × %2"_s.arg(detailSize.width()).arg(detailSize.height())));
+}
+
+void tst_PdfFile::newTermDropsTheOldMatches() {
+  Papers papers;
+  QVERIFY(papers.isValid());
+  QVERIFY(papers.put(u"outline.pdf"_s, resource(u"outline.pdf"_s)));
+  QVERIFY(papers.open(u"outline.pdf"_s));
+  PdfFile file;
+  file.setWorkspace(&papers.workspace());
+  QTRY_COMPARE(file.state(), PdfFile::State::Ready);
+  PdfFinder finder;
+  finder.setFile(&file);
+  {
+    const EngineHold hold;
+    finder.setTerm(u"page"_s);
+
+    finder.setTerm(u"THIRD"_s);
+  }
+
+  QTRY_VERIFY(!finder.running());
+  QVERIFY(engineIsIdle());
+  // "Go to the third page", "Third page", "Middle of the third page" and
+  // "Bottom of the third page".
+  QCOMPARE(finder.count(), 4);
+  QCOMPARE(finder.current(), 0);
+  QCOMPARE(finder.currentPage(), 0);
+}
+
+void tst_PdfFile::findNextGoesOverTheEnd() {
+  Papers papers;
+  QVERIFY(papers.isValid());
+  QVERIFY(papers.put(u"outline.pdf"_s, resource(u"outline.pdf"_s)));
+  QVERIFY(papers.open(u"outline.pdf"_s));
+  PdfFile file;
+  file.setWorkspace(&papers.workspace());
+  QTRY_COMPARE(file.state(), PdfFile::State::Ready);
+  PdfFinder finder;
+  finder.setFile(&file);
+  finder.setTerm(u"third"_s);
+  QTRY_VERIFY(!finder.running());
+  QCOMPARE(finder.count(), 4);
+  for (int match = 0; match < 3; ++match) {
+    finder.next();
+  }
+  QCOMPARE(finder.current(), 3);
+  QCOMPARE(finder.currentPage(), 2);
+  QSignalSpy moved(&finder, &PdfFinder::placeChanged);
+
+  finder.next();
+
+  QCOMPARE(finder.current(), 0);
+  QCOMPARE(finder.currentPage(), 0);
+  QVERIFY(moved.wait());
+  QVERIFY(!finder.currentRect().isEmpty());
+  finder.previous();
+  QCOMPARE(finder.current(), 3);
+}
+
+void tst_PdfFile::thumbnailsDoNotStopThePages() {
+  Papers papers;
+  QVERIFY(papers.isValid());
+  QVERIFY(papers.put(u"book.pdf"_s, grayPdf(500)));
+  QVERIFY(papers.open(u"book.pdf"_s));
+  PdfFile file;
+  file.setWorkspace(&papers.workspace());
+  QTRY_COMPARE(file.state(), PdfFile::State::Ready);
+  const PdfPageModel &pages = *file.pages();
+  PdfImageProvider provider;
+  std::vector<std::unique_ptr<QQuickImageResponse>> thumbnails;
+  std::unique_ptr<QQuickImageResponse> page;
+  int thumbnailsDrawn = 0;
+  std::optional<int> drawnBeforeThePage;
+  {
+    const EngineHold hold;
+    for (int row = 0; row < 500; ++row) {
+      const QUrl source =
+          pages.data(pages.index(row), PdfPageModel::ThumbnailRole).toUrl();
+      thumbnails.emplace_back(
+          provider.requestImageResponse(idOf(source), QSize(120, 170)));
+      QVERIFY(thumbnails.back());
+      connect(thumbnails.back().get(), &QQuickImageResponse::finished,
+              thumbnails.back().get(),
+              [&thumbnailsDrawn] { ++thumbnailsDrawn; });
+    }
+
+    // The page in view.
+    page.reset(provider.requestImageResponse(
+        idOf(file.imageSource(400, {}, false)), QSize(600, 850)));
+    QVERIFY(page);
+    connect(page.get(), &QQuickImageResponse::finished, page.get(),
+            [&thumbnailsDrawn, &drawnBeforeThePage] {
+              drawnBeforeThePage = thumbnailsDrawn;
+            });
+  }
+
+  QTRY_VERIFY(drawnBeforeThePage.has_value());
+  QCOMPARE(*drawnBeforeThePage, 0);
+  QTRY_COMPARE(thumbnailsDrawn, 500);
 }
 
 QTEST_MAIN(tst_PdfFile)

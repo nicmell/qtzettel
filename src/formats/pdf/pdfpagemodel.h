@@ -36,12 +36,50 @@ public:
   // NOLINTEND(misc-non-private-member-variables-in-classes)
 };
 
+// A match of a find in the text of a page: the index of its first character
+// in the text of the page, and its length.
+struct PdfTextRun {
+  int index = 0;
+  int length = 0;
+};
+
+Q_DECLARE_TYPEINFO(PdfTextRun, Q_PRIMITIVE_TYPE);
+
+// A match of a find: its page, from 0, and its place among the matches of the
+// page. -1 for none.
+struct PdfMatch {
+  int page = -1;
+  int ordinal = -1;
+
+  friend bool operator==(const PdfMatch &, const PdfMatch &) = default;
+};
+
+// One rectangle of a match of a find on a page.
+struct PdfMark {
+  Q_GADGET
+  QML_VALUE_TYPE(pdfMark)
+  Q_PROPERTY(QRectF rect MEMBER rect FINAL)
+  Q_PROPERTY(bool current MEMBER current FINAL)
+
+public:
+  // Q_GADGET declares member functions, so the check takes it for a class.
+  // NOLINTBEGIN(misc-non-private-member-variables-in-classes)
+  // In points of the page.
+  QRectF rect;
+  // A rectangle of the current match.
+  bool current = false;
+  // NOLINTEND(misc-non-private-member-variables-in-classes)
+};
+
 // The pages of a PdfFile, one row for each page. The sizes of the pages come
 // from the engine in blocks, at the first read of a row of the block.
 class PdfPageModel final : public QAbstractListModel {
   Q_OBJECT
   QML_ELEMENT
   QML_UNCREATABLE("PdfFile makes its pages")
+  // PDF-04: the role thumbnail gives images with inverted colors.
+  Q_PROPERTY(bool darkThumbnails READ darkThumbnails WRITE setDarkThumbnails
+                 NOTIFY darkThumbnailsChanged FINAL)
 
 public:
   enum Role {
@@ -50,6 +88,11 @@ public:
     PointSizeRole = Qt::UserRole + 1,
     // QList<PdfLinkArea>. Empty until the links of the page come: PDF-06.
     LinksRole,
+    // QList<PdfMark>: PDF-07. The rectangles come for the pages that a view
+    // reads.
+    MarksRole,
+    // QUrl: PDF-08, a small image of the page in the lane Thumbnail.
+    ThumbnailRole,
   };
 
   // The number of pages in a block of sizes.
@@ -70,13 +113,25 @@ public:
   // load keeps stay, and the others come or go at the end. Without it, the
   // model resets.
   void show(int pageCount, QSizeF firstPage, bool keepsRows);
+  [[nodiscard]] bool darkThumbnails() const;
+  void setDarkThumbnails(bool dark);
+  // The matches of a find on `page`.
+  void showMatches(int page, const QList<PdfTextRun> &runs);
+  void clearMatches();
+  void setCurrentMatch(PdfMatch match);
 
 Q_SIGNALS:
   void largestPageChanged();
+  void darkThumbnailsChanged();
 
 private:
   void askBlocks();
   void askLinks();
+  void askMarks();
+  // The marks of `page`, which this call asks for when they did not come.
+  [[nodiscard]] QList<PdfMark> marksAt(int page) const;
+  // Forgets the matches, and the answers of the engine for them.
+  void dropMatches();
   void took(int block, const QList<QSizeF> &sizes);
   void setLargestPage(QSizeF size);
 
@@ -97,4 +152,13 @@ private:
   // not send yet.
   mutable QSet<int> m_linksAsked;
   mutable QList<int> m_linksWanted;
+  bool m_darkThumbnails = false;
+  // The number of the matches, for the answers of the engine.
+  int m_find = 0;
+  QHash<int, QList<PdfTextRun>> m_matches;
+  // The rectangles of each match of a page, in the order of its runs.
+  QHash<int, QList<QList<QRectF>>> m_marks;
+  mutable QSet<int> m_marksAsked;
+  mutable QList<int> m_marksWanted;
+  PdfMatch m_currentMatch;
 };

@@ -183,6 +183,12 @@ because the column takes no mouse button (`acceptedButtons` of `Flickable`). `ge
 Qt PDF adds the last character by its x only, which is wrong on a page that the file turns, so
 `PdfSelection` picks the last character of a selection itself.
 
+`PdfFinder` reads the text of one page at a time on the engine, from the current page on, so the
+first match shows soon and a new term drops the old run. The images of the tab Pages wait in the
+lane of the thumbnails, after the pages in view. `PdfLastPlace` writes the place of the view 1 s
+after its last change, at the path of the document at the time of the write, and at once before
+a rename or a move.
+
 ## Measures
 
 `build-release/tests/bench_core` prints these numbers. It is not a test of the gate. Build it on a

@@ -1,9 +1,12 @@
 #include "pdfpagemodel.h"
 
+#include "pageimagerequest.h"
 #include "pdfengine.h"
 
 #include <QPdfLink>
 #include <QPdfLinkModel>
+#include <QPdfSelection>
+#include <QPolygonF>
 
 #include <algorithm>
 #include <chrono>
@@ -51,6 +54,27 @@ QList<PdfLinkArea> linksOf(PdfEngine::Document *document, int page) {
   return areas;
 }
 
+// The rectangles of each run of `page`.
+QList<QList<QRectF>> marksOf(PdfEngine::Document *document, int page,
+                             const QList<PdfTextRun> &runs) {
+  QList<QList<QRectF>> marks;
+  if (document == nullptr || page >= document->pdf.pageCount()) {
+    return marks;
+  }
+  marks.resize(runs.size());
+  for (qsizetype ordinal = 0; ordinal < runs.size(); ++ordinal) {
+    const PdfTextRun &run = runs.at(ordinal);
+    const QList<QPolygonF> lines =
+        document->pdf.getSelectionAtIndex(page, run.index, run.length).bounds();
+    QList<QRectF> &rectangles = marks[ordinal];
+    rectangles.reserve(lines.size());
+    for (const QPolygonF &line : lines) {
+      rectangles.append(line.boundingRect().normalized());
+    }
+  }
+  return marks;
+}
+
 } // namespace
 
 PdfPageModel::PdfPageModel(int file, QObject *parent)
@@ -60,6 +84,7 @@ PdfPageModel::PdfPageModel(int file, QObject *parent)
   connect(&m_ask, &QTimer::timeout, this, [this] {
     askBlocks();
     askLinks();
+    askMarks();
   });
 }
 
@@ -84,6 +109,17 @@ QVariant PdfPageModel::data(const QModelIndex &index, int role) const {
     }
     return QVariant::fromValue(QList<PdfLinkArea>());
   }
+  if (role == ThumbnailRole) {
+    return PageImageRequest::sourceOf({.file = m_file,
+                                       .revision = m_load,
+                                       .page = index.row(),
+                                       .dark = m_darkThumbnails,
+                                       .part = {},
+                                       .thumbnail = true});
+  }
+  if (role == MarksRole) {
+    return QVariant::fromValue(marksAt(index.row()));
+  }
   if (role != PointSizeRole) {
     return {};
   }
@@ -101,7 +137,10 @@ QVariant PdfPageModel::data(const QModelIndex &index, int role) const {
 }
 
 QHash<int, QByteArray> PdfPageModel::roleNames() const {
-  return {{PointSizeRole, "pointSize"}, {LinksRole, "links"}};
+  return {{PointSizeRole, "pointSize"},
+          {LinksRole, "links"},
+          {MarksRole, "marks"},
+          {ThumbnailRole, "thumbnail"}};
 }
 
 QSizeF PdfPageModel::largestPage() const { return m_largestPage; }
@@ -114,6 +153,7 @@ void PdfPageModel::show(int pageCount, QSizeF firstPage, bool keepsRows) {
   m_links.clear();
   m_linksAsked.clear();
   m_linksWanted.clear();
+  dropMatches();
   m_firstPage = firstPage.expandedTo(QSizeF(0, 0));
   const int kept = keepsRows ? std::min(m_pageCount, pageCount) : 0;
   if (!keepsRows) {
@@ -130,7 +170,8 @@ void PdfPageModel::show(int pageCount, QSizeF firstPage, bool keepsRows) {
     endInsertRows();
   }
   if (kept > 0) {
-    Q_EMIT dataChanged(index(0), index(kept - 1), {PointSizeRole, LinksRole});
+    Q_EMIT dataChanged(index(0), index(kept - 1),
+                       {PointSizeRole, LinksRole, MarksRole, ThumbnailRole});
   }
   setLargestPage(m_firstPage);
 }
@@ -202,4 +243,109 @@ void PdfPageModel::setLargestPage(QSizeF size) {
   }
   m_largestPage = size;
   Q_EMIT largestPageChanged();
+}
+
+bool PdfPageModel::darkThumbnails() const { return m_darkThumbnails; }
+
+void PdfPageModel::setDarkThumbnails(bool dark) {
+  if (dark == m_darkThumbnails) {
+    return;
+  }
+  m_darkThumbnails = dark;
+  Q_EMIT darkThumbnailsChanged();
+  if (m_pageCount > 0) {
+    Q_EMIT dataChanged(index(0), index(m_pageCount - 1), {ThumbnailRole});
+  }
+}
+
+void PdfPageModel::showMatches(int page, const QList<PdfTextRun> &runs) {
+  if (page < 0 || page >= m_pageCount) {
+    return;
+  }
+  m_matches.insert(page, runs);
+  m_marks.remove(page);
+  m_marksAsked.remove(page);
+  Q_EMIT dataChanged(index(page), index(page), {MarksRole});
+}
+
+void PdfPageModel::clearMatches() {
+  const QList<int> pages = m_matches.keys();
+  dropMatches();
+  for (const int page : pages) {
+    if (page < m_pageCount) {
+      Q_EMIT dataChanged(index(page), index(page), {MarksRole});
+    }
+  }
+}
+
+void PdfPageModel::setCurrentMatch(PdfMatch match) {
+  const int before = m_currentMatch.page;
+  m_currentMatch = match;
+  for (const int changed : {before, match.page}) {
+    if (changed >= 0 && changed < m_pageCount) {
+      Q_EMIT dataChanged(index(changed), index(changed), {MarksRole});
+    }
+  }
+}
+
+QList<PdfMark> PdfPageModel::marksAt(int page) const {
+  QList<PdfMark> marks;
+  if (!m_matches.contains(page)) {
+    return marks;
+  }
+  const auto rectangles = m_marks.constFind(page);
+  if (rectangles == m_marks.cend()) {
+    if (!m_marksAsked.contains(page)) {
+      m_marksAsked.insert(page);
+      m_marksWanted.append(page);
+      m_ask.start();
+    }
+    return marks;
+  }
+  for (qsizetype ordinal = 0; ordinal < rectangles->size(); ++ordinal) {
+    const bool current =
+        m_currentMatch ==
+        PdfMatch{.page = page, .ordinal = static_cast<int>(ordinal)};
+    for (const QRectF &rectangle : rectangles->at(ordinal)) {
+      marks.append({.rect = rectangle, .current = current});
+    }
+  }
+  return marks;
+}
+
+void PdfPageModel::dropMatches() {
+  ++m_find;
+  m_matches.clear();
+  m_marks.clear();
+  m_marksAsked.clear();
+  m_marksWanted.clear();
+  m_currentMatch = {};
+}
+
+void PdfPageModel::askMarks() {
+  PdfEngine *engine = PdfEngine::instance();
+  const QList<int> wanted = std::exchange(m_marksWanted, {});
+  if (engine == nullptr) {
+    return;
+  }
+  for (const int page : wanted) {
+    const auto runs = m_matches.constFind(page);
+    if (runs == m_matches.cend()) {
+      continue;
+    }
+    engine
+        ->run<QList<QList<QRectF>>>(
+            m_file, PdfEngine::Lane::Visible,
+            [page, found = *runs](PdfEngine::Document *document) {
+              return marksOf(document, page, found);
+            })
+        .then(this, [this, page,
+                     find = m_find](const QList<QList<QRectF>> &rectangles) {
+          if (find != m_find || page >= m_pageCount) {
+            return;
+          }
+          m_marks.insert(page, rectangles);
+          Q_EMIT dataChanged(index(page), index(page), {MarksRole});
+        });
+  }
 }

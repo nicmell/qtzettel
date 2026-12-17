@@ -13,6 +13,8 @@ Item {
     // In points.
     final required property size pointSize
     required property list<pdfLinkArea> links
+    // PDF-07: the matches of the find on this page.
+    required property list<pdfMark> marks
     required property PdfViewState viewState
     // The column, for the part of the page in view.
     required property Flickable column
@@ -162,6 +164,21 @@ Item {
             onStatusChanged: {
                 if (detail.status === Image.Ready)
                     page.shownDetailRegion = page.detailRegion;
+            }
+        }
+
+        Repeater {
+            model: page.marks
+
+            delegate: Rectangle {
+                required property pdfMark modelData
+
+                x: modelData.rect.x * page.pixelsPerPoint
+                y: modelData.rect.y * page.pixelsPerPoint
+                width: modelData.rect.width * page.pixelsPerPoint
+                height: modelData.rect.height * page.pixelsPerPoint
+                color: modelData.current ? page.maps.colors.primary.colorPrimary : page.maps.colors.status.colorWarning
+                opacity: modelData.current ? 0.5 : 0.35
             }
         }
 

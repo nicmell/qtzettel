@@ -2,6 +2,7 @@
 
 #include "filestore.h"
 #include "pdfengine.h"
+#include "pdfoutlinemodel.h"
 #include "pdfpagemodel.h"
 #include "workspace.h"
 
@@ -43,6 +44,8 @@ class PdfFile : public QObject, public QQmlParserStatus {
   // It goes up at each load, and the URLs of imageSource() with it.
   Q_PROPERTY(int revision READ revision NOTIFY revisionChanged FINAL)
   Q_PROPERTY(PdfPageModel *pages READ pages CONSTANT FINAL)
+  // PDF-08: empty until the outline of a load comes.
+  Q_PROPERTY(PdfOutlineModel *outline READ outline CONSTANT FINAL)
 
 public:
   enum class State { Loading, Ready, NeedsPassword, Broken, Unsupported };
@@ -60,6 +63,7 @@ public:
   [[nodiscard]] QSizeF largestPage() const;
   [[nodiscard]] int revision() const;
   [[nodiscard]] PdfPageModel *pages() const;
+  [[nodiscard]] PdfOutlineModel *outline() const;
 
   // The image of `page`, from 0, or of its `part`, in fractions of its size.
   // An empty part is the whole page. `dark` inverts the colors.
@@ -100,12 +104,14 @@ private:
   void load(bool keepsRows);
   void show(const PdfOpened &opened, bool keepsRows);
   void showPages(int pageCount, QSizeF firstPage, bool keepsRows);
+  void askOutline();
   void setUrl(const QUrl &url);
   void setState(State state, bool passwordRejected);
 
   QPointer<Workspace> m_workspace;
   int m_number;
   PdfPageModel *m_pages;
+  PdfOutlineModel *m_outline;
   QUrl m_url;
   State m_state = State::Loading;
   bool m_passwordRejected = false;

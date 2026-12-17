@@ -4,6 +4,8 @@
 #include "pdfformat.h"
 #include "pdfimageprovider.h"
 
+#include <QModelIndex>
+#include <QPdfBookmarkModel>
 #include <QQmlEngine>
 #include <QUuid>
 #include <StorageKit/File.h>
@@ -11,6 +13,7 @@
 
 #include <atomic>
 #include <utility>
+#include <vector>
 
 using namespace Qt::StringLiterals;
 
@@ -18,8 +21,6 @@ namespace {
 
 // A larger file stays open at its URL: README.md, "PDF".
 constexpr qint64 bytesInMemory = qint64{64} * 1024 * 1024;
-
-constexpr QStringView providerName = u"pdf";
 
 int nextNumber() {
   static std::atomic_int last = 0;
@@ -40,11 +41,46 @@ PdfFile::State stateOf(PdfOpened::Status status) {
   return PdfFile::State::Broken;
 }
 
+// The entries of the outline of `document`, in the order of the tree.
+QList<PdfOutlineEntry> outlineOf(PdfEngine::Document *document) {
+  QList<PdfOutlineEntry> entries;
+  if (document == nullptr) {
+    return entries;
+  }
+  QPdfBookmarkModel model;
+  model.setDocument(&document->pdf);
+  const auto roleOf = [](QPdfBookmarkModel::Role role) {
+    return static_cast<int>(role);
+  };
+  // The entries left to visit, the next one last.
+  std::vector<QModelIndex> left;
+  left.reserve(static_cast<std::size_t>(model.rowCount()));
+  for (int row = model.rowCount() - 1; row >= 0; --row) {
+    left.push_back(model.index(row, 0));
+  }
+  while (!left.empty()) {
+    const QModelIndex index = left.back();
+    left.pop_back();
+    entries.append(
+        {.title = index.data(roleOf(QPdfBookmarkModel::Role::Title)).toString(),
+         .level = index.data(roleOf(QPdfBookmarkModel::Role::Level)).toInt(),
+         .page = index.data(roleOf(QPdfBookmarkModel::Role::Page)).toInt(),
+         .top = index.data(roleOf(QPdfBookmarkModel::Role::Location))
+                    .toPointF()
+                    .y()});
+    for (int row = model.rowCount(index) - 1; row >= 0; --row) {
+      left.push_back(model.index(row, 0, index));
+    }
+  }
+  return entries;
+}
+
 } // namespace
 
 PdfFile::PdfFile(QObject *parent)
     : QObject(parent), m_number(nextNumber()),
-      m_pages(new PdfPageModel(m_number, this)) {
+      m_pages(new PdfPageModel(m_number, this)),
+      m_outline(new PdfOutlineModel(this)) {
   connect(m_pages, &PdfPageModel::largestPageChanged, this,
           &PdfFile::largestPageChanged);
 }
@@ -87,14 +123,16 @@ int PdfFile::revision() const { return m_revision; }
 
 PdfPageModel *PdfFile::pages() const { return m_pages; }
 
+PdfOutlineModel *PdfFile::outline() const { return m_outline; }
+
 QUrl PdfFile::imageSource(int page, const QRectF &part, bool dark) const {
   const PageImageRequest request{.file = m_number,
                                  .revision = m_revision,
                                  .page = page,
                                  .dark = dark,
-                                 .part = part};
-  return QUrl(
-      u"image://%1/%2"_s.arg(providerName, PageImageRequest::idOf(request)));
+                                 .part = part,
+                                 .thumbnail = false};
+  return PageImageRequest::sourceOf(request);
 }
 
 void PdfFile::unlock(const QString &password) {
@@ -117,7 +155,7 @@ void PdfFile::classBegin() {}
 
 void PdfFile::componentComplete() {
   QQmlEngine *engine = qmlEngine(this);
-  const QString name = providerName.toString();
+  const QString name = PageImageRequest::providerName.toString();
   if (engine != nullptr && engine->imageProvider(name) == nullptr) {
     engine->addImageProvider(name, new PdfImageProvider);
   }
@@ -208,9 +246,32 @@ void PdfFile::show(const PdfOpened &opened, bool keepsRows) {
   setState(stateOf(opened.status),
            opened.status == PdfOpened::Status::NeedsPassword &&
                !m_source.password.isEmpty());
+  if (ready) {
+    askOutline();
+  } else {
+    m_outline->show({});
+  }
+}
+
+void PdfFile::askOutline() {
+  PdfEngine *engine = PdfEngine::instance();
+  if (engine == nullptr) {
+    return;
+  }
+  engine
+      ->run<QList<PdfOutlineEntry>>(m_number, PdfEngine::Lane::Near, outlineOf)
+      .then(this,
+            [this, request = m_load](const QList<PdfOutlineEntry> &entries) {
+              if (request == m_load) {
+                m_outline->show(entries);
+              }
+            });
 }
 
 void PdfFile::showPages(int pageCount, QSizeF firstPage, bool keepsRows) {
+  if (!keepsRows) {
+    m_outline->show({});
+  }
   const int before = m_pages->rowCount();
   m_pages->show(pageCount, firstPage, keepsRows);
   if (m_pages->rowCount() != before) {

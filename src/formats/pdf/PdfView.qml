@@ -6,7 +6,8 @@ import QtUiLib
 import QtUiLib.Theme
 import QtZettel.Base
 
-// PDF-01 to PDF-06 and PDF-10: the open PDF file, in one column of pages.
+// PDF-01 to PDF-07, PDF-09 and PDF-10: the open PDF file, in one column of
+// pages.
 DocumentView {
     id: view
 
@@ -16,6 +17,19 @@ DocumentView {
     readonly property point center: Qt.point(pages.width / 2, pages.height / 2)
     // True from a password of the user until the answer of its load.
     property bool unlocking
+    // For the panels.
+    final readonly property PdfFile pdfFile: document
+    final readonly property int currentPage: pageState.currentPage
+    final readonly property bool darkPages: pageState.dark
+    // A panel writes the place on the page of `place`, in points from its
+    // top, before it asks for the page.
+    final property real placeTop: -1
+    // PDF-09: true once the last place of the document shows. The view keeps
+    // its changes from then on.
+    property bool restored
+    // The revision of the file when the last place of a new document was
+    // asked for. The place goes to a later one.
+    property int placeRevision: -1
 
     function zoomTo(scale: real) {
         pages.zoomAround(scale, view.center);
@@ -37,12 +51,78 @@ DocumentView {
         pages.jumpTo(page, -1);
     }
 
-    // The place that the shell asked for, once the pages are there.
+    // The place that the shell asked for, once the pages are there and after
+    // the last place.
     function showPlace() {
-        if (view.place < 0 || pages.count === 0)
+        if (view.place < 0 || pages.count === 0 || !view.restored)
             return;
-        pages.jumpTo(Math.min(view.place, pages.count - 1), -1);
+        pages.jumpTo(Math.min(view.place, pages.count - 1), view.placeTop);
         view.place = -1;
+        view.placeTop = -1;
+    }
+
+    // PDF-09
+    function restorePlace() {
+        if (view.restored || !lastPlace.known || pages.count === 0 || document.revision <= view.placeRevision)
+            return;
+        pageState.pageRotation = lastPlace.rotation;
+        pageState.dark = lastPlace.dark;
+        pageState.customScale = lastPlace.scale;
+        pageState.zoomMode = lastPlace.zoomMode;
+        pages.forceLayout();
+        pages.showPart(Math.min(lastPlace.page, pages.count - 1), lastPlace.offset);
+        view.restored = true;
+        view.showPlace();
+    }
+
+    function keepPlace() {
+        if (!view.restored || pages.count === 0)
+            return;
+        const top = pages.topPage();
+        if (top >= 0) {
+            lastPlace.page = top;
+            lastPlace.offset = pages.topOffset();
+        }
+        lastPlace.zoomMode = pageState.zoomMode;
+        lastPlace.scale = pageState.customScale;
+        lastPlace.rotation = pageState.pageRotation;
+        lastPlace.dark = pageState.dark;
+    }
+
+    // PDF-07
+    function openFind() {
+        findBar.visible = true;
+        findField.selectAll();
+        findField.forceActiveFocus();
+    }
+
+    function closeFind() {
+        findBar.visible = false;
+        finder.term = "";
+        pages.forceActiveFocus();
+    }
+
+    // Scrolls the current match into view, if it is out of it.
+    function showMatch() {
+        const box = finder.currentRect;
+        if (finder.currentPage < 0 || box.width <= 0)
+            return;
+        const middle = Qt.point(box.x + box.width / 2, box.y + box.height / 2);
+        let item = pages.pageAt(finder.currentPage);
+        if (item) {
+            const at = pages.contentPoint(item, middle);
+            if (at.y >= pages.contentY && at.y <= pages.contentY + pages.height && at.x >= pages.contentX && at.x <= pages.contentX + pages.width)
+                return;
+        } else {
+            pages.jumpTo(finder.currentPage, -1);
+            item = pages.pageAt(finder.currentPage);
+            if (!item)
+                return;
+        }
+        const at = pages.contentPoint(item, middle);
+        pages.scrollTo(at.y - pages.height / 3);
+        pages.scrollBy(at.x - pages.contentX - pages.width / 2, 0);
+        pages.updateCurrentPage();
     }
 
     // PDF-06
@@ -103,6 +183,14 @@ DocumentView {
             onTriggered: view.zoomBy(1.25)
         },
         DocumentAction {
+            name: "pdfFindButton"
+            shown: view.ready
+            text: qsTr("Find")
+            icon.source: "icons/magnifying-glass.svg"
+            staysOnBar: true
+            onTriggered: view.openFind()
+        },
+        DocumentAction {
             name: "pdfFitWidthButton"
             shown: view.ready
             text: qsTr("Fit width")
@@ -154,6 +242,56 @@ DocumentView {
 
         workspace: view.workspace
         onStateChanged: view.askPassword()
+        onRevisionChanged: view.restorePlace()
+    }
+
+    Binding {
+        target: document.pages
+        property: "darkThumbnails"
+        value: pageState.dark
+    }
+
+    PdfFinder {
+        id: finder
+
+        objectName: "pdfFinder"
+        file: document
+        fromPage: Math.max(0, pageState.currentPage)
+        onPlaceChanged: view.showMatch()
+    }
+
+    PdfLastPlace {
+        id: lastPlace
+
+        workspace: view.workspace
+        onKnownChanged: {
+            if (!lastPlace.known) {
+                view.restored = false;
+                view.placeRevision = document.revision;
+            }
+        }
+        onRestored: view.restorePlace()
+        onFailed: message => view.failed(message)
+    }
+
+    Connections {
+        target: pageState
+
+        function onZoomModeChanged() {
+            view.keepPlace();
+        }
+
+        function onCustomScaleChanged() {
+            view.keepPlace();
+        }
+
+        function onPageRotationChanged() {
+            view.keepPlace();
+        }
+
+        function onDarkChanged() {
+            view.keepPlace();
+        }
     }
 
     PdfSelection {
@@ -174,11 +312,71 @@ DocumentView {
         color: view.maps.colors.background.colorBgLayout
     }
 
+    ToolBar {
+        id: findBar
+
+        objectName: "pdfFindBar"
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        visible: false
+
+        RowLayout {
+            anchors.fill: parent
+            spacing: view.maps.spacing.margin.marginXXS
+
+            TextField {
+                id: findField
+
+                objectName: "pdfFindField"
+                placeholderText: qsTr("Find in the document")
+                Layout.fillWidth: true
+                onTextChanged: finder.term = findField.text
+                onAccepted: finder.next()
+                Keys.onEscapePressed: view.closeFind()
+            }
+
+            Label {
+                objectName: "pdfFindCount"
+                visible: findField.text !== ""
+                variant: Label.BodySmall
+                text: finder.count > 0 ? (finder.limited ? qsTr("%1 of more than %2") : qsTr("%1 of %2")).arg(finder.current + 1).arg(finder.count) : finder.running ? qsTr("Searching") : qsTr("No match")
+                color: view.maps.colors.text.colorTextSecondary
+            }
+
+            IconButton {
+                objectName: "pdfPreviousMatchButton"
+                enabled: finder.count > 0
+                text: qsTr("Previous match")
+                icon.source: "icons/caret-up.svg"
+                onClicked: finder.previous()
+            }
+
+            IconButton {
+                objectName: "pdfNextMatchButton"
+                enabled: finder.count > 0
+                text: qsTr("Next match")
+                icon.source: "icons/caret-down.svg"
+                onClicked: finder.next()
+            }
+
+            IconButton {
+                objectName: "pdfCloseFindButton"
+                text: qsTr("End the search")
+                icon.source: "icons/x.svg"
+                onClicked: view.closeFind()
+            }
+        }
+    }
+
     PdfPages {
         id: pages
 
         objectName: "pdfPageList"
-        anchors.fill: parent
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.top: findBar.visible ? findBar.bottom : parent.top
         visible: view.ready
         focus: true
         viewState: pageState
@@ -186,8 +384,10 @@ DocumentView {
         model: document.pages
         onCountChanged: {
             selection.clear();
+            view.restorePlace();
             view.showPlace();
         }
+        onContentYChanged: view.keepPlace()
         Keys.onPressed: event => {
             const line = 40;
             if (event.key === Qt.Key_PageUp)
@@ -302,6 +502,24 @@ DocumentView {
             Layout.fillWidth: true
             onAccepted: pageDialog.accept()
         }
+    }
+
+    Shortcut {
+        sequences: [StandardKey.Find]
+        enabled: view.visible && view.ready
+        onActivated: view.openFind()
+    }
+
+    Shortcut {
+        sequences: [StandardKey.FindNext]
+        enabled: view.visible && finder.count > 0
+        onActivated: finder.next()
+    }
+
+    Shortcut {
+        sequences: [StandardKey.FindPrevious]
+        enabled: view.visible && finder.count > 0
+        onActivated: finder.previous()
     }
 
     Shortcut {

@@ -1,5 +1,6 @@
 #include "appdata.h"
 #include "appwindow.h"
+#include "filestore.h"
 #include "pdfengine.h"
 #include "testhelpers.h"
 #include "workspace.h"
@@ -250,6 +251,9 @@ private Q_SLOTS:
   void dragScrollsOnATouchScreen();
   void webLinkAsksFirst();
   void darkPagesInvertTheImage();
+  void outlineGoesToItsPlace();
+  void fileOpensAtItsLastPage();
+  void positionGoesWithARename();
 };
 
 void tst_PdfView::initTestCase() { QQuickStyle::setStyle(u"QtUiLib"_s); }
@@ -483,6 +487,97 @@ void tst_PdfView::darkPagesInvertTheImage() {
   QVERIFY(viewStateOf(window)->setProperty("dark", true));
 
   QTRY_VERIFY(isNear(colorAt(window, middle), Qt::cyan));
+}
+
+void tst_PdfView::outlineGoesToItsPlace() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Papers"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"outline.pdf"_s, resource(u"outline.pdf"_s)));
+  App app(data);
+  // From 1200 px, the right panel is a column.
+  QQuickWindow *window = openPdf(app, u"outline.pdf"_s, QSize(1280, 800));
+  QVERIFY(window);
+  // Taller than the view, so that the top of the page leaves the place out
+  // of view.
+  auto *view = window->findChild<QQuickItem *>(u"pdfView"_s);
+  QVERIFY(view);
+  QVERIFY(QMetaObject::invokeMethod(view, "zoomTo", Q_ARG(double, 5.0)));
+  auto *tab = window->findChild<QQuickItem *>(u"pdfOutlineTab"_s);
+  QVERIFY(tab);
+  click(window, tab);
+  auto *outline = window->findChild<QQuickItem *>(u"pdfOutlineList"_s);
+  QVERIFY(outline);
+  QTRY_COMPARE(outline->property("count").toInt(), 4);
+  QQuickItem *bottom = nullptr;
+  QTRY_VERIFY(QMetaObject::invokeMethod(outline, "itemAtIndex",
+                                        Q_RETURN_ARG(QQuickItem *, bottom),
+                                        Q_ARG(int, 3)) &&
+              bottom != nullptr && bottom->isVisible());
+
+  click(window, bottom);
+
+  // "Bottom of the third page", /XYZ 0 80 from the bottom of a page of 400
+  // points.
+  QTRY_COMPARE(viewStateOf(window)->property("currentPage").toInt(), 2);
+  QVERIFY(settled(window));
+  const auto *list = window->findChild<QQuickItem *>(u"pdfPageList"_s);
+  const QRectF shown = sceneRect(list);
+  const QPointF place = scenePoint(pageAt(window, 2), QPointF(0, 320));
+  QVERIFY2(place.y() >= shown.top() - 1 && place.y() <= shown.bottom() + 1,
+           qPrintable(u"%1 in %2 to %3"_s.arg(place.y())
+                          .arg(shown.top())
+                          .arg(shown.bottom())));
+}
+
+void tst_PdfView::fileOpensAtItsLastPage() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Papers"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"book.pdf"_s, filledPdf(10, Qt::gray)));
+  QVERIFY(data.put(*repository, u"note.md"_s, "# Note\n"));
+  App app(data);
+  QQuickWindow *window = openPdf(app, u"book.pdf"_s);
+  QVERIFY(window);
+  auto *view = window->findChild<QQuickItem *>(u"pdfView"_s);
+  QVERIFY(view);
+  QVERIFY(QMetaObject::invokeMethod(view, "zoomTo", Q_ARG(double, 2.0)));
+  QVERIFY(showPlace(window, 6));
+  app.workspace().setDocumentPath(u"note.md"_s);
+  QTRY_COMPARE(app.workspace().documentPath(), u"note.md"_s);
+
+  app.workspace().setDocumentPath(u"book.pdf"_s);
+
+  QTRY_COMPARE(app.workspace().documentPath(), u"book.pdf"_s);
+  QTRY_COMPARE(viewStateOf(window)->property("currentPage").toInt(), 6);
+  QCOMPARE(viewStateOf(window)->property("renderScale").toDouble(), 2.0);
+}
+
+void tst_PdfView::positionGoesWithARename() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Papers"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"book.pdf"_s, filledPdf(10, Qt::gray)));
+  QVERIFY(data.put(*repository, u"note.md"_s, "# Note\n"));
+  App app(data);
+  QQuickWindow *window = openPdf(app, u"book.pdf"_s);
+  QVERIFY(window);
+  QVERIFY(showPlace(window, 6));
+
+  // Within the second after the change of the place.
+  app.workspace().rename({.path = u"book.pdf"_s, .newName = u"renamed"_s});
+
+  QTRY_VERIFY(app.workspace().documentPath() != u"book.pdf"_s);
+  const QString renamed = app.workspace().documentPath();
+  QTest::qWait(1500);
+  app.workspace().setDocumentPath(u"note.md"_s);
+  QTRY_COMPARE(app.workspace().documentPath(), u"note.md"_s);
+  app.workspace().setDocumentPath(renamed);
+  QTRY_COMPARE(app.workspace().documentPath(), renamed);
+  QTRY_COMPARE(viewStateOf(window)->property("currentPage").toInt(), 6);
 }
 
 int main(int argc, char *argv[]) {

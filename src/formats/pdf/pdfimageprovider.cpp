@@ -116,7 +116,8 @@ PdfImageProvider::requestImageResponse(const QString &id,
   }
   const QString gone = tr("The file of %1 is closed").arg(id);
   engine->post({.file = request->file,
-                .lane = PdfEngine::Lane::Visible,
+                .lane = request->thumbnail ? PdfEngine::Lane::Thumbnail
+                                           : PdfEngine::Lane::Visible,
                 .run =
                     [job, image = *request, requestedSize,
                      gone](PdfEngine::Document *document) {

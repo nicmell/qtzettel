@@ -11,10 +11,12 @@ namespace {
 
 // The significant digits of a fraction of a part.
 constexpr int fractionDigits = 8;
-// The texts of an ID: file, revision, page and dark, then the part if any.
+// The texts of an ID: file, revision, page and dark, then the part or the
+// word of a thumbnail if any.
 constexpr qsizetype wholePageTexts = 4;
 constexpr qsizetype partTexts = 5;
 constexpr qsizetype partNumbers = 4;
+constexpr QStringView thumbnailText = u"thumbnail";
 
 QString textOf(qreal fraction) {
   return QString::number(fraction, 'g', fractionDigits);
@@ -58,11 +60,18 @@ QString PageImageRequest::idOf(const PageImageRequest &request) {
                    .arg(request.page)
                    .arg(request.dark ? 1 : 0);
   const QRectF &part = request.part;
-  if (!part.isEmpty()) {
+  if (request.thumbnail) {
+    id += u'/';
+    id += thumbnailText;
+  } else if (!part.isEmpty()) {
     id += u"/%1,%2,%3,%4"_s.arg(textOf(part.x()), textOf(part.y()),
                                 textOf(part.width()), textOf(part.height()));
   }
   return id;
+}
+
+QUrl PageImageRequest::sourceOf(const PageImageRequest &request) {
+  return QUrl(u"image://%1/%2"_s.arg(providerName, idOf(request)));
 }
 
 std::optional<PageImageRequest> PageImageRequest::parse(QStringView id) {
@@ -78,8 +87,11 @@ std::optional<PageImageRequest> PageImageRequest::parse(QStringView id) {
                            .revision = numbers->at(1),
                            .page = numbers->at(2),
                            .dark = numbers->at(3) == 1,
-                           .part = {}};
-  if (texts.size() == partTexts) {
+                           .part = {},
+                           .thumbnail = false};
+  if (texts.size() == partTexts && texts.at(wholePageTexts) == thumbnailText) {
+    request.thumbnail = true;
+  } else if (texts.size() == partTexts) {
     const auto part = partOf(texts.at(wholePageTexts));
     if (!part) {
       return std::nullopt;
