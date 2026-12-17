@@ -238,6 +238,9 @@ private:
   void stopFormatChange();
   void keepFormat(const CsvFormat &format);
   void emitFormatChanged();
+  // Puts `typed` into the table, and keeps the cell open. False, with
+  // cellError, if the table refuses the text.
+  [[nodiscard]] bool putCell();
   // Puts `typed` into the table, or drops it with a message, and closes the
   // cell.
   void leaveCell();

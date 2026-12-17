@@ -192,7 +192,7 @@ CsvSession::CsvSession(QObject *parent) : QObject(parent) {
     auto bytes = m_model.table().bytes();
     return bytes ? std::optional(*std::move(bytes)) : std::nullopt;
   });
-  m_saver.setEndInput([this] { leaveCell(); });
+  m_saver.setEndInput([this] { std::ignore = putCell(); });
   connect(&m_saver, &DocumentSaver::stateChanged, this,
           &CsvSession::statusChanged);
   connect(&m_saver, &DocumentSaver::failed, this, &CsvSession::failed);
@@ -511,7 +511,15 @@ void CsvSession::openCell(int row, int column) {
 }
 
 bool CsvSession::commitCell() {
-  if (!m_cellOpen) {
+  if (!putCell()) {
+    return false;
+  }
+  closeCell();
+  return true;
+}
+
+bool CsvSession::putCell() {
+  if (!m_cellOpen || m_typed == valueOf(m_openRow, m_openColumn)) {
     return true;
   }
   m_refusal.clear();
@@ -525,7 +533,6 @@ bool CsvSession::commitCell() {
     Q_EMIT cellErrorChanged();
     return false;
   }
-  closeCell();
   return true;
 }
 

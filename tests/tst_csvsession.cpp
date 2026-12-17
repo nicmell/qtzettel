@@ -82,7 +82,8 @@ public:
     return true;
   }
 
-  // Writes `bytes` as the other device of a sync, and tells the workspace.
+  // Writes `bytes` as the other device of a sync, tells the workspace, and
+  // waits for its documentChanged.
   bool syncWrites(const QString &path, const QByteArray &bytes) {
     QFuture<std::expected<bool, QString>> written =
         saveDocument(m_workspace, path, bytes);
@@ -90,8 +91,9 @@ public:
         !written.result()) {
       return false;
     }
+    QSignalSpy reloaded(&m_workspace, &Workspace::documentChanged);
     m_workspace.afterSync(repository(), {path});
-    return true;
+    return reloaded.wait();
   }
 
 private:
@@ -132,6 +134,8 @@ private Q_SLOTS:
   void timedSaveLeavesTheOpenCell();
   void openCellKeepsItsRecordAfterASync();
   void openCellIsSavedBeforeASync();
+  void saveBeforeASyncKeepsTheCellOpen();
+  void readAfterASyncPutsNoTextInAnotherRow();
   void openWithNoEditWritesNothing();
   void syncWithAnUnsavedEditMakesACopy();
   void syncWithNoEditKeepsTheCurrentCell();
@@ -231,23 +235,78 @@ void tst_CsvSession::openCellKeepsItsRecordAfterASync() {
   QVERIFY(data.isValid());
   const auto repository = withFile(data, u"table.csv"_s, "a,b\n1,2\n3,4\n");
   QVERIFY2(repository, errorOf(repository).constData());
+  Fixture fixture(data);
+  QVERIFY(fixture.open(u"table.csv"_s));
+  CsvSession &session = fixture.session();
+  const QFuture<void> before =
+      fixture.workspace().beforeSync(fixture.repository());
+  QTRY_VERIFY(before.isFinished());
+  session.openCell(1, 0);
+  session.setTyped(u"x"_s);
+
+  QVERIFY(fixture.syncWrites(u"table.csv"_s, "a,b\n0,0\n1,2\n3,4\n"_ba));
+  QVERIFY(fixture.settle());
+  QVERIFY(session.commitCell());
+  session.save();
+  QVERIFY(fixture.settle());
+
+  QCOMPARE(contentOf(data.filePath(*repository, u"table.csv"_s)),
+           "a,b\n0,0\n1,2\n3,4\n"_ba);
+  const QStringList copies = conflictCopiesIn(data, *repository);
+  QCOMPARE(copies.size(), 1);
+  QCOMPARE(contentOf(data.filePath(*repository, copies.first())),
+           "a,b\n1,2\nx,4\n"_ba);
+}
+
+void tst_CsvSession::saveBeforeASyncKeepsTheCellOpen() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = withFile(data, u"table.csv"_s, "a,b\n1,2\n");
+  QVERIFY2(repository, errorOf(repository).constData());
   const QString file = data.filePath(*repository, u"table.csv"_s);
+  Fixture fixture(data);
+  QVERIFY(fixture.open(u"table.csv"_s));
+  CsvSession &session = fixture.session();
+  session.openCell(0, 0);
+  session.setTyped(u"x"_s);
+
+  const QFuture<void> before =
+      fixture.workspace().beforeSync(fixture.repository());
+  QTRY_VERIFY(before.isFinished());
+
+  QCOMPARE(contentOf(file), "a,b\nx,2\n"_ba);
+  QVERIFY(session.isCellOpen());
+  QCOMPARE(session.typed(), u"x"_s);
+  session.setTyped(u"xy"_s);
+  QVERIFY(session.commitCell());
+  session.save();
+  QVERIFY(fixture.settle());
+  QCOMPARE(contentOf(file), "a,b\nxy,2\n"_ba);
+}
+
+void tst_CsvSession::readAfterASyncPutsNoTextInAnotherRow() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = withFile(data, u"table.csv"_s, "a,b\n1,2\n3,4\n");
+  QVERIFY2(repository, errorOf(repository).constData());
   Fixture fixture(data);
   QVERIFY(fixture.open(u"table.csv"_s));
   CsvSession &session = fixture.session();
   session.openCell(1, 0);
   session.setTyped(u"x"_s);
-  const QFuture<void> before = fixture.workspace().beforeSync(
-      QUuid::fromString(fixture.workspace().repositoryId()));
+  const QFuture<void> before =
+      fixture.workspace().beforeSync(fixture.repository());
   QTRY_VERIFY(before.isFinished());
 
   QVERIFY(fixture.syncWrites(u"table.csv"_s, "a,b\n0,0\n1,2\nx,4\n"_ba));
   QTRY_COMPARE(fixture.model().rowCount(), 3);
-  session.commitCell();
+  session.setTyped(u"xy"_s);
+  QVERIFY(session.commitCell());
   session.save();
   QVERIFY(fixture.settle());
 
-  QCOMPARE(contentOf(file), "a,b\n0,0\n1,2\nx,4\n"_ba);
+  QCOMPARE(contentOf(data.filePath(*repository, u"table.csv"_s)),
+           "a,b\n0,0\n1,2\nx,4\n"_ba);
 }
 
 void tst_CsvSession::openCellIsSavedBeforeASync() {
