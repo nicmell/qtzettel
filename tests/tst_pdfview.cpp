@@ -41,6 +41,7 @@
 #include <QtQuickTest/quicktest.h>
 
 #include <cmath>
+#include <future>
 #include <memory>
 #include <optional>
 #include <tuple>
@@ -567,12 +568,18 @@ void tst_PdfView::positionGoesWithARename() {
   QVERIFY(window);
   QVERIFY(showPlace(window, 6));
 
-  // Within the second after the change of the place.
-  app.workspace().rename({.path = u"book.pdf"_s, .newName = u"renamed"_s});
+  {
+    // The rename waits on the worker while the timer of the place fires.
+    const auto held = std::make_shared<std::promise<void>>();
+    app.workspace().runOnWorker(
+        [waiting = held->get_future().share()] { waiting.wait(); });
+    const auto release = qScopeGuard([held] { held->set_value(); });
+    app.workspace().rename({.path = u"book.pdf"_s, .newName = u"renamed"_s});
+    QTest::qWait(1500);
+  }
 
   QTRY_VERIFY(app.workspace().documentPath() != u"book.pdf"_s);
   const QString renamed = app.workspace().documentPath();
-  QTest::qWait(1500);
   app.workspace().setDocumentPath(u"note.md"_s);
   QTRY_COMPARE(app.workspace().documentPath(), u"note.md"_s);
   app.workspace().setDocumentPath(renamed);
