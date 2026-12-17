@@ -9,7 +9,7 @@ the app. These are steps 43 to 45 of version 2.
 ## Before you start
 
 - Phases 11 to 13 are merged. The branch `phase-14-lists-import-images` starts from `main`, in the
-  main checkout.
+  main checkout. No other phase runs at the same time.
 - Decisions that apply: D24, D25, D33, D34 and D39.
 - The component "Qt Image Formats" of Qt 6.12.0 is installed for macOS and for Android arm64-v8a, since 2026-12-16. On
   macOS, a small program read a WebP, a TIFF and a HEIC file of 640 × 480. On Android, the plugins for WebP and TIFF are
@@ -23,9 +23,26 @@ the app. These are steps 43 to 45 of version 2.
     then "Fleeting note", "New folder", a line and "Import files…".
   - An image fills the pane on a neutral background. Its bar has zoom out, the scale, zoom in, fit,
     and rotate. The right panel has one tab, Backlinks.
-- Phase 12 gives `FormatViews`, `DocumentView`, `DocumentPanel`, `DocumentAction`, `DocumentPane` and
-  `BacklinksPanel`. Its report lists the steps to register a format.
-- Phase 13 gives `CsvDocumentFormat`, with no view.
+
+### Surface of phases 12 and 13
+
+Read from the code of phase 12 at 0d4fb1f. Compare it again after the merge.
+
+- `src/base/` (`QtZettel.Base`): `Workspace`, `WorkspaceModel`, `DocumentSaver`, `FormatViews` and
+  `BacklinksPanel.qml`. Markdown sets `FormatView::newLabel` to "New note", and nothing reads it yet.
+- `src/shell/`: `NoteListModel`, `NewNoteDialog.qml`, `NoteRow.qml`, `DocumentPane.qml`, `RightPanel.qml` and
+  `OpenDocument`, which holds rename, delete, show in folder and leave.
+- `src/formats/markdown/`: `LinkRouter` with its `PendingHeading`. `src/core/`: `LinkResolver` and `LinkableNote`.
+- `addFormats(registry, views)` in `src/app/formats.cpp` registers Markdown only. `main.cpp` gives the same
+  `FormatRegistry` to `Workspace` and to the sync. So when `CsvDocumentFormat` is in `addFormats()`, the sync of the
+  app merges CSV files by records, and the image format merges with its own `merged()`.
+- `MergedFile` is `{bytes, keepsTheirs}`. `FileVersions` is `{ancestor, ours, theirs}`, and `ancestor` is optional.
+- `CsvDocumentFormat` has no view. Its preview is "%1 columns, %2 rows", or the size of the file if it has an error.
+  Its text in the index holds the values of the cells.
+- Object names: `documentPane` (was `notePane`), `documentTitle` (was `noteTitle`) and `noteView`, which has
+  `setEditing` and `openFind`. `createObject` makes the tabs and the buttons of the bar, so that `findChild` reaches
+  them.
+- "Add a format" in README.md lists the steps of a format.
 
 ## Requirements
 
@@ -61,7 +78,11 @@ the app. These are steps 43 to 45 of version 2.
   with the app of the system, as it does for other files. CSV files do that until phase 15.
 - `recentNotes(count)` of `LocalState` cuts the list before `Workspace` drops the paths with no index
   row. Ask for more rows until `count` documents are there.
-- `CsvDocumentFormat` and the image format join `addFormats()` in `src/app/formats.cpp`.
+- `CsvDocumentFormat` and the image format join `addFormats()` in `src/app/formats.cpp`. A build can leave
+  each of them out, and then its library does not exist. So `src/app/CMakeLists.txt` links a format only if
+  its target exists, and `formats.cpp` has the same condition. Phases 15 and 16 use this form.
+- A module with QML files joins the modules of the resource map in `src/app/CMakeLists.txt`, with the same condition.
+  The test `qmlpreview-maps-app-qml` looks for each QML file under `src/`, and fails without it.
 
 ### Lists that stay in place
 
@@ -198,7 +219,7 @@ Memory, measured on 2026-12-16 with an image of 12,240 × 8,160 pixels:
 
 | Test | Bug that it catches |
 |---|---|
-| `listShowsEachFormatWithItsIcon` (`tst_documentlistmodel`) | The file shows only with "Other files" on, or with the icon of a note. The test registers a format of its own, with an icon |
+| `listShowsEachFormatWithItsIcon` (`tst_notelistmodel`) | The file shows only with "Other files" on, or with the icon of a note. The test registers a format of its own, with an icon |
 | `pinOfATableIsNotActive` | The menu offers a pin that fails |
 | `recentListIsFullWithMissingFiles` (`tst_workspace`) | Five opens of deleted files leave the recent list empty |
 | `searchFindsACellOfATable` (`tst_searchcontroller`) | The search finds notes only |
@@ -207,7 +228,7 @@ Memory, measured on 2026-12-16 with an image of 12,240 × 8,160 pixels:
 | `linkWithADotInItsNameOffersANote` | `[[Meeting 3.5]]` offers no note, because `.5` looks like an extension |
 | `backlinksOfAnImageHaveTheNotesThatShowIt` (`tst_documentindex`) | The tab says that no note uses the image, and the user deletes it |
 | `linkToAMissingPdfOffersNoNote` | The app makes `file.pdf.md` |
-| `autosaveKeepsThePlaceOfTheList` (`tst_documentlistmodel`) | A save resets the model, and the list jumps to its top. The test counts `modelReset` |
+| `autosaveKeepsThePlaceOfTheList` (`tst_notelistmodel`) | A save resets the model, and the list jumps to its top. The test counts `modelReset` |
 | `titleChangeMovesTheRow` | With the sort by title, a changed title leaves the row in its old place |
 
 ### Step 44: import
@@ -254,6 +275,9 @@ import, an image, and an image over the limit.
 - The limit of `QImageReader` is for the process. It also covers the images in notes.
 - A picked file on Android can be a stream with no size. A size of 0 or less is "unknown": count the
   bytes during the copy, and stop at 100 MiB with the question.
+
+- The libc++ of NDK 27 has no `std::ranges::iota`, but the gate on macOS builds it, and clang-tidy refuses
+  `std::iota`. Use `std::ranges::copy(std::views::iota(a, b), out)`. Only the workflow `android` finds this.
 
 ## Out of scope
 

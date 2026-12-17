@@ -8,11 +8,10 @@ itself. A format bar shows how the app reads the file, and the user can correct 
 
 ## Before you start
 
-- Phase 14 is in review. The branch `phase-15-csv-grid` starts from its tip, in the lane `lane-b`. The
-  fixes of phase 14 come from `main`.
-- Phase 16 can run at the same time in the main checkout, after phase 14 merges. It works in
-  `src/formats/pdf/`. Both phases touch `src/app/formats.cpp`, `tst_screens.cpp`, `README.md` and
-  `TODO.md`.
+- Phase 14 is merged. The branch `phase-15-csv-grid` starts from `main`, in the lane `lane-b`.
+- Phase 16 can run at the same time in the main checkout. It works in `src/formats/pdf/`. Both phases touch
+  `CMakeLists.txt`, `src/app/CMakeLists.txt`, `src/app/formats.cpp`, `tests/CMakeLists.txt`, `tst_screens.cpp`,
+  `bench_core.cpp`, `README.md`, `CLAUDE.md` and `TODO.md`. Keep both sides in the merge.
 - The contract is `plans/csv/csv-in-qtzettel.md`. It owns the rules, the messages and the criteria.
 - Decisions that apply: D30, D31 and D35.
 - Mockups: the drawings "CSV", "Telefono" and "Dialoghi e stati" of the version 2 plan. In words:
@@ -159,6 +158,12 @@ active.
 ### Step 46: grid and save
 
 Tests in `tests/tst_csvsession.cpp` and `tests/tst_csvview.cpp`.
+
+Add `qtzettel_csv` to the modules of the resource map in `src/app/CMakeLists.txt`, in the form of phase 14. The test
+`qmlpreview-maps-app-qml` looks for each QML file under `src/`, and fails without it.
+
+`linkToATableOpensIt` of phase 14 expects that a tap opens the file in another app. With the view of this step, it
+expects the table in the pane.
 
 | Test | Bug that it catches |
 |---|---|

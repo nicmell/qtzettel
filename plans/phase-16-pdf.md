@@ -10,8 +10,8 @@ outline and thumbnails. The search of a repository finds the text of its PDF fil
 
 - Phase 14 is merged. The branch `phase-16-pdf` starts from `main`, in the main checkout.
 - Phase 15 can run at the same time in the lane `lane-b`. It works in `src/formats/csv/`. Both phases touch
-  `src/app/formats.cpp`, `tests/CMakeLists.txt`, `tst_screens.cpp`, `bench_core`, `README.md` and `TODO.md`. Keep
-  both sides in the merge.
+  `CMakeLists.txt`, `src/app/CMakeLists.txt`, `src/app/formats.cpp`, `tests/CMakeLists.txt`, `tst_screens.cpp`,
+  `bench_core.cpp`, `README.md`, `CLAUDE.md` and `TODO.md`. Keep both sides in the merge.
 - The repository `qpdf-reader` is under GPL-2.0-or-later. The owner of QtZettel is its one author, and allowed the
   use of its code in QtZettel on 2026-12-16.
 - Decisions that apply: D36, D37 and D38.
@@ -237,6 +237,9 @@ Install no tool for this.
 
 Tests in `tests/tst_pdfview.cpp`.
 
+Add `qtzettel_pdf` to the modules of the resource map in `src/app/CMakeLists.txt`, in the form of phase 14. The test
+`qmlpreview-maps-app-qml` looks for each QML file under `src/`, and fails without it.
+
 | Test | Bug that it catches |
 |---|---|
 | `pinchKeepsThePointUnderTheFingers` | The page jumps away at a pinch |
@@ -261,7 +264,8 @@ Tests in `tests/tst_pdfview.cpp`.
 ### Step 52: text in the search, and links to a page
 
 This step is hard: it changes a stored format, and adds work at the start of the app. The first start after it
-deletes the index and scans again, as phase 11 says for a new version.
+deletes the index and scans again, as phase 11 says for a new version. If the schema in `main` is not at version 4,
+take the next number.
 
 | Test | Bug that it catches |
 |---|---|
