@@ -182,6 +182,7 @@ private Q_SLOTS:
   void convertRefusesANameInUse();
   void menuOfASelectedRowKeepsTheSelection();
   void menuOfAColumnSelectsIt();
+  void commandTakesTheRowThatShowsSelected();
 };
 
 void tst_CsvSession::newTableOpensWithThreeColumns() {
@@ -977,6 +978,35 @@ void tst_CsvSession::menuOfAColumnSelectsIt() {
   QCOMPARE(fixture.model().columnCount(), 2);
   QCOMPARE(fixture.model().index(0, 0).data().toString(), u"1"_s);
   QCOMPARE(fixture.model().index(0, 1).data().toString(), u"2"_s);
+}
+
+void tst_CsvSession::commandTakesTheRowThatShowsSelected() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository =
+      withFile(data, u"table.csv"_s, "a,b\n1,1\n2,2\n3,3\n4,4\n5,5\n");
+  QVERIFY2(repository, errorOf(repository).constData());
+  Fixture fixture(data);
+  QVERIFY(fixture.open(u"table.csv"_s));
+  CsvSession &session = fixture.session();
+  // The header of row 3, then Enter, a text and Enter.
+  session.selectLine(Qt::Vertical, 2, Qt::NoModifier);
+  session.openCurrent();
+  session.setTyped(u"x"_s);
+  QVERIFY(session.commitCell());
+  session.moveCurrent(1, 0);
+  QList<int> shown;
+  for (int row = 0; row < fixture.model().rowCount(); ++row) {
+    if (session.selection()->isSelected(fixture.model().index(row, 0)) ||
+        session.selection()->isSelected(fixture.model().index(row, 1))) {
+      shown.append(row);
+    }
+  }
+
+  session.deleteRows();
+
+  QCOMPARE(shown, QList<int>{3});
+  QCOMPARE(fixture.model().index(3, 0).data().toString(), u"5"_s);
 }
 
 QTEST_MAIN(tst_CsvSession)

@@ -1135,8 +1135,10 @@ void CsvSession::closeCell() {
 }
 
 void CsvSession::currentChanged(const QModelIndex &current) {
+  // The grid shows what a command takes: a move of the cell leaves the lines.
   if (!m_selectingLines) {
     m_lineKind = CsvSelection::Kind::None;
+    m_selection.select(current, QItemSelectionModel::ClearAndSelect);
   }
   Q_EMIT currentCellChanged();
   if (m_cellOpen &&
