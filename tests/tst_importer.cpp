@@ -9,8 +9,13 @@
 #include <QTest>
 #include <QUrl>
 
+#include <array>
 #include <atomic>
+#include <expected>
 #include <limits>
+#include <optional>
+#include <thread>
+#include <unistd.h>
 
 using namespace Qt::StringLiterals;
 
@@ -35,6 +40,7 @@ private Q_SLOTS:
   void importOfAMissingSourceLeavesNothing();
   void cancelledImportLeavesNothing();
   void copyOverTheLimitLeavesNothing();
+  void cancelDuringTheLastReadLeavesNothing();
 };
 
 void tst_Importer::importNeverReplacesAFile() {
@@ -110,6 +116,45 @@ void tst_Importer::copyOverTheLimitLeavesNothing() {
 
   QVERIFY(!copied);
   QCOMPARE(copied.error().stop, CopyStop::OverLimit);
+  QCOMPARE(namesIn(repository.path()), QStringList());
+}
+
+// IMP-05: a cancel after the last check of the loop of the parts, as the end
+// of the app during the flush of a large file.
+void tst_Importer::cancelDuringTheLastReadLeavesNothing() {
+  const QTemporaryDir repository;
+  QVERIFY(repository.isValid());
+  std::array<int, 2> ends{};
+  QCOMPARE(::pipe(ends.data()), 0);
+  QFile reader;
+  QFile writer;
+  QVERIFY(
+      reader.open(ends[0], QIODevice::ReadOnly, QFileDevice::AutoCloseHandle));
+  QVERIFY(
+      writer.open(ends[1], QIODevice::WriteOnly, QFileDevice::AutoCloseHandle));
+  Importer importer(QUrl::fromLocalFile(repository.path()));
+  std::atomic_bool cancel = false;
+  std::optional<std::expected<ImportedCopy, CopyError>> copied;
+  std::thread copier([&] {
+    copied = importer.copy(QUrl::fromLocalFile(u"/dev/fd/%1"_s.arg(ends[0])),
+                           {}, cancel, noLimit);
+  });
+  // The end of the stream ends the copy, also when a check fails.
+  const auto end = [&] {
+    cancel = true;
+    writer.close();
+    if (copier.joinable()) {
+      copier.join();
+    }
+  };
+  const auto ended = qScopeGuard(end);
+  // The copy made its temporary file, and waits in a read of the pipe.
+  QTRY_COMPARE(namesIn(repository.path()).size(), 1);
+
+  end();
+
+  QVERIFY(copied.has_value());
+  QVERIFY(!copied->has_value());
   QCOMPARE(namesIn(repository.path()), QStringList());
 }
 

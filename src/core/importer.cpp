@@ -80,6 +80,10 @@ Importer::copy(const QUrl &source, const QString &folder,
     if (const auto flushed = flushDrive(m_root, temporary); !flushed) {
       copied = std::unexpected(
           CopyError{.stop = CopyStop::Failed, .message = flushed.error()});
+    } else if (cancel) {
+      // IMP-05: after the end of the app, nothing else removes the file.
+      copied = std::unexpected(
+          CopyError{.stop = CopyStop::Cancelled, .message = {}});
     }
   }
   if (!copied) {
