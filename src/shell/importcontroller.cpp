@@ -117,8 +117,9 @@ void ImportController::importLargeFiles(bool imported) {
       source.large = source.size > largeFileSize;
     }
   } else {
-    m_fileCount -= static_cast<int>(m_queue.removeIf(
-        [](const Source &source) { return source.size > largeFileSize; }));
+    m_fileCount -= static_cast<int>(m_queue.removeIf([](const Source &source) {
+      return source.size > largeFileSize && !source.large;
+    }));
     Q_EMIT progressChanged();
   }
   copyNext();

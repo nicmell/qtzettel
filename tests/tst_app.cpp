@@ -442,6 +442,7 @@ private Q_SLOTS:
   void importDialogForgetsTheKey();
   void removeTakesTheKeyThatTheDialogNamed();
   void largeFileAsksFirst();
+  void answerWithoutThemKeepsAnAllowedFile();
   void dropOnAFolderGoesIntoIt();
   void saveRunsDuringAnImport();
   void importedNoteIsInTheSearch();
@@ -3334,6 +3335,41 @@ void tst_App::largeFileAsksFirst() {
   QCOMPARE(QDir(data.filePath(*repository, {}))
                .entryList({u"*video.mov*"_s}, QDir::Files | QDir::Hidden),
            QStringList());
+}
+
+// IMP-04: a stream with no size asks at 100 MiB, after an earlier answer
+// allowed a large file.
+void tst_App::answerWithoutThemKeepsAnAllowedFile() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  const QTemporaryDir camera;
+  QVERIFY(camera.isValid());
+  const QString video = camera.filePath(u"video2.mov"_s);
+  QVERIFY(writeLargeFile(video));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *importer = window->findChild<ImportController *>(u"importer"_s);
+  QVERIFY(importer);
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+  const auto stop = qScopeGuard([importer] {
+    importer->cancel();
+    std::ignore = QTest::qWaitFor([importer] { return !importer->running(); });
+  });
+  // An endless stream with no size.
+  importer->importUrls(
+      {QUrl::fromLocalFile(u"/dev/zero"_s), QUrl::fromLocalFile(video)}, {});
+  QTRY_COMPARE(importer->largeFiles(), QStringList{u"video2.mov"_s});
+  importer->importLargeFiles(true);
+  QTRY_COMPARE(importer->largeFiles(), QStringList{u"zero"_s});
+
+  importer->importLargeFiles(false);
+
+  QTRY_VERIFY_WITH_TIMEOUT(!importer->running(), 30000);
+  QVERIFY(QFile::exists(data.filePath(*repository, u"video2.mov"_s)));
 }
 
 void tst_App::dropOnAFolderGoesIntoIt() {
