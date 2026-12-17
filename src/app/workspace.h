@@ -63,6 +63,7 @@ struct NoteContent {
   QString text;
   // The read of the file, with the stamp that a save checks.
   NoteFile file;
+  QByteArray bytes;
   NoteMetadata metadata;
   // NOTE-12: the opens of the note, with this one.
   int openCount = 0;
@@ -73,15 +74,6 @@ struct NoteContent {
   QHash<QString, QString> images;
   // EDIT-02: what edit mode kept of the note.
   EditorState editor;
-};
-
-// The text of the editor for a note, and the read that the text starts from.
-struct NoteEdit {
-  // The repository of the note, which need not be the open one.
-  QUuid repository;
-  QString path;
-  QString text;
-  NoteFile file;
 };
 
 // NAV-04 and NAV-14: notes and folders of the open repository that go to a
@@ -284,12 +276,6 @@ public:
   // copy. A note that the app read again after it keeps the change too, and
   // the tap fails and shows that read.
   void toggleTask(int line);
-  // NOTE-19 and NOTE-20: saves the text of the editor, or writes it to a
-  // conflict copy next to the note when the note changed after the read of
-  // `edit.file`. Updates the index, and reads the open note again.
-  [[nodiscard]] QFuture<
-      std::expected<std::variant<FileStamp, ConflictCopy>, QString>>
-  saveNote(const NoteEdit &edit);
   // EDIT-02
   void setEditorState(const QString &path, EditorState state);
   // NAV-16: sets or clears `mark` in each note.

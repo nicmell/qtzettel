@@ -30,6 +30,7 @@ qt_add_qml_module(qtzettel_ui
         binmodel.cpp binmodel.h
         codefont.cpp codefont.h
         destinationmodel.cpp destinationmodel.h
+        documentsaver.cpp documentsaver.h
         editoractions.cpp editoractions.h
         editorcontroller.cpp editorcontroller.h
         githubcontroller.cpp githubcontroller.h

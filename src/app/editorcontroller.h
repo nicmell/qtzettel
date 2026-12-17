@@ -1,8 +1,9 @@
 #pragma once
 
 #include "appconfiguration.h"
+#include "documentsaver.h"
 #include "editoractions.h"
-#include "filestore.h"
+#include "textfile.h"
 #include "textops.h"
 #include "workspace.h"
 
@@ -12,13 +13,11 @@
 #include <QQuickItem>
 #include <QString>
 #include <QTextDocument>
-#include <QTimer>
 #include <QUuid>
 #include <QtQmlIntegration/qqmlintegration.h>
 
 #include <expected>
 #include <optional>
-#include <variant>
 
 // NOTE-02 and EDIT-03: edit mode of the note pane. Puts the open note of the
 // workspace into a TextEdit, saves its changes on the worker of the workspace,
@@ -26,7 +25,6 @@
 class EditorController : public QObject {
   Q_OBJECT
   QML_ELEMENT
-  Q_CLASSINFO("RegisterEnumClassesUnscoped", "false")
   Q_PROPERTY(Workspace *workspace READ workspace WRITE setWorkspace NOTIFY
                  workspaceChanged REQUIRED FINAL)
   Q_PROPERTY(AppConfiguration *configuration READ configuration WRITE
@@ -37,7 +35,7 @@ class EditorController : public QObject {
   // True in edit mode. Another note opens in the mode of the configuration.
   Q_PROPERTY(
       bool active READ isActive WRITE setActive NOTIFY activeChanged FINAL)
-  Q_PROPERTY(State state READ state NOTIFY stateChanged FINAL)
+  Q_PROPERTY(DocumentSaver::State state READ state NOTIFY stateChanged FINAL)
   // EDIT-02: the user locked the note against changes.
   Q_PROPERTY(
       bool locked READ isLocked WRITE setLocked NOTIFY lockedChanged FINAL)
@@ -52,19 +50,6 @@ class EditorController : public QObject {
   Q_PROPERTY(QFont font READ font CONSTANT FINAL)
 
 public:
-  enum class State {
-    // The file holds the text of the editor.
-    Clean,
-    Changed,
-    Saving,
-    // NOTE-19: the note changed outside the app, and the last save went to a
-    // conflict copy.
-    Conflict,
-    // The last save failed.
-    Error,
-  };
-  Q_ENUM(State)
-
   explicit EditorController(QObject *parent = nullptr);
 
   [[nodiscard]] Workspace *workspace() const;
@@ -75,7 +60,7 @@ public:
   void setEditor(QQuickItem *editor);
   [[nodiscard]] bool isActive() const;
   void setActive(bool active);
-  [[nodiscard]] State state() const;
+  [[nodiscard]] DocumentSaver::State state() const;
   [[nodiscard]] bool isLocked() const;
   void setLocked(bool locked);
   [[nodiscard]] bool isReadOnly() const;
@@ -138,31 +123,12 @@ Q_SIGNALS:
   void failed(const QString &message);
 
 private:
-  // The note in the editor, and what its file holds as far as the editor
-  // knows.
-  struct HeldNote {
-    // Workspace::documentLoad() of the note, or -1 for none.
-    int load = -1;
-    QUuid repository;
-    QString path;
-    // The read that the text of the editor starts from. Each save checks its
-    // stamp.
-    NoteFile file;
-    // The text of that read, or of the last save that wrote the note.
-    QString savedText;
-  };
-
   void takeNote();
   void follow();
   void load(const NoteContent &note);
   void reload(const NoteContent &note);
   // Puts `text` into the document, with no undo history.
   void putText(const QString &text);
-  void takeResult(const NoteEdit &edit, int load,
-                  const std::expected<std::variant<FileStamp, ConflictCopy>,
-                                      QString> &result);
-  void takeConflictCopy(const NoteEdit &edit, const ConflictCopy &copy);
-  void takeSave(const NoteEdit &edit, const FileStamp &stamp);
   void documentChanged();
   // EDIT-15: after a change that added the text of `inserted`.
   void detectTrigger(TextRange inserted);
@@ -170,7 +136,6 @@ private:
   // `range` while that range holds the same text.
   void addLinkedNote(const QString &title, const std::optional<QString> &text,
                      TextRange range);
-  void autoSave();
   void storeState();
   void placeCursor(int position);
   [[nodiscard]] TextRange selection() const;
@@ -183,31 +148,20 @@ private:
   [[nodiscard]] QString text() const;
   [[nodiscard]] bool differsFrom(const QString &text) const;
   [[nodiscard]] bool keepsTheText() const;
-  [[nodiscard]] State stateFor(bool changed) const;
-  void setState(State state);
-  void updateState();
-  // The file that the next save writes: the note, or its conflict copy.
-  [[nodiscard]] const HeldNote &saveTarget() const;
 
   QPointer<Workspace> m_workspace;
   QPointer<AppConfiguration> m_configuration;
   QPointer<QQuickItem> m_editor;
   QPointer<QTextDocument> m_document;
-  QTimer m_autoSave;
-  HeldNote m_note;
+  // Holds the note, its load and what its file holds as far as the editor
+  // knows.
+  DocumentSaver m_saver;
+  // How the bytes of the note give its text.
+  TextFile m_textFile;
   bool m_active = false;
-  State m_state = State::Clean;
   bool m_locked = false;
   // False when the document cannot give back the text of the note.
   bool m_exact = true;
-  bool m_failed = false;
-  // The saves on their way, and the text of the last one.
-  int m_saving = 0;
-  QString m_sentText;
-  // NOTE-20: the conflict copy that got the text of a save. It takes each
-  // later save, so that the text that the user typed while that save was on
-  // its way goes to the copy too.
-  std::optional<HeldNote> m_copy;
   // A conflict copy that opens in edit mode.
   QString m_copyToOpen;
   // True while the controller puts a text into the document.

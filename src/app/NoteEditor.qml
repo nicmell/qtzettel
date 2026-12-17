@@ -23,13 +23,13 @@ Item {
     // The state of the last save, as the header shows it.
     readonly property string saveState: {
         switch (controller.state) {
-        case EditorController.State.Changed:
+        case DocumentSaver.State.Changed:
             return qsTr("Edited");
-        case EditorController.State.Saving:
+        case DocumentSaver.State.Saving:
             return qsTr("Saving");
-        case EditorController.State.Conflict:
+        case DocumentSaver.State.Conflict:
             return qsTr("Conflict");
-        case EditorController.State.Error:
+        case DocumentSaver.State.Error:
             return qsTr("Not saved");
         default:
             return qsTr("Saved");
@@ -234,7 +234,7 @@ Item {
         // NOTE-20
         Rectangle {
             objectName: "conflictBanner"
-            visible: controller.state === EditorController.State.Conflict
+            visible: controller.state === DocumentSaver.State.Conflict
             color: noteEditor.maps.colors.status.colorWarningBg
             implicitHeight: conflictRow.implicitHeight + 2 * noteEditor.maps.spacing.padding.paddingSM
             Layout.fillWidth: true

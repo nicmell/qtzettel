@@ -146,7 +146,7 @@ void tst_EditorController::saveAfterASyncChangeMakesAConflictCopy() {
 
   editing.controller().save();
 
-  QTRY_COMPARE(editing.controller().state(), EditorController::State::Conflict);
+  QTRY_COMPARE(editing.controller().state(), DocumentSaver::State::Conflict);
   QCOMPARE(contentOf(data.filePath(*repository, u"note.md"_s)), "theirs\n"_ba);
   QCOMPARE(conflictCopiesIn(data, *repository),
            QStringList{editing.controller().conflictCopy()});
@@ -374,7 +374,7 @@ void tst_EditorController::textTypedDuringAConflictingSaveIsSaved() {
   editing.controller().save();
   // While the save is on its way.
   QVERIFY(editing.type(0, u"more "_s));
-  QTRY_COMPARE(editing.controller().state(), EditorController::State::Conflict);
+  QTRY_COMPARE(editing.controller().state(), DocumentSaver::State::Conflict);
 
   editing.workspace().setDocumentPath({});
 

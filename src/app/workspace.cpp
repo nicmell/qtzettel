@@ -46,18 +46,10 @@ struct NoteRead {
   QString path;
   QString text;
   NoteFile file;
+  QByteArray bytes;
   // The reads that task taps of the worker turned into this one. A tap from
   // a pane that still shows one of them goes on this read.
   QList<FileStamp> earlier;
-};
-
-// The last save of the editor: the stamp of the read that its text starts
-// from, and the stamp of what it wrote.
-struct EditorSave {
-  QUuid repository;
-  QString path;
-  FileStamp from;
-  FileStamp written;
 };
 
 } // namespace
@@ -70,9 +62,6 @@ struct WorkerState {
   std::optional<OpenRepository> open;
   // A task tap saves over it.
   std::optional<NoteRead> note;
-  // The editor sends each save with the read that its text starts from, also
-  // before it hears of the save before it.
-  std::optional<EditorSave> editorSave;
 };
 
 namespace {
@@ -518,6 +507,7 @@ std::expected<NoteRead, QString> readText(const FileStore &store,
   return NoteRead{.path = path,
                   .text = std::move(decoded.text),
                   .file = NoteFile{decoded.file, content->stamp},
+                  .bytes = std::move(content->bytes),
                   .earlier = {}};
 }
 
@@ -559,6 +549,7 @@ std::expected<NoteContent, QString> readOn(WorkerState &state,
       .path = path,
       .text = std::move(note->text),
       .file = note->file,
+      .bytes = note->bytes,
       .metadata = {},
       .openCount = openCounts->value(path),
       .links = std::move(*links),
@@ -572,8 +563,11 @@ std::expected<NoteContent, QString> readOn(WorkerState &state,
                     .text = content.text},
                    *config, open.repository.properties.titleSource);
   content.images = imageFilesOf(open.store, path, content.metadata.images);
-  state.note = NoteRead{
-      .path = path, .text = content.text, .file = content.file, .earlier = {}};
+  state.note = NoteRead{.path = path,
+                        .text = content.text,
+                        .file = content.file,
+                        .bytes = content.bytes,
+                        .earlier = {}};
   return content;
 }
 
@@ -621,89 +615,6 @@ std::expected<NoteContent, QString> toggleOn(WorkerState &state,
     state.note->earlier = std::move(earlier);
   }
   return read;
-}
-
-// What the worker did for a save of the editor.
-struct EditorSaveDone {
-  std::expected<std::variant<FileStamp, ConflictCopy>, QString> saved;
-  // The open note, read again after the save.
-  std::optional<NoteContent> note;
-  // An error after the save, which kept the text.
-  QString error;
-};
-
-// The read that a save of the editor checks: the one that its text starts
-// from, or what the save before it wrote.
-NoteFile baseOf(const WorkerState &state, const NoteEdit &edit) {
-  NoteFile file = edit.file;
-  if (state.editorSave && state.editorSave->repository == edit.repository &&
-      state.editorSave->path == edit.path &&
-      state.editorSave->from == edit.file.stamp) {
-    file.stamp = state.editorSave->written;
-  }
-  return file;
-}
-
-std::expected<std::variant<FileStamp, ConflictCopy>, QString>
-saveIn(WorkerState &state, FileStore &store, const NoteEdit &edit) {
-  auto saved = saveText(store, edit.path, edit.text, baseOf(state, edit));
-  if (saved) {
-    if (const auto *stamp = std::get_if<FileStamp>(&*saved)) {
-      state.editorSave = EditorSave{.repository = edit.repository,
-                                    .path = edit.path,
-                                    .from = edit.file.stamp,
-                                    .written = *stamp};
-    }
-  }
-  return saved;
-}
-
-EditorSaveDone saveOn(WorkerState &state, const NoteEdit &edit) {
-  if (!state.open) {
-    return {.saved = std::unexpected(noRepository()),
-            .note = std::nullopt,
-            .error = {}};
-  }
-  OpenRepository &open = *state.open;
-  // The repository closed after the edit: its index reads the note at its
-  // next open.
-  if (edit.repository != open.repository.id) {
-    const auto repository = repositoryWithId(state, edit.repository);
-    if (!repository) {
-      return {.saved = std::unexpected(repository.error()),
-              .note = std::nullopt,
-              .error = {}};
-    }
-    FileStore store(rootOf(state.paths, repository->id), *state.formats,
-                    state.clock);
-    return {
-        .saved = saveIn(state, store, edit), .note = std::nullopt, .error = {}};
-  }
-  EditorSaveDone done{.saved = saveIn(state, open.store, edit),
-                      .note = std::nullopt,
-                      .error = {}};
-  if (!done.saved) {
-    return done;
-  }
-  QStringList changed{edit.path};
-  if (const auto *copy = std::get_if<ConflictCopy>(&*done.saved)) {
-    changed.append(copy->path);
-  }
-  for (const QString &path : std::as_const(changed)) {
-    if (const auto updated = open.index.updateDocument(path);
-        !updated && done.error.isEmpty()) {
-      done.error = updated.error();
-    }
-  }
-  if (state.note && state.note->path == edit.path) {
-    auto read = readOn(state, edit.path);
-    if (read) {
-      done.note = *std::move(read);
-    } else if (done.error.isEmpty()) {
-      done.error = read.error();
-    }
-  }
-  return done;
 }
 
 // The names that `folder` of `store` holds.
@@ -989,35 +900,53 @@ struct WorkDone {
   bool open = false;
   // The first error of the index after the task.
   QString indexError;
+  // The open note, read again after the task wrote it.
+  std::optional<NoteContent> note;
 };
+
+WorkDone workOnOpen(WorkerState &state, OpenRepository &open,
+                    const std::function<void(DocumentWork &)> &task) {
+  const auto config = RepositoryConfig::load(open.root);
+  if (!config) {
+    return {.opened = std::unexpected(config.error()),
+            .written = {},
+            .open = false,
+            .indexError = {},
+            .note = std::nullopt};
+  }
+  DocumentWork work{.files = &open.store,
+                    .config = &*config,
+                    .repository = &open.repository,
+                    .index = &open.index,
+                    .state = &open.state,
+                    .written = {}};
+  task(work);
+  WorkDone done{.opened = {},
+                .written = work.written,
+                .open = true,
+                .indexError = {},
+                .note = std::nullopt};
+  for (const QString &path : std::as_const(done.written)) {
+    if (const auto updated = open.index.updateDocument(path);
+        !updated && done.indexError.isEmpty()) {
+      done.indexError = updated.error();
+    }
+  }
+  if (state.note && done.written.contains(state.note->path)) {
+    auto read = readOn(state, state.note->path);
+    if (read) {
+      done.note = *std::move(read);
+    } else if (done.indexError.isEmpty()) {
+      done.indexError = read.error();
+    }
+  }
+  return done;
+}
 
 WorkDone workOn(WorkerState &state, QUuid id,
                 const std::function<void(DocumentWork &)> &task) {
   if (state.open && state.open->repository.id == id) {
-    OpenRepository &open = *state.open;
-    const auto config = RepositoryConfig::load(open.root);
-    if (!config) {
-      return {.opened = std::unexpected(config.error()),
-              .written = {},
-              .open = false,
-              .indexError = {}};
-    }
-    DocumentWork work{.files = &open.store,
-                      .config = &*config,
-                      .repository = &open.repository,
-                      .index = &open.index,
-                      .state = &open.state,
-                      .written = {}};
-    task(work);
-    WorkDone done{
-        .opened = {}, .written = work.written, .open = true, .indexError = {}};
-    for (const QString &path : std::as_const(done.written)) {
-      if (const auto updated = open.index.updateDocument(path);
-          !updated && done.indexError.isEmpty()) {
-        done.indexError = updated.error();
-      }
-    }
-    return done;
+    return workOnOpen(state, *state.open, task);
   }
   // The index of a repository that is not open reads the files at its next
   // open.
@@ -1026,7 +955,8 @@ WorkDone workOn(WorkerState &state, QUuid id,
     return {.opened = std::unexpected(repository.error()),
             .written = {},
             .open = false,
-            .indexError = {}};
+            .indexError = {},
+            .note = std::nullopt};
   }
   const QUrl root = rootOf(state.paths, id);
   const auto config = RepositoryConfig::load(root);
@@ -1034,7 +964,8 @@ WorkDone workOn(WorkerState &state, QUuid id,
     return {.opened = std::unexpected(config.error()),
             .written = {},
             .open = false,
-            .indexError = {}};
+            .indexError = {},
+            .note = std::nullopt};
   }
   FileStore store(root, *state.formats, state.clock);
   DocumentWork work{.files = &store,
@@ -1044,8 +975,11 @@ WorkDone workOn(WorkerState &state, QUuid id,
                     .state = nullptr,
                     .written = {}};
   task(work);
-  return {
-      .opened = {}, .written = work.written, .open = false, .indexError = {}};
+  return {.opened = {},
+          .written = work.written,
+          .open = false,
+          .indexError = {},
+          .note = std::nullopt};
 }
 
 // `path` after `change`, or `path` itself when the change does not touch it.
@@ -1091,14 +1025,13 @@ std::expected<NotesChange, QString> indexAfterSync(WorkerState &state,
 Workspace::Workspace(const QString &dataFolder, const FormatRegistry &formats,
                      Clock clock, QObject *parent)
     : QObject(parent), m_paths(dataFolder), m_formats(&formats), m_clock(clock),
-      m_state(std::make_unique<WorkerState>(
-          WorkerState{.paths = m_paths,
-                      .formats = &formats,
-                      .clock = std::move(clock),
-                      .registry = std::nullopt,
-                      .open = std::nullopt,
-                      .note = std::nullopt,
-                      .editorSave = std::nullopt})) {
+      m_state(
+          std::make_unique<WorkerState>(WorkerState{.paths = m_paths,
+                                                    .formats = &formats,
+                                                    .clock = std::move(clock),
+                                                    .registry = std::nullopt,
+                                                    .open = std::nullopt,
+                                                    .note = std::nullopt})) {
   m_pool.setMaxThreadCount(1);
   m_pool.setExpiryTimeout(-1);
   start();
@@ -1227,8 +1160,8 @@ Workspace::queueWork(QUuid repository,
                     return workOn(state, repository, run);
                   })
       .then(this,
-            [this,
-             repository](const WorkDone &done) -> std::expected<void, QString> {
+            [this, repository, request = m_documentRequest](
+                const WorkDone &done) -> std::expected<void, QString> {
               if (!done.opened) {
                 return done.opened;
               }
@@ -1240,6 +1173,10 @@ Workspace::queueWork(QUuid repository,
                 if (done.open) {
                   Q_EMIT documentsChanged();
                 }
+              }
+              if (done.note && request == m_documentRequest &&
+                  done.note->path == m_note.path) {
+                showNote(*done.note);
               }
               return {};
             });
@@ -1393,6 +1330,7 @@ void Workspace::toggleTask(int line) {
            [shown = NoteRead{.path = m_note.path,
                              .text = m_note.text,
                              .file = m_note.file,
+                             .bytes = m_note.bytes,
                              .earlier = {}},
             line](WorkerState &state) { return toggleOn(state, shown, line); })
       .then(this, [this, path = m_note.path](
@@ -1408,27 +1346,6 @@ void Workspace::toggleTask(int line) {
         if (note->path == m_note.path) {
           showNote(*note);
         }
-      });
-}
-
-QFuture<std::expected<std::variant<FileStamp, ConflictCopy>, QString>>
-Workspace::saveNote(const NoteEdit &edit) {
-  return onWorker(m_pool, *m_state,
-                  [edit](WorkerState &state) { return saveOn(state, edit); })
-      .then(this, [this, request = m_documentRequest,
-                   repository = edit.repository](EditorSaveDone done) {
-        Q_EMIT documentsChanged();
-        if (done.saved) {
-          Q_EMIT documentSaved(repository);
-        }
-        if (!done.error.isEmpty()) {
-          Q_EMIT failed(done.error);
-        }
-        if (done.note && request == m_documentRequest &&
-            done.note->path == m_note.path) {
-          showNote(*done.note);
-        }
-        return std::move(done.saved);
       });
 }
 
