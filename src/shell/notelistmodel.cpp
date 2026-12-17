@@ -11,16 +11,6 @@
 
 using namespace Qt::StringLiterals;
 
-namespace {
-
-// The ID of the format of a new note.
-QString noteFormatId(const Workspace &workspace) {
-  const DocumentFormat *format = workspace.formats().noteFormat();
-  return format != nullptr ? format->id() : QString();
-}
-
-} // namespace
-
 NoteListModel::NoteListModel(QObject *parent)
     : WorkspaceModel(parent,
                      Reload::Repository | Reload::Folder | Reload::Notes) {}
@@ -161,30 +151,37 @@ void NoteListModel::refresh() {
   }
 }
 
-QString NoteListModel::newNoteFileName(const QString &title) const {
+QString NoteListModel::noteFormatId() const {
+  const DocumentFormat *format =
+      workspace() != nullptr ? workspace()->formats().noteFormat() : nullptr;
+  return format != nullptr ? format->id() : QString();
+}
+
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+QString NoteListModel::newDocumentFileName(const QString &formatId,
+                                           const QString &title) const {
   if (workspace() == nullptr) {
     return {};
   }
   FileNames names(m_names);
-  return names.takeFileName(
-      workspace()->newFileName(noteFormatId(*workspace()), title));
+  return names.takeFileName(workspace()->newFileName(formatId, title));
 }
 
-void NoteListModel::createNote(const QString &title) {
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+void NoteListModel::createDocument(const QString &formatId,
+                                   const QString &title) {
   if (workspace() != nullptr) {
-    workspace()->createDocument({.formatId = noteFormatId(*workspace()),
+    workspace()->createDocument({.formatId = formatId,
                                  .folder = workspace()->folder(),
                                  .title = title});
   }
 }
 
-void NoteListModel::createFleetingNote() {
-  if (workspace() != nullptr) {
-    workspace()->createDocument({.formatId = noteFormatId(*workspace()),
-                                 .folder = workspace()->folder(),
-                                 .title = {}});
-  }
+void NoteListModel::createNote(const QString &title) {
+  createDocument(noteFormatId(), title);
 }
+
+void NoteListModel::createFleetingNote() { createDocument(noteFormatId(), {}); }
 
 void NoteListModel::makeFolder(const QString &name) {
   if (workspace() != nullptr) {

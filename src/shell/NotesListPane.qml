@@ -75,6 +75,22 @@ Page {
         searchField.forceActiveFocus();
     }
 
+    // The label of `formatId` in the menu "New", or an empty text.
+    function newLabelOf(formatId: string): string {
+        const entries = pane.formats.newDocuments;
+        for (let index = 0; index < entries.length; ++index) {
+            if (entries[index].formatId === formatId)
+                return entries[index].label;
+        }
+        return "";
+    }
+
+    // NOTE-04: asks for the title of a new document of `formatId`.
+    function askNewDocument(formatId: string) {
+        newDocumentDialog.formatId = formatId;
+        newDocumentDialog.open();
+    }
+
     objectName: "notesList"
 
     header: ToolBar {
@@ -285,7 +301,7 @@ Page {
         objectName: "newNoteShortcut"
         enabled: pane.visible
         sequences: [StandardKey.New]
-        onActivated: newNoteDialog.open()
+        onActivated: pane.askNewDocument(notes.noteFormatId)
     }
 
     Shortcut {
@@ -531,8 +547,8 @@ Page {
         }
     }
 
-    // NOTE-04 and NAV-17: a click asks for a title, and the menu makes a
-    // fleeting note or a folder.
+    // NOTE-04 and NAV-17: a click asks for the title of a note, and the menu
+    // makes a document of a format, a fleeting note or a folder.
     Button {
         id: addButton
 
@@ -544,7 +560,7 @@ Page {
         size: pane.narrow ? ControlSize.Large : ControlSize.Default
         role: Button.Accent
         display: pane.narrow ? AbstractButton.IconOnly : AbstractButton.TextBesideIcon
-        text: qsTr("New note")
+        text: qsTr("New")
         icon.source: "icons/plus.svg"
         // A round button: the radius of the large size reaches the half height.
         Theme.overrides: pane.narrow ? ({
@@ -554,7 +570,7 @@ Page {
                     }
                 }
             }) : ({})
-        onClicked: newNoteDialog.open()
+        onClicked: pane.askNewDocument(notes.noteFormatId)
         onPressAndHold: addMenu.popup()
 
         TapHandler {
@@ -567,6 +583,22 @@ Page {
             id: addMenu
 
             objectName: "addMenu"
+
+            // An entry for each format that makes documents.
+            Instantiator {
+                model: pane.formats.newDocuments
+                onObjectAdded: (index, object) => addMenu.insertItem(index, object as MenuItem)
+                onObjectRemoved: (index, object) => addMenu.removeItem(object as MenuItem)
+
+                MenuItem {
+                    required property newDocumentEntry modelData
+
+                    objectName: "newDocumentItem"
+                    text: modelData.label
+                    icon.source: modelData.icon
+                    onTriggered: pane.askNewDocument(modelData.formatId)
+                }
+            }
 
             MenuItem {
                 objectName: "fleetingNoteItem"
@@ -646,11 +678,13 @@ Page {
         }
     }
 
-    NewNoteDialog {
-        id: newNoteDialog
+    NewDocumentDialog {
+        id: newDocumentDialog
 
-        fileName: notes.newNoteFileName(newNoteDialog.noteTitle)
-        onAccepted: notes.createNote(newNoteDialog.noteTitle)
+        formatId: notes.noteFormatId
+        title: pane.newLabelOf(newDocumentDialog.formatId)
+        fileName: notes.newDocumentFileName(newDocumentDialog.formatId, newDocumentDialog.documentTitle)
+        onAccepted: notes.createDocument(newDocumentDialog.formatId, newDocumentDialog.documentTitle)
     }
 
     RenameDialog {

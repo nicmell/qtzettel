@@ -39,6 +39,9 @@ class NoteListModel : public WorkspaceModel {
       bool selectionPinned READ selectionPinned NOTIFY selectionChanged FINAL)
   Q_PROPERTY(bool selectionBookmarked READ selectionBookmarked NOTIFY
                  selectionChanged FINAL)
+  // The ID of the format of notes, or an empty ID with no workspace.
+  Q_PROPERTY(
+      QString noteFormatId READ noteFormatId NOTIFY workspaceChanged FINAL)
 
 public:
   // LST-01: a document is a file of a registered format.
@@ -74,6 +77,7 @@ public:
   [[nodiscard]] bool selectionHasNote() const;
   [[nodiscard]] bool selectionPinned() const;
   [[nodiscard]] bool selectionBookmarked() const;
+  [[nodiscard]] QString noteFormatId() const;
   Q_INVOKABLE void toggleSelected(int row);
   Q_INVOKABLE void clearSelection();
 
@@ -86,8 +90,13 @@ public:
   // The name that a rename starts from: a document without its extension.
   Q_INVOKABLE [[nodiscard]] QString editableNameAt(int row) const;
   Q_INVOKABLE void refresh();
-  // The file name that createNote() gives a note with `title`.
-  Q_INVOKABLE [[nodiscard]] QString newNoteFileName(const QString &title) const;
+  // The file name that createDocument() gives a document of `formatId` with
+  // `title`.
+  Q_INVOKABLE [[nodiscard]] QString
+  newDocumentFileName(const QString &formatId, const QString &title) const;
+  // NOTE-04: makes a document of `formatId` in the open folder, and opens it.
+  Q_INVOKABLE void createDocument(const QString &formatId,
+                                  const QString &title);
   Q_INVOKABLE void createNote(const QString &title);
   Q_INVOKABLE void createFleetingNote();
   Q_INVOKABLE void makeFolder(const QString &name);

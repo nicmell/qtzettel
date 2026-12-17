@@ -39,3 +39,15 @@ QList<QUrl> FormatViews::configurations() const {
   }
   return sections;
 }
+
+QList<NewDocumentEntry> FormatViews::newDocuments() const {
+  QList<NewDocumentEntry> entries;
+  for (const FormatView &view : m_views) {
+    if (!view.newLabel.isEmpty()) {
+      entries.append({.formatId = view.formatId,
+                      .label = view.newLabel,
+                      .icon = view.icon});
+    }
+  }
+  return entries;
+}

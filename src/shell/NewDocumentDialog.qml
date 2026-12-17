@@ -5,16 +5,19 @@ import QtQuick.Layouts
 import QtUiLib
 import QtZettel.Base
 
-// NOTE-04: asks for the title of a new note, and shows the name of its file.
+// NOTE-04: asks for the title of a new document of a format, and shows the
+// name of its file. The title of the dialog is the label of the format in the
+// menu "New".
 AdaptiveDialog {
     id: dialog
 
-    // The name of the file that the note gets.
+    // The ID of the format of the document.
+    property string formatId
+    // The name of the file that the document gets.
     property string fileName
-    readonly property string noteTitle: titleField.text
+    readonly property string documentTitle: titleField.text
 
     objectName: "newNoteDialog"
-    title: qsTr("New note")
     acceptText: qsTr("Create")
     acceptEnabled: titleField.text.trim() !== ""
     onOpenedChanged: {

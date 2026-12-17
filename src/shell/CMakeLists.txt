@@ -14,7 +14,7 @@ qt_add_qml_module(qtzettel_ui
         Breadcrumb.qml CloneDialog.qml ConfigurationPage.qml DestinationPicker.qml
         DocumentInfoDialog.qml DocumentPane.qml FolderRow.qml GitHubAccountPage.qml
         GitHubRepositoryPicker.qml GitSetupForm.qml HostKeyDialog.qml KeyManagerPage.qml Main.qml
-        NewNoteDialog.qml NoteRow.qml NotesListPane.qml PublishDialog.qml RecycleBinPage.qml
+        NewDocumentDialog.qml NoteRow.qml NotesListPane.qml PublishDialog.qml RecycleBinPage.qml
         RenameDialog.qml RepositoriesPage.qml RepositoryForm.qml ResetDialog.qml RightPanel.qml
         SearchResultRow.qml ShellState.qml Sidebar.qml SortMenu.qml SshKeyFields.qml
         SyncLogPage.qml SyncPage.qml SyncStoppedDialog.qml
