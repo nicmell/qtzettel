@@ -188,6 +188,16 @@ if(TARGET qtzettel_image)
     set_tests_properties(tst_imageview PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 endif()
 
+if(TARGET qtzettel_pdf)
+    qt_add_executable(tst_pdffile tst_pdffile.cpp)
+    set_target_properties(tst_pdffile PROPERTIES MACOSX_BUNDLE FALSE)
+    target_link_libraries(tst_pdffile PRIVATE qtzettel_pdf qtzettel_markdown Qt6::Sql Qt6::Test)
+    qt_add_resources(tst_pdffile pdfdata PREFIX / FILES data/pdf/locked.pdf data/pdf/locked-one-page.pdf)
+    qtzettel_checks(tst_pdffile)
+    qtzettel_add_test(tst_pdffile)
+    set_tests_properties(tst_pdffile PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+endif()
+
 # The project of tests/cmake/formatlinks has a format that links another one through a library.
 add_test(NAME format-links-a-format COMMAND ${CMAKE_COMMAND} --fresh
     -S ${CMAKE_CURRENT_SOURCE_DIR}/cmake/formatlinks -B ${CMAKE_CURRENT_BINARY_DIR}/formatlinks

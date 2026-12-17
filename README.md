@@ -157,6 +157,25 @@ the process, so it also covers the images in notes. The view says when an image 
 Known limits: the view shows a still image at 4096 pixels on a side at most, so it is not sharp
 over 100% of a larger image. A vector image draws at 4096 pixels of the device on a side at most.
 
+## PDF
+
+The PDF format, in `src/formats/pdf/`, shows PDF files with Qt PDF. Qt PDF has one lock for the
+process, and the lock is not fair: the thread that just let it go takes it again. Measured on
+2026-12-16 with Qt 6.12.0, a thread that asked for the lock waited 5.1 s while another thread drew
+pages with no pause. With a pause of 1 ms between two pages, it waited 6.5 ms.
+
+So one thread, `PdfEngine`, makes each call to Qt PDF for the views, and the GUI thread makes none.
+The engine sleeps for 1 ms after each task that it runs, so that another thread also gets the lock.
+
+`qAddPostRoutine()` destroys the engine at the end of the `QApplication`, after the QML engine. A
+static object goes after the lock of Qt PDF, which is a static object too. The last `QPdfDocument`
+then uses a lock that is gone.
+
+`PdfFile` reads a file of at most 64 MiB into memory. The checkout of libgit2 can write into a file
+that exists (`O_TRUNC`, `checkout.c:1544`), so an open document can read two versions of a file. The
+engine opens a larger file at its path, through `StorageKit::File`. Known limit: a sync can change
+a file over 64 MiB under its open document, until the load after the sync.
+
 ## Measures
 
 `build-release/tests/bench_core` prints these numbers. It is not a test of the gate. Build it on a

@@ -86,7 +86,7 @@ starts.
   - [ ] Step 47: format bar and errors
   - [ ] Step 48: commands
 - [ ] Phase 16: PDF (`plans/phase-16-pdf.md`)
-  - [ ] Step 49: document and page images
+  - [x] Step 49: document and page images
   - [ ] Step 50: the view
   - [ ] Step 51: find, panels and last position
   - [ ] Step 52: text in the search, and links to a page

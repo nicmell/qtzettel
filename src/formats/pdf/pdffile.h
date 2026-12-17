@@ -1,0 +1,116 @@
+#pragma once
+
+#include "filestore.h"
+#include "pdfengine.h"
+#include "pdfpagemodel.h"
+#include "workspace.h"
+
+#include <QByteArray>
+#include <QFuture>
+#include <QObject>
+#include <QPointer>
+#include <QQmlParserStatus>
+#include <QRectF>
+#include <QSizeF>
+#include <QString>
+#include <QUrl>
+#include <QtQmlIntegration/qqmlintegration.h>
+
+#include <expected>
+#include <optional>
+
+// The open document of a workspace while it is a PDF file. A read again of
+// the same document with a new stamp, such as after a sync, loads the file
+// again with its password, and keeps the rows of its pages.
+// NOLINTNEXTLINE(misc-multiple-inheritance)
+class PdfFile : public QObject, public QQmlParserStatus {
+  Q_OBJECT
+  Q_INTERFACES(QQmlParserStatus)
+  QML_ELEMENT
+  Q_PROPERTY(Workspace *workspace READ workspace WRITE setWorkspace NOTIFY
+                 workspaceChanged REQUIRED FINAL)
+  // Empty while no file is read.
+  Q_PROPERTY(QUrl url READ url NOTIFY urlChanged FINAL)
+  Q_PROPERTY(State state READ state NOTIFY stateChanged FINAL)
+  // PDF-10: true when the last password did not open the file.
+  Q_PROPERTY(
+      bool passwordRejected READ passwordRejected NOTIFY stateChanged FINAL)
+  Q_PROPERTY(int pageCount READ pageCount NOTIFY pageCountChanged FINAL)
+  // The widest width and the tallest height of the pages whose sizes came,
+  // in points.
+  Q_PROPERTY(
+      QSizeF largestPage READ largestPage NOTIFY largestPageChanged FINAL)
+  // It goes up at each load, and the URLs of imageSource() with it.
+  Q_PROPERTY(int revision READ revision NOTIFY revisionChanged FINAL)
+  Q_PROPERTY(PdfPageModel *pages READ pages CONSTANT FINAL)
+
+public:
+  enum class State { Loading, Ready, NeedsPassword, Broken, Unsupported };
+  Q_ENUM(State)
+
+  explicit PdfFile(QObject *parent = nullptr);
+  ~PdfFile() override;
+
+  [[nodiscard]] Workspace *workspace() const;
+  void setWorkspace(Workspace *workspace);
+  [[nodiscard]] QUrl url() const;
+  [[nodiscard]] State state() const;
+  [[nodiscard]] bool passwordRejected() const;
+  [[nodiscard]] int pageCount() const;
+  [[nodiscard]] QSizeF largestPage() const;
+  [[nodiscard]] int revision() const;
+  [[nodiscard]] PdfPageModel *pages() const;
+
+  // The image of `page`, from 0, or of its `part`, in fractions of its size.
+  // An empty part is the whole page. `dark` inverts the colors.
+  Q_INVOKABLE [[nodiscard]] QUrl imageSource(int page, const QRectF &part,
+                                             bool dark) const;
+  // PDF-10: loads the file again with `password`, while the file needs one.
+  Q_INVOKABLE void unlock(const QString &password);
+
+  void classBegin() override;
+  // Adds the image provider `pdf` to the QML engine, when it has none.
+  void componentComplete() override;
+
+Q_SIGNALS:
+  void workspaceChanged();
+  void urlChanged();
+  void stateChanged();
+  void pageCountChanged();
+  void largestPageChanged();
+  void revisionChanged();
+
+private:
+  // A read of the open document.
+  struct Read {
+    FileStamp stamp;
+    // Empty for a file that the engine opens at its URL: README.md, "PDF".
+    QByteArray bytes;
+  };
+
+  void read();
+  void took(int documentLoad, const QUrl &url,
+            const std::expected<Read, QString> &read);
+  void load(bool keepsRows);
+  void show(const PdfOpened &opened, bool keepsRows);
+  void showPages(int pageCount, QSizeF firstPage, bool keepsRows);
+  void setUrl(const QUrl &url);
+  void setState(State state, bool passwordRejected);
+
+  QPointer<Workspace> m_workspace;
+  int m_number;
+  PdfPageModel *m_pages;
+  QUrl m_url;
+  State m_state = State::Loading;
+  bool m_passwordRejected = false;
+  int m_revision = 0;
+  // The number of the last read and of the last load, for their answers.
+  int m_read = 0;
+  int m_load = 0;
+  // The documentLoad() of the document that the file shows.
+  std::optional<int> m_documentLoad;
+  FileStamp m_stamp;
+  // What each load of the document reads, with the password of the user.
+  PdfSource m_source;
+  QFuture<PdfOpened> m_loading;
+};

@@ -1,0 +1,229 @@
+#include "pdffile.h"
+
+#include "pageimagerequest.h"
+#include "pdfformat.h"
+#include "pdfimageprovider.h"
+
+#include <QQmlEngine>
+#include <QUuid>
+#include <StorageKit/File.h>
+#include <StorageKit/FileInfo.h>
+
+#include <atomic>
+#include <utility>
+
+using namespace Qt::StringLiterals;
+
+namespace {
+
+// A larger file stays open at its URL: README.md, "PDF".
+constexpr qint64 bytesInMemory = qint64{64} * 1024 * 1024;
+
+constexpr QStringView providerName = u"pdf";
+
+int nextNumber() {
+  static std::atomic_int last = 0;
+  return ++last;
+}
+
+PdfFile::State stateOf(PdfOpened::Status status) {
+  switch (status) {
+  case PdfOpened::Status::Ready:
+    return PdfFile::State::Ready;
+  case PdfOpened::Status::NeedsPassword:
+    return PdfFile::State::NeedsPassword;
+  case PdfOpened::Status::Unsupported:
+    return PdfFile::State::Unsupported;
+  case PdfOpened::Status::Broken:
+    break;
+  }
+  return PdfFile::State::Broken;
+}
+
+} // namespace
+
+PdfFile::PdfFile(QObject *parent)
+    : QObject(parent), m_number(nextNumber()),
+      m_pages(new PdfPageModel(m_number, this)) {
+  connect(m_pages, &PdfPageModel::largestPageChanged, this,
+          &PdfFile::largestPageChanged);
+}
+
+PdfFile::~PdfFile() {
+  m_loading.cancel();
+  if (PdfEngine *engine = PdfEngine::instance(); engine != nullptr) {
+    engine->close(m_number);
+  }
+}
+
+Workspace *PdfFile::workspace() const { return m_workspace; }
+
+void PdfFile::setWorkspace(Workspace *workspace) {
+  if (workspace == m_workspace) {
+    return;
+  }
+  if (m_workspace) {
+    disconnect(m_workspace, nullptr, this, nullptr);
+  }
+  m_workspace = workspace;
+  if (m_workspace) {
+    connect(m_workspace, &Workspace::documentChanged, this, &PdfFile::read);
+  }
+  Q_EMIT workspaceChanged();
+  read();
+}
+
+QUrl PdfFile::url() const { return m_url; }
+
+PdfFile::State PdfFile::state() const { return m_state; }
+
+bool PdfFile::passwordRejected() const { return m_passwordRejected; }
+
+int PdfFile::pageCount() const { return m_pages->rowCount(); }
+
+QSizeF PdfFile::largestPage() const { return m_pages->largestPage(); }
+
+int PdfFile::revision() const { return m_revision; }
+
+PdfPageModel *PdfFile::pages() const { return m_pages; }
+
+QUrl PdfFile::imageSource(int page, const QRectF &part, bool dark) const {
+  const PageImageRequest request{.file = m_number,
+                                 .revision = m_revision,
+                                 .page = page,
+                                 .dark = dark,
+                                 .part = part};
+  return QUrl(
+      u"image://%1/%2"_s.arg(providerName, PageImageRequest::idOf(request)));
+}
+
+void PdfFile::unlock(const QString &password) {
+  if (m_state != State::NeedsPassword) {
+    return;
+  }
+  m_source.password = password;
+  setState(State::NeedsPassword, false);
+  load(false);
+}
+
+void PdfFile::classBegin() {}
+
+void PdfFile::componentComplete() {
+  QQmlEngine *engine = qmlEngine(this);
+  const QString name = providerName.toString();
+  if (engine != nullptr && engine->imageProvider(name) == nullptr) {
+    engine->addImageProvider(name, new PdfImageProvider);
+  }
+}
+
+void PdfFile::read() {
+  const int request = ++m_read;
+  if (!m_workspace || m_workspace->documentFormat() != pdfFormatId) {
+    return;
+  }
+  const QString path = m_workspace->documentPath();
+  const QUrl url = m_workspace->fileUrl(path);
+  const int documentLoad = m_workspace->documentLoad();
+  m_workspace
+      ->work<Read>(
+          QUuid::fromString(m_workspace->repositoryId()),
+          [path, url](DocumentWork &work) -> std::expected<Read, QString> {
+            const StorageKit::FileInfo info = StorageKit::File(url).fileInfo();
+            if (info.size() > bytesInMemory) {
+              return Read{.stamp = {.size = info.size(),
+                                    .modified = info.lastModified(),
+                                    .hash = {}},
+                          .bytes = {}};
+            }
+            auto content = work.files->read(path);
+            if (!content) {
+              return std::unexpected(content.error());
+            }
+            return Read{.stamp = content->stamp,
+                        .bytes = std::move(content->bytes)};
+          })
+      .then(this, [this, request, documentLoad,
+                   url](const std::expected<Read, QString> &read) {
+        if (request == m_read) {
+          took(documentLoad, url, read);
+        }
+      });
+}
+
+void PdfFile::took(int documentLoad, const QUrl &url,
+                   const std::expected<Read, QString> &read) {
+  const bool sameDocument = m_documentLoad == documentLoad;
+  m_documentLoad = documentLoad;
+  setUrl(url);
+  if (!sameDocument) {
+    m_source.password.clear();
+    showPages(0, {}, false);
+    setState(State::Loading, false);
+  }
+  if (!read) {
+    m_loading.cancel();
+    ++m_load;
+    m_stamp = {};
+    showPages(0, {}, false);
+    setState(State::Broken, false);
+    return;
+  }
+  if (sameDocument && read->stamp == m_stamp) {
+    return;
+  }
+  m_stamp = read->stamp;
+  const bool atItsUrl = read->stamp.size > bytesInMemory;
+  m_source.bytes = atItsUrl ? QByteArray() : read->bytes;
+  m_source.url = atItsUrl ? url : QUrl();
+  load(sameDocument);
+}
+
+void PdfFile::load(bool keepsRows) {
+  PdfEngine *engine = PdfEngine::instance();
+  if (engine == nullptr) {
+    return;
+  }
+  m_loading.cancel();
+  const int request = ++m_load;
+  m_loading = engine->load(m_number, m_source);
+  m_loading.then(this, [this, request, keepsRows](const PdfOpened &opened) {
+    if (request == m_load) {
+      show(opened, keepsRows);
+    }
+  });
+}
+
+void PdfFile::show(const PdfOpened &opened, bool keepsRows) {
+  const bool ready = opened.status == PdfOpened::Status::Ready;
+  showPages(ready ? opened.pageCount : 0, opened.firstPage, ready && keepsRows);
+  ++m_revision;
+  Q_EMIT revisionChanged();
+  setState(stateOf(opened.status),
+           opened.status == PdfOpened::Status::NeedsPassword &&
+               !m_source.password.isEmpty());
+}
+
+void PdfFile::showPages(int pageCount, QSizeF firstPage, bool keepsRows) {
+  const int before = m_pages->rowCount();
+  m_pages->show(pageCount, firstPage, keepsRows);
+  if (m_pages->rowCount() != before) {
+    Q_EMIT pageCountChanged();
+  }
+}
+
+void PdfFile::setUrl(const QUrl &url) {
+  if (url == m_url) {
+    return;
+  }
+  m_url = url;
+  Q_EMIT urlChanged();
+}
+
+void PdfFile::setState(State state, bool passwordRejected) {
+  if (state == m_state && passwordRejected == m_passwordRejected) {
+    return;
+  }
+  m_state = state;
+  m_passwordRejected = passwordRejected;
+  Q_EMIT stateChanged();
+}
