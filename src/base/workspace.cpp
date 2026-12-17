@@ -728,14 +728,8 @@ struct WorkDone {
 WorkDone workOnOpen(OpenRepository &open,
                     const std::function<void(DocumentWork &)> &task) {
   const auto config = RepositoryConfig::load(open.root);
-  if (!config) {
-    return {.opened = std::unexpected(config.error()),
-            .written = {},
-            .open = false,
-            .indexError = {}};
-  }
   DocumentWork work{.files = &open.store,
-                    .config = &*config,
+                    .config = &config,
                     .repository = &open.repository,
                     .index = &open.index,
                     .state = &open.state,
@@ -768,15 +762,9 @@ WorkDone workOn(WorkerState &state, QUuid id,
   }
   const QUrl root = rootOf(state.paths, id);
   const auto config = RepositoryConfig::load(root);
-  if (!config) {
-    return {.opened = std::unexpected(config.error()),
-            .written = {},
-            .open = false,
-            .indexError = {}};
-  }
   FileStore store(root, *state.formats, state.clock);
   DocumentWork work{.files = &store,
-                    .config = &*config,
+                    .config = &config,
                     .repository = &*repository,
                     .index = nullptr,
                     .state = nullptr,

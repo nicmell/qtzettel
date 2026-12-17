@@ -3,6 +3,7 @@
 #include "editorcontroller.h"
 #include "noteformats.h"
 #include "notesession.h"
+#include "repositoryconfig.h"
 #include "testhelpers.h"
 #include "workspace.h"
 
@@ -126,6 +127,7 @@ private Q_SLOTS:
   void textTypedBeforeAMoveGoesWithTheNote();
   void conflictCopyOfALeftNoteShowsAMessage();
   void keyTypedDuringTheReadStaysOutOfTheNewNote();
+  void saveWithABrokenConfigurationWritesTheNote();
   void largeNoteDrawsOnlyTheLinesThatShow();
 };
 
@@ -527,6 +529,30 @@ void tst_EditorController::keyTypedDuringTheReadStaysOutOfTheNewNote() {
   QVERIFY(workerIsIdle(editing.workspace()));
   QCOMPARE(contentOf(data.filePath(*repository, u"b.md"_s)), "second\n"_ba);
   QCOMPARE(conflictCopiesIn(data, *repository), QStringList());
+}
+
+void tst_EditorController::saveWithABrokenConfigurationWritesTheNote() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "first\n"));
+  Editing editing(data);
+  QVERIFY(editing.open(u"note.md"_s));
+  QTRY_COMPARE(editing.shown(), u"first\n"_s);
+  // As a bad hand edit or a sync leaves it.
+  QVERIFY(data.put(*repository, RepositoryConfig::filePath(), "[1, 2]"));
+  const auto config =
+      RepositoryConfig::load(editing.workspace().repositoryUrl(repository->id));
+  QVERIFY(!config);
+  QSignalSpy failures(&editing.workspace(), &Workspace::failed);
+
+  QVERIFY(editing.type(0, u"typed "_s));
+
+  QTRY_COMPARE(contentOf(data.filePath(*repository, u"note.md"_s)),
+               "typed first\n"_ba);
+  QTRY_VERIFY(!failures.isEmpty());
+  QCOMPARE(failures.first().first().toString(), config.error());
 }
 
 void tst_EditorController::largeNoteDrawsOnlyTheLinesThatShow() {

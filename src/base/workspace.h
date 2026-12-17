@@ -141,7 +141,8 @@ struct NoteSearch {
 // What a task of a format uses on the worker thread.
 struct DocumentWork {
   FileStore *files = nullptr;
-  const RepositoryConfig *config = nullptr;
+  // The configuration of the repository, or the error of its file.
+  const std::expected<RepositoryConfig, QString> *config = nullptr;
   const Repository *repository = nullptr;
   // Null when the repository of the task is not the open one.
   DocumentIndex *index = nullptr;

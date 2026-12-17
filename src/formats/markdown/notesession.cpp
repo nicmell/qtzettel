@@ -106,6 +106,9 @@ readNote(DocumentWork &work, const QString &path) {
   if (work.index == nullptr || work.state == nullptr) {
     return std::nullopt;
   }
+  if (!*work.config) {
+    return std::unexpected(work.config->error());
+  }
   auto content = work.files->read(path);
   if (!content) {
     return std::unexpected(content.error());
@@ -136,7 +139,7 @@ readNote(DocumentWork &work, const QString &path) {
       readMetadata({.fileName = nameOf(path),
                     .modified = note.file.stamp.modified,
                     .text = note.text},
-                   *work.config, work.repository->properties.titleSource);
+                   **work.config, work.repository->properties.titleSource);
   note.images = imageFilesOf(*work.files, path, note.metadata.images);
   return note;
 }
