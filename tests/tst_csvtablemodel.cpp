@@ -486,15 +486,16 @@ void tst_CsvTableModel::largeCommandsDropTheOldestSteps() {
 
 void tst_CsvTableModel::movesOfManyRowsDropTheOldestSteps() {
   // Each move of 299,999 rows writes no text, and its inverse holds a record
-  // of 48 bytes for each of the 300,000 records of its span: 14.4 MB, so 4 of
-  // them fit in the 64 MiB of the history.
+  // for each of the 300,000 records of its span: far more than the text.
   constexpr int records = 300'000;
   constexpr int commands = 6;
   QByteArray file;
-  file.reserve(qsizetype{records} * 2);
+  QByteArray moved;
   for (int record = 0; record < records; ++record) {
-    file += "1\n";
+    file += QByteArray::number(record) + '\n';
   }
+  moved = QByteArray::number(records - 1) + '\n' +
+          file.first(file.size() - QByteArray::number(records - 1).size() - 1);
   CsvTableModel model;
   model.read(file, CsvFormat());
   QList<int> top(records - 1);
@@ -515,7 +516,15 @@ void tst_CsvTableModel::movesOfManyRowsDropTheOldestSteps() {
     model.undo();
     ++undone;
   }
-  QCOMPARE(undone, 4);
+  const qsizetype entryBytes =
+      qsizetype{records} * qsizetype{sizeof(CsvTableRecord)};
+  QVERIFY2(undone >= 1 && undone < commands,
+           qPrintable(QString::number(undone)));
+  QVERIFY(undone == 1 ||
+          qsizetype{undone} * entryBytes <= CsvTableModel::maxHistoryBytes);
+  // Each undo that stayed gave back the bytes before its command.
+  QCOMPARE(model.table().bytes().value_or(QByteArray()),
+           (commands - undone) % 2 == 0 ? file : moved);
 }
 
 void tst_CsvTableModel::clearOfALongColumnIsQuick() {

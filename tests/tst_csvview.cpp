@@ -13,12 +13,12 @@
 #include <QMetaObject>
 #include <QObject>
 #include <QPointer>
+#include <QQmlListReference>
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QSize>
 #include <QString>
-#include <QStringList>
 #include <QTest>
 #include <QUuid>
 #include <QVariant>
@@ -252,33 +252,23 @@ void tst_CsvView::commandsAreInTheMenuAt360() {
 
   click(window, menuButton);
 
-  const QStringList commands{u"csvUndoButton"_s,
-                             u"csvRedoButton"_s,
-                             u"csvAddRowAboveButton"_s,
-                             u"csvAddRowBelowButton"_s,
-                             u"csvDeleteRowsButton"_s,
-                             u"csvMoveRowsUpButton"_s,
-                             u"csvMoveRowsDownButton"_s,
-                             u"csvAddColumnLeftButton"_s,
-                             u"csvAddColumnRightButton"_s,
-                             u"csvDeleteColumnsButton"_s,
-                             u"csvMoveColumnsLeftButton"_s,
-                             u"csvMoveColumnsRightButton"_s,
-                             u"csvRenameColumnButton"_s,
-                             u"csvClearButton"_s,
-                             u"csvCutButton"_s,
-                             u"csvCopyButton"_s,
-                             u"csvPasteButton"_s,
-                             u"csvSelectAllButton"_s,
-                             u"csvConvertButton"_s};
   QVERIFY(QTest::qWaitFor([window] {
     return shownItem(window->contentItem(), u"infoMenuItem"_s) != nullptr;
   }));
-  for (const QString &command : commands) {
-    QVERIFY2(shownItem(window->contentItem(), command) != nullptr ||
-                 shownItem(window->contentItem(), command + u"MenuItem"_s) !=
+  auto *view = window->findChild<QQuickItem *>(u"csvView"_s);
+  QVERIFY(view);
+  const QQmlListReference actions(view, "actions");
+  QVERIFY(actions.count() > 0);
+  for (qsizetype index = 0; index < actions.count(); ++index) {
+    const QObject *action = actions.at(index);
+    const QString name = action->property("name").toString();
+    if (!action->property("shown").toBool()) {
+      continue;
+    }
+    QVERIFY2(shownItem(window->contentItem(), name) != nullptr ||
+                 shownItem(window->contentItem(), name + u"MenuItem"_s) !=
                      nullptr,
-             qPrintable(command));
+             qPrintable(name));
   }
 }
 
