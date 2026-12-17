@@ -156,6 +156,7 @@ private Q_SLOTS:
   void refusedValueStaysInItsCell();
   void headerOnRenamesTheColumn();
   void fileOver50MiBSaysSo();
+  void tableIsReadOnlyWhileTheNextFileReads();
   void changeOfSeparatorKeepsTheEdit();
   void changeOfFormatWritesNothing();
   void fileWithAnErrorIsReadOnly();
@@ -489,6 +490,29 @@ void tst_CsvSession::fileOver50MiBSaysSo() {
   QVERIFY(fixture.session().isTooLarge());
   QVERIFY(fixture.session().isReadOnly());
   QVERIFY(fixture.model().index(0, 0).data().toString().isEmpty());
+}
+
+void tst_CsvSession::tableIsReadOnlyWhileTheNextFileReads() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = withFile(data, u"a.csv"_s, "a,b\n1,2\n");
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"b.csv"_s, "c,d\n3,4\n"));
+  Fixture fixture(data);
+  QVERIFY(fixture.open(u"a.csv"_s));
+  CsvSession &session = fixture.session();
+
+  QSignalSpy changed(&fixture.workspace(), &Workspace::documentChanged);
+  fixture.workspace().setDocumentPath(u"b.csv"_s);
+  QVERIFY(changed.wait());
+
+  QCOMPARE(session.path(), u"a.csv"_s);
+  QVERIFY(session.isReadOnly());
+  session.openCell(0, 0);
+  QVERIFY(!session.isCellOpen());
+  QTRY_COMPARE(session.path(), u"b.csv"_s);
+  QVERIFY(!session.isReadOnly());
+  QCOMPARE(contentOf(data.filePath(*repository, u"a.csv"_s)), "a,b\n1,2\n"_ba);
 }
 
 void tst_CsvSession::changeOfSeparatorKeepsTheEdit() {

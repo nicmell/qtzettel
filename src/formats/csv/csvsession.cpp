@@ -404,8 +404,8 @@ QString CsvSession::counts() const {
 }
 
 bool CsvSession::isReadOnly() const {
-  return m_path.isEmpty() || m_tooLarge || m_newFormat.has_value() ||
-         !m_model.table().isWritable();
+  return m_path.isEmpty() || m_tooLarge || m_opening ||
+         m_newFormat.has_value() || !m_model.table().isWritable();
 }
 
 QString CsvSession::error() const {
@@ -629,6 +629,12 @@ void CsvSession::documentChanged() {
 
 void CsvSession::read(int load, const QString &path) {
   const bool again = load == m_load && !m_tooLarge && !m_path.isEmpty();
+  if (load != m_load && !m_opening) {
+    // The save of the workspace put the text of the open cell into the table.
+    closeCell();
+    m_opening = true;
+    Q_EMIT readOnlyChanged();
+  }
   const ReadRequest request{
       .number = ++m_read,
       .load = load,
@@ -668,8 +674,12 @@ void CsvSession::answer(const ReadRequest &request,
       stopFormatChange();
     }
     // The grid keeps the table that it shows.
-    if (request.load != m_load && m_workspace) {
-      m_workspace->cancelOpen(request.load);
+    if (request.load != m_load) {
+      m_opening = false;
+      Q_EMIT readOnlyChanged();
+      if (m_workspace) {
+        m_workspace->cancelOpen(request.load);
+      }
     }
     return;
   }
@@ -703,6 +713,7 @@ void CsvSession::take(int load, QUuid repository, const QString &path,
   m_tooLarge = read->tooLarge;
   m_size = read->size;
   m_readWaits = false;
+  m_opening = false;
   showTable(read->table ? *std::move(read->table)
                         : CsvTable(QByteArrayView(), CsvFormat()));
   read->table.reset();

@@ -79,9 +79,9 @@ class CsvSession : public QObject {
       QString formatSummary READ formatSummary NOTIFY formatChanged FINAL)
   // The columns and the rows, such as "5 columns, 214 rows".
   Q_PROPERTY(QString counts READ counts NOTIFY countsChanged FINAL)
-  // No edit is possible: during a read, during a change of the format, for a
-  // file that is too large, and for a table that CsvTable::isWritable()
-  // refuses.
+  // No edit is possible: during the read of another file, during a change of
+  // the format, for a file that is too large, and for a table that
+  // CsvTable::isWritable() refuses.
   Q_PROPERTY(bool readOnly READ isReadOnly NOTIFY readOnlyChanged FINAL)
   // Why the table is read-only, or an empty text.
   Q_PROPERTY(QString error READ error NOTIFY readOnlyChanged FINAL)
@@ -262,6 +262,8 @@ private:
   // The model takes a read, which is no edit.
   bool m_reading = false;
   bool m_tooLarge = false;
+  // From the documentChanged of another file to the end of its read.
+  bool m_opening = false;
   qint64 m_size = 0;
   // The last read on its way. The answer of an older one changes nothing.
   int m_read = 0;
