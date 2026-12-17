@@ -11,6 +11,7 @@
 #include <QStringList>
 #include <QTest>
 
+#include <expected>
 #include <optional>
 #include <tuple>
 
@@ -20,11 +21,15 @@ namespace {
 
 // randomMergesLoseNoText
 constexpr quint32 randomSeed = 20261217;
-constexpr int randomPairs = 2000;
+// 2,000 pairs held no wrong merge of the count rule of rule 6 that the lead
+// replaced on 2026-12-17, and 20,000 pairs hold 3.
+constexpr int randomPairs = 20000;
 constexpr int maxRows = 9;
 constexpr int maxColumns = 4;
 constexpr int maxCommands = 3;
-constexpr int commandKinds = 10;
+constexpr int commandKinds = 11;
+// The merge of 2026-12-17 merged 5,894 pairs of this seed.
+constexpr int minimumMerges = 5000;
 
 std::optional<QByteArray> merged(const QByteArray &ancestor,
                                  const QByteArray &ours,
@@ -54,19 +59,27 @@ QStringList valuesIn(const QByteArray &bytes) {
 }
 
 // A table of 1 to 9 records with values that repeat, so that equal records
-// are common.
+// are common. Half of the columns have one value in each record, as a unit
+// or a category.
 QByteArray randomTable(QRandomGenerator &random) {
   const QStringList values{u"x"_s, u"y"_s, QString()};
+  const int count = static_cast<int>(values.size());
   const int rows = random.bounded(1, maxRows + 1);
   const int columns = random.bounded(1, maxColumns + 1);
+  QList<int> constants;
+  constants.reserve(columns);
+  for (int column = 0; column < columns; ++column) {
+    constants.append(random.bounded(2) == 0 ? random.bounded(count) : -1);
+  }
   QStringList records;
   records.reserve(rows);
   QStringList fields;
   fields.reserve(columns);
   for (int row = 0; row < rows; ++row) {
     fields.clear();
-    for (int column = 0; column < columns; ++column) {
-      fields.append(values.at(random.bounded(static_cast<int>(values.size()))));
+    for (const int constant : std::as_const(constants)) {
+      fields.append(
+          values.at(constant >= 0 ? constant : random.bounded(count)));
     }
     records.append(fields.join(u','));
   }
@@ -77,6 +90,16 @@ QByteArray randomTable(QRandomGenerator &random) {
   return text.toUtf8();
 }
 
+// A file after the edits of one device.
+struct EditedFile {
+  QByteArray bytes;
+  // For each record, the record of the ancestor that it comes from, or -1
+  // for a new one.
+  QList<qsizetype> origins;
+  // For each record of the ancestor: a command changed, removed or moved it.
+  QList<bool> touched;
+};
+
 // The edits of one device, through the commands of the table. Each new text
 // is the prefix of the device and a number of its own.
 class RandomEditor {
@@ -85,20 +108,34 @@ public:
       : m_random(random), m_prefix(prefix) {}
 
   // `ancestor` after 1 to 3 commands.
-  QByteArray edited(const QByteArray &ancestor) {
+  EditedFile edited(const QByteArray &ancestor) {
     CsvTable table(ancestor, CsvFormat{});
+    m_origins.clear();
+    m_origins.reserve(table.recordCount());
+    for (qsizetype record = 0; record < table.recordCount(); ++record) {
+      m_origins.append(record);
+    }
+    m_touched = QList<bool>(table.recordCount(), false);
     const int commands = m_random->bounded(1, maxCommands + 1);
     for (int command = 0; command < commands; ++command) {
       edit(table);
     }
-    return table.bytes().value_or(QByteArray());
+    return {.bytes = table.bytes().value_or(QByteArray()),
+            .origins = m_origins,
+            .touched = m_touched};
   }
 
 private:
   QString newText() { return m_prefix + QString::number(++m_count); }
 
   qsizetype below(qsizetype size) {
-    return m_random->bounded(static_cast<int>(size));
+    return size > 0 ? m_random->bounded(static_cast<int>(size)) : 0;
+  }
+
+  void touch(qsizetype record) {
+    if (record < m_origins.size() && m_origins.at(record) >= 0) {
+      m_touched[m_origins.at(record)] = true;
+    }
   }
 
   void edit(CsvTable &table) {
@@ -108,39 +145,224 @@ private:
     case 0:
     case 1:
     case 2:
-      std::ignore = table.setValue(
-          {.record = below(rows), .column = below(columns)}, newText());
+      editValue(table, {.record = below(rows), .column = below(columns)});
       break;
     case 3:
-    case 4:
-      std::ignore = table.paste(below(rows + 1), {{newText(), newText()}});
+      editColumnValues(table, below(columns));
       break;
+    case 4:
     case 5:
-      std::ignore = table.removeRows({.first = below(rows), .count = 1});
+      addRow(table, below(rows + 1));
       break;
     case 6:
-    case 7:
-      std::ignore =
-          table.moveRows({.first = below(rows), .count = 1}, below(rows));
+      removeRow(table, below(rows));
       break;
+    case 7:
     case 8:
-      std::ignore =
-          below(2) == 0
-              ? table.insertColumns({.first = below(columns + 1), .count = 1})
-              : table.removeColumns({.first = below(columns), .count = 1});
+      moveRow(table, below(rows));
       break;
     default:
-      std::ignore = table.moveColumns({.first = below(columns), .count = 1},
-                                      below(columns));
+      editColumns(table);
       break;
+    }
+  }
+
+  void editValue(CsvTable &table, CsvCell cell) {
+    if (table.setValue(cell, newText())) {
+      touch(cell.record);
+    }
+  }
+
+  // A new value in `column` of each record, so that a change spans rows.
+  void editColumnValues(CsvTable &table, qsizetype column) {
+    for (qsizetype record = 0; record < table.recordCount(); ++record) {
+      editValue(table, {.record = record, .column = column});
+    }
+  }
+
+  // A row with new texts, or a copy of a record, as a paste of a copied row.
+  void addRow(CsvTable &table, qsizetype place) {
+    QStringList values{newText(), newText()};
+    if (table.recordCount() > 0 && below(2) == 0) {
+      const qsizetype source = below(table.recordCount());
+      values.clear();
+      values.reserve(table.fieldCount(source));
+      for (qsizetype column = 0; column < table.fieldCount(source); ++column) {
+        values.append(table.value({.record = source, .column = column}));
+      }
+    }
+    if (table.paste(place, {values})) {
+      m_origins.insert(place, -1);
+    }
+  }
+
+  void removeRow(CsvTable &table, qsizetype record) {
+    if (table.removeRows({.first = record, .count = 1})) {
+      touch(record);
+      m_origins.remove(record);
+    }
+  }
+
+  void moveRow(CsvTable &table, qsizetype record) {
+    const qsizetype destination = below(table.recordCount());
+    if (table.moveRows({.first = record, .count = 1}, destination)) {
+      touch(record);
+      m_origins.move(record, destination);
+    }
+  }
+
+  void editColumns(CsvTable &table) {
+    const qsizetype columns = table.columnCount();
+    std::expected<CsvChange, CsvRefusal> change;
+    switch (below(3)) {
+    case 0:
+      change = table.insertColumns({.first = below(columns + 1), .count = 1});
+      break;
+    case 1:
+      change = table.removeColumns({.first = below(columns), .count = 1});
+      break;
+    default:
+      change = table.moveColumns({.first = below(columns), .count = 1},
+                                 below(columns));
+      break;
+    }
+    if (change) {
+      m_touched.fill(true);
     }
   }
 
   QRandomGenerator *m_random;
   QChar m_prefix;
   int m_count = 0;
+  QList<qsizetype> m_origins;
+  QList<bool> m_touched;
 };
 
+// The records of a UTF-8 file with `,` and `""`, each one as its values.
+QList<QStringList> recordsIn(const QByteArray &bytes) {
+  return readCsv(QString::fromUtf8(bytes), CsvSeparator::Comma,
+                 CsvQuotes::Doubled)
+      .cells;
+}
+
+// One record of the ancestor and of each device.
+struct RecordVersions {
+  QStringList ancestor;
+  QStringList ours;
+  QStringList theirs;
+};
+
+// The record with the change of each device in each field. None if the
+// devices gave a field two values, or if the records have other numbers of
+// fields.
+std::optional<QStringList> fieldMerge(const RecordVersions &versions) {
+  const qsizetype count = versions.ancestor.size();
+  if (versions.ours.size() != count || versions.theirs.size() != count) {
+    return std::nullopt;
+  }
+  QStringList fields;
+  fields.reserve(count);
+  for (qsizetype field = 0; field < count; ++field) {
+    const QString &before = versions.ancestor.at(field);
+    const QString &mine = versions.ours.at(field);
+    const QString &other = versions.theirs.at(field);
+    if (mine != before && other != before && mine != other) {
+      return std::nullopt;
+    }
+    fields.append(mine != before ? mine : other);
+  }
+  return fields;
+}
+
+// The records of one device, with EditedFile::origins and
+// EditedFile::touched.
+struct DeviceRecords {
+  QList<QStringList> records;
+  QList<qsizetype> origins;
+  QList<bool> touched;
+};
+
+struct RandomPair {
+  QList<QStringList> ancestor;
+  DeviceRecords ours;
+  DeviceRecords theirs;
+};
+
+// The records of `device` that can stand for record `index` of the ancestor:
+// the one that comes from it, the new ones and the changed ones. Bytes do not
+// tell a changed record from a new one at its place.
+QList<QStringList> standIns(const RandomPair &pair, const DeviceRecords &device,
+                            qsizetype index) {
+  QList<QStringList> records;
+  records.reserve(device.records.size());
+  for (qsizetype record = 0; record < device.records.size(); ++record) {
+    const qsizetype origin = device.origins.at(record);
+    if (origin == index || origin < 0 ||
+        device.records.at(record) != pair.ancestor.at(origin)) {
+      records.append(device.records.at(record));
+    }
+  }
+  return records;
+}
+
+bool isFieldMerge(const RandomPair &pair, const QStringList &record) {
+  for (qsizetype index = 0; index < pair.ancestor.size(); ++index) {
+    const QList<QStringList> ours = standIns(pair, pair.ours, index);
+    const QList<QStringList> theirs = standIns(pair, pair.theirs, index);
+    for (const QStringList &mine : ours) {
+      for (const QStringList &other : theirs) {
+        if (fieldMerge({.ancestor = pair.ancestor.at(index),
+                        .ours = mine,
+                        .theirs = other}) == record) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+// A record of `result` that is no record of the three versions and no field
+// merge of one row.
+std::optional<QStringList> strangeRecord(const RandomPair &pair,
+                                         const QList<QStringList> &result) {
+  for (const QStringList &record : result) {
+    if (!pair.ancestor.contains(record) &&
+        !pair.ours.records.contains(record) &&
+        !pair.theirs.records.contains(record) && !isFieldMerge(pair, record)) {
+      return record;
+    }
+  }
+  return std::nullopt;
+}
+
+// A record of the ancestor that neither device touched and that `result`
+// lacks. Equal records count together: bytes do not tell them apart.
+std::optional<QStringList> lostRecord(const RandomPair &pair,
+                                      const QList<QStringList> &result) {
+  for (const QStringList &record : pair.ancestor) {
+    qsizetype untouched = 0;
+    for (qsizetype index = 0; index < pair.ancestor.size(); ++index) {
+      if (pair.ancestor.at(index) == record) {
+        untouched += 1 - static_cast<qsizetype>(pair.ours.touched.at(index)) -
+                     static_cast<qsizetype>(pair.theirs.touched.at(index));
+      }
+    }
+    if (result.count(record) < untouched) {
+      return record;
+    }
+  }
+  return std::nullopt;
+}
+
+DeviceRecords deviceRecords(const EditedFile &file) {
+  return {.records = recordsIn(file.bytes),
+          .origins = file.origins,
+          .touched = file.touched};
+}
+
+// The values of `bytes` that start with `prefix`, once each time they are
+// there.
 QStringList newTexts(const QByteArray &bytes, QChar prefix) {
   QStringList texts = valuesIn(bytes);
   texts.removeIf(
@@ -274,23 +496,39 @@ void tst_CsvFileMerge::unclearMergeKeepsBothFiles() {
 
 void tst_CsvFileMerge::randomMergesLoseNoText() {
   QRandomGenerator random(randomSeed);
+  int merges = 0;
   for (int pair = 0; pair < randomPairs; ++pair) {
     const QByteArray ancestor = randomTable(random);
-    const QByteArray ours = RandomEditor(&random, u'o').edited(ancestor);
-    const QByteArray theirs = RandomEditor(&random, u't').edited(ancestor);
+    const EditedFile ours = RandomEditor(&random, u'o').edited(ancestor);
+    const EditedFile theirs = RandomEditor(&random, u't').edited(ancestor);
 
-    const std::optional<QByteArray> result = merged(ancestor, ours, theirs);
+    const std::optional<QByteArray> result =
+        merged(ancestor, ours.bytes, theirs.bytes);
 
     if (!result) {
       continue;
     }
+    ++merges;
+    const QByteArray description =
+        described(pair, {ancestor, ours.bytes, theirs.bytes, *result});
+    const RandomPair records{.ancestor = recordsIn(ancestor),
+                             .ours = deviceRecords(ours),
+                             .theirs = deviceRecords(theirs)};
+    QVERIFY2(records.ours.records.size() == ours.origins.size() &&
+                 records.theirs.records.size() == theirs.origins.size(),
+             description.constData());
+    const QList<QStringList> mergedRecords = recordsIn(*result);
+    QVERIFY2(!strangeRecord(records, mergedRecords), description.constData());
+    QVERIFY2(!lostRecord(records, mergedRecords), description.constData());
     const QStringList values = valuesIn(*result);
-    const QStringList texts = newTexts(ours, u'o') + newTexts(theirs, u't');
+    const QStringList texts =
+        newTexts(ours.bytes, u'o') + newTexts(theirs.bytes, u't');
     for (const QString &text : texts) {
-      QVERIFY2(values.count(text) == 1,
-               described(pair, {ancestor, ours, theirs, *result}).constData());
+      QVERIFY2(values.count(text) == texts.count(text),
+               description.constData());
     }
   }
+  QVERIFY2(merges >= minimumMerges, QByteArray::number(merges).constData());
 }
 
 void tst_CsvFileMerge::recordWithALineBreakStaysWhole() {
