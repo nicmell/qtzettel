@@ -171,6 +171,22 @@ if(TARGET qtzettel_csv)
     target_compile_definitions(tst_app PRIVATE QTZETTEL_FORMAT_CSV)
 endif()
 
+if(TARGET qtzettel_image)
+    target_link_libraries(tst_gitrepository PRIVATE qtzettel_image)
+    target_compile_definitions(tst_gitrepository PRIVATE QTZETTEL_FORMAT_IMAGE)
+
+    qt_add_executable(tst_imageview tst_imageview.cpp)
+    set_target_properties(tst_imageview PROPERTIES MACOSX_BUNDLE FALSE)
+    target_link_libraries(tst_imageview PRIVATE
+        qtzettel_formats qtzettel_ui qtzettel_uiplugin
+        QtUiLibplugin StorageKit::StorageKit StorageKitplugin
+        Qt6::QuickControls2 Qt6::QuickTest Qt6::Sql Qt6::Widgets Qt6::Test git2
+    )
+    qtzettel_checks(tst_imageview)
+    qtzettel_add_test(tst_imageview)
+    set_tests_properties(tst_imageview PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+endif()
+
 # The project of tests/cmake/formatlinks has a format that links another one through a library.
 add_test(NAME format-links-a-format COMMAND ${CMAKE_COMMAND} --fresh
     -S ${CMAKE_CURRENT_SOURCE_DIR}/cmake/formatlinks -B ${CMAKE_CURRENT_BINARY_DIR}/formatlinks
@@ -194,6 +210,12 @@ if(ANDROID)
         -DAPK=${app_apk}
         -DFILES=${abi_libs}/libplugins_sqldrivers_qsqlite_${CMAKE_ANDROID_ARCH_ABI}.so
         -P ${PROJECT_SOURCE_DIR}/cmake/ApkContentsCheck.cmake)
+    if(TARGET qtzettel_image)
+        add_test(NAME app-apk-has-image-plugins COMMAND ${CMAKE_COMMAND}
+            -DAPK=${app_apk}
+            -DFILES=${abi_libs}/libplugins_imageformats_qwebp_${CMAKE_ANDROID_ARCH_ABI}.so,${abi_libs}/libplugins_imageformats_qtiff_${CMAKE_ANDROID_ARCH_ABI}.so
+            -P ${PROJECT_SOURCE_DIR}/cmake/ApkContentsCheck.cmake)
+    endif()
 
     # The offscreen platform looks for its fonts in a folder of the APK, which has none.
     get_property(tests DIRECTORY PROPERTY TESTS)

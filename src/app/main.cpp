@@ -14,6 +14,7 @@
 #include <QApplication>
 #include <QDateTime>
 #include <QDir>
+#include <QImageReader>
 #include <QNetworkAccessManager>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
@@ -30,6 +31,11 @@ int main(int argc, char *argv[]) {
   const QApplication app(argc, argv);
   QCoreApplication::setApplicationName(u"QtZettel"_s);
   QQuickStyle::setStyle(u"QtUiLib"_s);
+#ifndef Q_OS_ANDROID
+  // README.md, "Images": the PNG reader decodes the full image first.
+  constexpr int imageLimitMegabytes = 512;
+  QImageReader::setAllocationLimit(imageLimitMegabytes);
+#endif
   const QString dataFolder =
       QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
   const Clock clock = [] { return QDateTime::currentDateTime(); };

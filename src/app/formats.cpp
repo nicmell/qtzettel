@@ -6,6 +6,10 @@
 #ifdef QTZETTEL_FORMAT_CSV
 #include "csvdocumentformat.h"
 #endif
+#ifdef QTZETTEL_FORMAT_IMAGE
+#include "imageformat.h"
+#include "imageview.h"
+#endif
 
 #include <memory>
 
@@ -20,6 +24,14 @@ std::expected<void, QString> addFormats(FormatRegistry &registry,
 #ifdef QTZETTEL_FORMAT_CSV
   if (auto added = registry.add(std::make_unique<CsvDocumentFormat>());
       !added) {
+    return added;
+  }
+#endif
+#ifdef QTZETTEL_FORMAT_IMAGE
+  if (auto added = registry.add(std::make_unique<ImageFormat>()); !added) {
+    return added;
+  }
+  if (auto added = views.add(imageView()); !added) {
     return added;
   }
 #endif

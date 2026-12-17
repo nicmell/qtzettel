@@ -8,7 +8,7 @@ target_link_libraries(qtzettel_formats
 # A build can leave out each of these formats. The ones that it has join the app, and their QML
 # modules join the resource map below.
 set(format_modules)
-foreach(format IN ITEMS csv)
+foreach(format IN ITEMS csv image)
     if(NOT TARGET qtzettel_${format})
         continue()
     endif()

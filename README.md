@@ -134,6 +134,29 @@ of the system opens its files.
 The configure makes the option `QTZETTEL_FORMAT_<NAME>`, and the test `qmllint:<name>`. Configure
 one time with the option off, and make sure that the build and the tests pass.
 
+## Images
+
+The image format, in `src/formats/image/`, shows the files that the image readers of the device
+know. So HEIC is an image on macOS, and another file on Android.
+
+The readers of Qt refuse an image that is over a memory limit. The PNG reader decodes the full
+image before it scales it, and a QML `Image` holds more memory than the reader alone. Measured on
+2026-12-16 with an image of 12,240 × 8,160 pixels:
+
+| Case | Result |
+|---|---|
+| JPEG, full size | Qt refuses it: over the limit of 256 MB |
+| JPEG, scaled to 4096 by the reader | 60 ms |
+| PNG, scaled to 4096 | Qt refuses it: the PNG reader decodes the full image first |
+| PNG, scaled, with a limit of 1024 MB | 168 ms, 444 MB at the peak, with `QImageReader` alone |
+| PNG in a QML `Image`, with a limit of 512 MB | 920 MB at the peak |
+
+So `main.cpp` sets a limit of 512 MB on the desktop, and Android keeps 256 MB. The limit is for
+the process, so it also covers the images in notes. The view says when an image is over it.
+
+Known limits: the view shows a still image at 4096 pixels on a side at most, so it is not sharp
+over 100% of a larger image. A vector image draws at 4096 pixels of the device on a side at most.
+
 ## Measures
 
 `build-release/tests/bench_core` prints these numbers. It is not a test of the gate. Build it on a
