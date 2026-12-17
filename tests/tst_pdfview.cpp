@@ -617,6 +617,9 @@ void tst_PdfView::positionGoesWithARename() {
     app.workspace().runOnWorker(
         [waiting = held->get_future().share()] { waiting.wait(); });
     const auto release = qScopeGuard([held] { held->set_value(); });
+    // A change with no turn of the event loop before the rename, so that its
+    // timer has not fired at any speed of the run.
+    QVERIFY(viewStateOf(window)->setProperty("dark", true));
     app.workspace().rename({.path = u"book.pdf"_s, .newName = u"renamed"_s});
     QTest::qWait(1500);
   }
@@ -628,6 +631,7 @@ void tst_PdfView::positionGoesWithARename() {
   app.workspace().setDocumentPath(renamed);
   QTRY_COMPARE(app.workspace().documentPath(), renamed);
   QTRY_COMPARE(currentPageOf(window), 6);
+  QVERIFY(viewStateOf(window)->property("dark").toBool());
 }
 
 void tst_PdfView::placeOnATurnedPageShowsItsPage() {
