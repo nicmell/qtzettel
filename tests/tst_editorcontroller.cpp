@@ -151,6 +151,7 @@ private Q_SLOTS:
   void textTypedBeforeARenameGoesToTheNewName();
   void textTypedBeforeAMoveGoesWithTheNote();
   void conflictCopyOfALeftNoteShowsAMessage();
+  void conflictOfASaveAfterTheSwitchGoesToTheWorkspace();
   void keyTypedDuringTheOpenGoesToTheShownNote();
   void keyTypedDuringTheReadChangesNoNote();
   void saveWithABrokenConfigurationWritesTheNote();
@@ -522,6 +523,48 @@ void tst_EditorController::conflictCopyOfALeftNoteShowsAMessage() {
   QCOMPARE(messages.count(), 1);
   QVERIFY(messages.constFirst().constFirst().toString().contains(
       copies.constFirst()));
+}
+
+// After the switch, the window may show the view of another format, and the
+// owner of the saver no longer shows its messages.
+void tst_EditorController::conflictOfASaveAfterTheSwitchGoesToTheWorkspace() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "first\n"));
+  QVERIFY(data.put(*repository, u"other.md"_s, "# Other\n"));
+  Editing editing(data);
+  editing.configuration().setAutoSave(false);
+  QVERIFY(editing.open(u"note.md"_s));
+  QTRY_COMPARE(editing.shown(), u"first\n"_s);
+  const auto pause = std::make_shared<QSemaphore>();
+  const auto hold = std::make_shared<QSemaphore>();
+  const auto resume = qScopeGuard([pause, hold] {
+    pause->release();
+    hold->release();
+  });
+  editing.workspace().runOnWorker([pause] { pause->acquire(); });
+  editing.workspace().setDocumentPath(u"other.md"_s);
+  // The saver sends this change at documentChanged.
+  QVERIFY(editing.type(0, u"mine "_s));
+  editing.workspace().runOnWorker([hold] { hold->acquire(); });
+  pause->release();
+  QTRY_COMPARE(editing.workspace().documentPath(), u"other.md"_s);
+  QVERIFY(data.put(*repository, u"note.md"_s, "theirs\n",
+                   thursdayMorning().addDays(1)));
+  QSignalSpy toWorkspace(&editing.workspace(), &Workspace::notified);
+  QSignalSpy toOwner(&editing.controller(), &EditorController::notified);
+
+  hold->release();
+
+  QVERIFY(workerIsIdle(editing.workspace()));
+  QTRY_COMPARE(toWorkspace.count(), 1);
+  const QStringList copies = conflictCopiesIn(data, *repository);
+  QCOMPARE(copies.size(), 1);
+  QVERIFY(toWorkspace.constFirst().constFirst().toString().contains(
+      copies.constFirst()));
+  QCOMPARE(toOwner.count(), 0);
 }
 
 void tst_EditorController::keyTypedDuringTheOpenGoesToTheShownNote() {

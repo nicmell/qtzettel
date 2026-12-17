@@ -43,6 +43,7 @@
 #include <QList>
 #include <QMetaMethod>
 #include <QMetaObject>
+#include <QPointer>
 #include <QPointingDevice>
 #include <QQmlComponent>
 #include <QQuickItem>
@@ -51,6 +52,7 @@
 #include <QQuickWindow>
 #include <QRegularExpression>
 #include <QScopeGuard>
+#include <QSemaphore>
 #include <QSignalSpy>
 #include <QStyleHints>
 #include <QTemporaryDir>
@@ -65,6 +67,7 @@
 
 #include <algorithm>
 #include <expected>
+#include <memory>
 #include <optional>
 #include <tuple>
 #include <utility>
@@ -1515,18 +1518,34 @@ void tst_App::conflictMessageShowsAfterTheViewIsGone() {
   QQuickItem *text = editorOfNote(app, window, u"note.md"_s);
   QVERIFY(text);
   QTRY_COMPARE(text->property("text").toString(), u"first\n"_s);
+  const QPointer<QQuickItem> noteView =
+      window->findChild<QQuickItem *>(u"noteView"_s);
+  QVERIFY(noteView);
+  auto *notice = window->findChild<QObject *>(u"notice"_s);
+  QVERIFY(notice);
+  const auto pause = std::make_shared<QSemaphore>();
+  const auto hold = std::make_shared<QSemaphore>();
+  const auto resume = qScopeGuard([pause, hold] {
+    pause->release();
+    hold->release();
+  });
+  app.workspace().runOnWorker([pause] { pause->acquire(); });
+  app.workspace().setDocumentPath(u"a.fake"_s);
+  // Between aboutToChangeDocument and documentChanged: the saver sends these
+  // keys at documentChanged.
   for (const char key : {'M', 'i', 'n', 'e', ' '}) {
     QTest::keyClick(window, key);
   }
   QTRY_COMPARE(text->property("text").toString(), u"Mine first\n"_s);
+  app.workspace().runOnWorker([hold] { hold->acquire(); });
+  pause->release();
+  QTRY_COMPARE(app.workspace().documentPath(), u"a.fake"_s);
+  QTRY_VERIFY(noteView.isNull());
   QVERIFY(data.put(*repository, u"note.md"_s, "theirs\n",
                    thursdayMorning().addDays(1)));
-  auto *notice = window->findChild<QObject *>(u"notice"_s);
-  QVERIFY(notice);
 
-  app.workspace().setDocumentPath(u"a.fake"_s);
+  hold->release();
 
-  QTRY_VERIFY(window->findChild<QQuickItem *>(u"fakeView"_s));
   QTRY_VERIFY(notice->property("opened").toBool());
   QVERIFY(notice->property("text").toString().contains(u"note"_s));
 #else

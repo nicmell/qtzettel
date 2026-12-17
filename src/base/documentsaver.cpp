@@ -222,16 +222,16 @@ void DocumentSaver::take(const SavedFile &sent, int load,
   const auto *copy = result ? std::get_if<ConflictCopy>(&*result) : nullptr;
   // Also for a document that the owner left, which shows no conflict.
   if (copy != nullptr) {
-    Q_EMIT notified(conflictMessage(sent.path, copy->path));
+    tell(load, conflictMessage(sent.path, copy->path));
   }
   if (load != m_load) {
     if (!result) {
-      Q_EMIT failed(result.error());
+      fail(load, result.error());
     }
     return;
   }
   --m_saving;
-  takeOwn(sent, result);
+  takeOwn(sent, load, result);
   // The change that the owner made while a save that went to a conflict copy
   // was on its way.
   if (m_copy && m_saving == 0) {
@@ -243,11 +243,11 @@ void DocumentSaver::take(const SavedFile &sent, int load,
   updateState();
 }
 
-void DocumentSaver::takeOwn(const SavedFile &sent,
+void DocumentSaver::takeOwn(const SavedFile &sent, int load,
                             const std::expected<Saved, QString> &result) {
   if (!result) {
     m_failed = true;
-    Q_EMIT failed(result.error());
+    fail(load, result.error());
     if (m_saving == 0) {
       m_modified = true;
     }
@@ -270,6 +270,22 @@ void DocumentSaver::takeOwn(const SavedFile &sent,
   if (m_saving == 0) {
     saved.stamp = std::get<FileStamp>(*result);
   }
+}
+
+void DocumentSaver::tell(int load, const QString &message) {
+  if (m_workspace && m_workspace->documentLoad() != load) {
+    Q_EMIT m_workspace->notified(message);
+    return;
+  }
+  Q_EMIT notified(message);
+}
+
+void DocumentSaver::fail(int load, const QString &message) {
+  if (m_workspace && m_workspace->documentLoad() != load) {
+    Q_EMIT m_workspace->failed(message);
+    return;
+  }
+  Q_EMIT failed(message);
 }
 
 DocumentSaver::State DocumentSaver::stateFor() const {

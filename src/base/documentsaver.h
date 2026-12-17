@@ -111,7 +111,9 @@ Q_SIGNALS:
   // The last save on its way came back. `wrote` is true when a save since the
   // last settled() wrote the document.
   void settled(bool wrote);
-  // NOTE-20: a save went to a conflict copy, which the message names.
+  // NOTE-20: a save went to a conflict copy, which the message names. The
+  // messages of a document that the workspace no longer shows go to
+  // Workspace::notified and Workspace::failed.
   void notified(const QString &message);
   void failed(const QString &message);
 
@@ -122,8 +124,13 @@ private:
   void take(const SavedFile &sent, int load,
             const std::expected<Saved, QString> &result);
   // A result of a save of the document that the saver holds.
-  void takeOwn(const SavedFile &sent,
+  void takeOwn(const SavedFile &sent, int load,
                const std::expected<Saved, QString> &result);
+  // A message about a save of load `load`. When the workspace shows another
+  // document, the view of the owner may be gone from the window, and the
+  // message goes to the workspace.
+  void tell(int load, const QString &message);
+  void fail(int load, const QString &message);
   [[nodiscard]] State stateFor() const;
   void updateState();
 
