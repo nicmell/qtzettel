@@ -15,8 +15,8 @@
 #include <QStringView>
 
 #include <algorithm>
-#include <numeric>
 #include <optional>
+#include <ranges>
 #include <utility>
 
 namespace {
@@ -429,7 +429,7 @@ struct Edge {
 class DisjointSets {
 public:
   explicit DisjointSets(qsizetype size) : m_parents(size) {
-    std::ranges::iota(m_parents, qsizetype{0});
+    std::ranges::copy(std::views::iota(qsizetype{0}, size), m_parents.begin());
   }
 
   qsizetype root(qsizetype node) {

@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <limits>
-#include <numeric>
 #include <ranges>
 #include <utility>
 
@@ -312,7 +311,7 @@ QString CsvTableModel::copy(const CsvSelection &selection,
   QStringList lines;
   if (selection.kind == CsvSelection::Kind::Rows) {
     QList<int> all(m_columnCount);
-    std::ranges::iota(all, 0);
+    std::ranges::copy(std::views::iota(0, m_columnCount), all.begin());
     const QList<int> rows = rowsOf(selection, current);
     lines.reserve(rows.size());
     for (const int row : rows) {
