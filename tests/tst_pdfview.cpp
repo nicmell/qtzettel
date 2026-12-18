@@ -330,6 +330,7 @@ private Q_SLOTS:
   void scrolledPagesGetTheirImagesFirst();
   void pageThatLeftDropsItsLinksAndMarks();
   void equalKeyZoomsIn();
+  void goToPageShowsThatPageInTheCounter();
 };
 
 void tst_PdfView::initTestCase() { QQuickStyle::setStyle(u"QtUiLib"_s); }
@@ -924,6 +925,26 @@ void tst_PdfView::equalKeyZoomsIn() {
   QTest::keyClick(window, Qt::Key_Equal, Qt::ControlModifier);
 
   QTRY_VERIFY(state->property("renderScale").toReal() > scale);
+}
+
+// Page 2 of outline.pdf is turned, so page 3 is under the middle of the view
+// after a jump to page 2.
+void tst_PdfView::goToPageShowsThatPageInTheCounter() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Papers"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"outline.pdf"_s, resource(u"outline.pdf"_s)));
+  App app(data);
+  QQuickWindow *window = openPdf(app, u"outline.pdf"_s, QSize(1280, 800));
+  QVERIFY(window);
+  auto *view = window->findChild<QQuickItem *>(u"pdfView"_s);
+  QVERIFY(view);
+
+  QVERIFY(QMetaObject::invokeMethod(view, "goToPage", Q_ARG(int, 1)));
+
+  QVERIFY(settled(window));
+  QCOMPARE(currentPageOf(window), 1);
 }
 
 int main(int argc, char *argv[]) {

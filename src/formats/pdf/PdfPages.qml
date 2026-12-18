@@ -31,6 +31,10 @@ ListView {
     // moveHeld().
     property int heldPage: -1
     property point heldPoint
+    // The page of the last jump, while it is in view and nobody scrolled
+    // since: the current page, also when the next page holds the middle of
+    // the view. Else -1.
+    property int jumpedPage: -1
     // The pages in view, or -1.
     property int firstShown: -1
     property int lastShown: -1
@@ -51,6 +55,7 @@ ListView {
             const end = list.contentPoint(item, Qt.point(item.pointSize.width, top));
             list.scrollTo(Math.min(start.y, end.y));
         }
+        list.jumpedPage = page;
         list.updateCurrentPage();
     }
 
@@ -182,6 +187,11 @@ ListView {
             list.viewState.currentPage = -1;
             return;
         }
+        if (list.jumpedPage >= 0 && list.jumpedPage < list.count && list.jumpedPage >= list.firstShown && list.jumpedPage <= list.lastShown) {
+            list.viewState.currentPage = list.jumpedPage;
+            return;
+        }
+        list.jumpedPage = -1;
         const x = list.contentX + list.width / 2;
         const y = list.contentY + list.height / 2;
         let index = list.indexAt(x, y);
@@ -213,6 +223,7 @@ ListView {
     }
 
     function scrollTo(y: real) {
+        list.jumpedPage = -1;
         const top = list.originY - list.topMargin;
         const bottom = list.originY + list.contentHeight + list.bottomMargin - list.height;
         list.contentY = Math.max(top, Math.min(bottom, y));
@@ -241,6 +252,7 @@ ListView {
     onWidthChanged: list.fitToSize()
     onHeightChanged: list.fitToSize()
     onContentYChanged: list.updateCurrentPage()
+    onMovementStarted: list.jumpedPage = -1
     onCountChanged: list.updateCurrentPage()
     Component.onCompleted: list.fitToSize()
 
