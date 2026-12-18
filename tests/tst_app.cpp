@@ -539,6 +539,7 @@ private Q_SLOTS:
   void backKeyGoesBackOneStepAt360();
   void returnOnAFileOfAnotherTypeKeepsTheKeysInTheList();
   void listTakesTheKeysBackWhenTheNoteClosesAt360();
+  void backKeyGoesUpOneFolder();
   void backKeyClosesTheLinkPicker();
   void backKeyLeavesFocusMode();
   void backKeyPressedTwiceBeforeItsReleaseTakesOneStep();
@@ -4082,6 +4083,29 @@ void tst_App::backKeyLeavesFocusMode() {
 
   QVERIFY(!editor->property("focusMode").toBool());
   QCOMPARE(app.workspace().documentPath(), u"note.md"_s);
+}
+
+// NFR-11: as the breadcrumb.
+void tst_App::backKeyGoesUpOneFolder() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"Projects/Plans/a.md"_s, "# A\n"));
+  App app(data);
+  QQuickWindow *window = app.load({360, 640});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+  app.workspace().setFolder(u"Projects/Plans"_s);
+  QTRY_COMPARE(app.workspace().folder(), u"Projects/Plans"_s);
+
+  QVERIFY(pressBack(window));
+  QTRY_COMPARE(app.workspace().folder(), u"Projects"_s);
+  QVERIFY(pressBack(window));
+  QTRY_COMPARE(app.workspace().folder(), QString());
+
+  QVERIFY(!pressBack(window));
 }
 
 QTEST_MAIN(tst_App)

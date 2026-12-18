@@ -44,8 +44,10 @@ ApplicationWindow {
     function goBack() {
         if (pages.depth > 1)
             pages.pop();
-        else if (window.compact)
+        else if (window.compact && window.workspace.documentPath !== "")
             window.workspace.documentPath = "";
+        else
+            window.workspace.folder = window.workspace.folder.split("/").slice(0, -1).join("/");
     }
 
     // A page of a format.
@@ -82,7 +84,7 @@ ApplicationWindow {
 
     BackKey {
         overlay: window.Overlay.overlay
-        active: pages.depth > 1 || (window.compact && window.workspace.documentPath !== "")
+        active: pages.depth > 1 || (window.compact && window.workspace.documentPath !== "") || window.workspace.folder !== ""
         onActivated: window.goBack()
     }
 
