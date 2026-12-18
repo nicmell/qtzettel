@@ -87,6 +87,7 @@ if(QTZETTEL_LINT)
     qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/indexfixture.h)
     qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/noteformats.h)
     qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/sshkeys.h)
+    qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/sshserver.h)
     qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/testhelpers.h)
 endif()
 
