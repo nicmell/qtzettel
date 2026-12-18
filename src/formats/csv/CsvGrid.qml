@@ -17,6 +17,9 @@ FocusScope {
     readonly property ComponentTokens components: Theme.components as ComponentTokens
     // The dialog of a value with a line break ended with OK.
     property bool dialogAccepted
+    // The font of the cells, from the style. A QFont of C++ takes the family of
+    // the app instead.
+    readonly property font cellFont: fontSource.font
 
     signal currentRequested(row: int, column: int)
     // Opens the cell with `text`, or with its value if `text` is undefined.
@@ -424,5 +427,11 @@ FocusScope {
             color: grid.maps.colors.status.colorErrorText
             Layout.fillWidth: true
         }
+    }
+
+    Label {
+        id: fontSource
+
+        visible: false
     }
 }

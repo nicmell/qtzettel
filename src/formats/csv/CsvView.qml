@@ -310,7 +310,7 @@ DocumentView {
 
         workspace: view.workspace
         configuration: view.configuration
-        font.pixelSize: view.maps.typography.text.fontSize
+        font: grid.cellFont
         cellPadding: view.maps.spacing.padding.paddingBase
         onFailed: message => view.failed(message)
         onNotified: message => view.notified(message)
