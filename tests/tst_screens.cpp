@@ -4,29 +4,50 @@
 #ifdef QTZETTEL_FORMAT_CSV
 #include "csvsession.h"
 #endif
+#include "documentformat.h"
+#include "formatregistry.h"
 #include "gitlibrary.h"
+#include "gitrepository.h"
 #include "gittesting.h"
+#include "importcontroller.h"
+#include "keymanager.h"
 #include "knownhosts.h"
+#include "linkrouter.h"
 #include "noteformats.h"
 #include "notelistmodel.h"
+#ifdef QTZETTEL_FORMAT_PDF
+#include "pdfengine.h"
+#endif
 #include "repository.h"
 #include "repositoryregistry.h"
+#include "richtextwriter.h"
 #include "sshkeys.h"
+#include "sshserver.h"
+#include "synccontroller.h"
 #include "syncservice.h"
 #include "testhelpers.h"
 #include "workspace.h"
 
+#include <QBuffer>
 #include <QByteArray>
+#include <QByteArrayView>
+#include <QColor>
+#include <QCoreApplication>
 #include <QDebug>
 #include <QDir>
+#include <QDragEnterEvent>
+#include <QDragMoveEvent>
 #include <QFile>
+#include <QFileInfo>
 #include <QFuture>
 #include <QIODevice>
 #include <QImage>
 #include <QImageReader>
 #include <QList>
 #include <QMetaObject>
+#include <QMimeData>
 #include <QObject>
+#include <QPointF>
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQmlProperty>
@@ -35,6 +56,7 @@
 #include <QQuickWindow>
 #include <QRegularExpression>
 #include <QSize>
+#include <QSizeF>
 #include <QString>
 #include <QStringList>
 #include <QTemporaryDir>
@@ -45,8 +67,13 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <chrono>
 #include <expected>
+#include <memory>
 #include <optional>
+#include <semaphore>
+#include <thread>
 #include <tuple>
 #include <utility>
 
@@ -105,14 +132,65 @@ QByteArray resourceBytes(const QString &path) {
 }
 #endif
 
+// The remote that the repository of a fixture syncs with.
+enum class Remote {
+  None,
+  // A bare repository in a folder.
+  Folder,
+  // A bare repository behind an sshd, whose hook refuses each push with the
+  // text of GitHub for a file over its limit.
+  Declining,
+};
+
+// The rows of a refused push need the sshd of the system, which a phone and
+// some machines do not have.
+bool lacksSshd(Remote remote) {
+  return remote == Remote::Declining &&
+         !QFile::exists(QString::fromLatin1(sshd));
+}
+
+// The reads of HeldFormat wait while this is true.
+std::atomic_bool &readsHeld() {
+  static std::atomic_bool held{false};
+  return held;
+}
+
+// The files *.held, whose second pass waits while readsHeld(): the sidebar
+// counts them as files that it reads.
+class HeldFormat final : public DocumentFormat {
+public:
+  [[nodiscard]] QString id() const override { return u"held"_s; }
+  [[nodiscard]] QStringList extensions() const override { return {u"held"_s}; }
+  [[nodiscard]] qint64 factsLimit() const override { return 1024; }
+  [[nodiscard]] QByteArray factsVersion(const FactsContext &) const override {
+    return "1"_ba;
+  }
+  [[nodiscard]] bool readsFactsLater() const override { return true; }
+  [[nodiscard]] DocumentFacts readFacts(const FactsSource &source,
+                                        const FactsContext &) const override {
+    while (readsHeld().load() && !source.cancelled->load()) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    DocumentFacts facts;
+    facts.title = source.fileName;
+    return facts;
+  }
+};
+
+// The formats of the app, and HeldFormat.
+std::expected<void, QString> addHeldFormat(FormatRegistry &formats,
+                                           FormatViews &) {
+  return formats.add(std::make_unique<HeldFormat>());
+}
+
 class Fixture {
 public:
-  // With `synced`, the repository syncs with a bare remote.
-  explicit Fixture(bool synced) {
+  explicit Fixture(Remote remote) {
     auto repository = m_data.addRepository(u"Notes"_s);
     if (!repository || !writeNotes(*repository) ||
         !writeDialect(m_data, *repository) ||
-        (synced && !setRemote(*repository))) {
+        (remote == Remote::Folder && !setRemote(*repository)) ||
+        (remote == Remote::Declining && !setDecliningRemote(*repository))) {
       return;
     }
     m_repository = *std::move(repository);
@@ -121,6 +199,13 @@ public:
   [[nodiscard]] bool isValid() const { return m_repository.has_value(); }
   [[nodiscard]] const AppData &data() const { return m_data; }
   [[nodiscard]] const Repository &repository() const { return *m_repository; }
+  // A folder out of the data folder, as the files of the user.
+  [[nodiscard]] QString outside(const QString &name) const {
+    return m_outside.filePath(name);
+  }
+  // With Remote::Declining, the key of the sync, whose secrets the store of
+  // the app needs.
+  [[nodiscard]] const std::optional<SshKeyPair> &key() const { return m_key; }
 
 private:
   bool writeNotes(const Repository &repository) {
@@ -180,8 +265,63 @@ private:
     return registry && registry->setSync(repository.id, sync).has_value();
   }
 
+  bool setDecliningRemote(const Repository &repository) {
+    if (!QFile::exists(QString::fromLatin1(sshd)) || !m_outside.isValid()) {
+      return false;
+    }
+    const QString remote = m_remote.filePath(u"declined.git"_s);
+    const QString hook = remote + u"/hooks/pre-receive"_s;
+    if (!m_remote.isValid() || !makeBareRemote(remote) ||
+        !writeFile(hook,
+                   "#!/bin/sh\n"
+                   "cat >&2 <<'END'\n"
+                   "error: Trace: 8c1e5fd2a3b4c6d7e8f9a0b1c2d3e4f5\n"
+                   "error: See https://gh.io/lfs for more information.\n"
+                   "error: File Projects/Recordings/interview-2026-03-14.mov "
+                   "is 120.00 MB; this exceeds GitHub's file size limit of "
+                   "100.00 MB\n"
+                   "error: GH001: Large files detected. You may want to try "
+                   "Git Large File Storage - https://git-lfs.github.com.\n"
+                   "END\n"
+                   "exit 1\n") ||
+        !QFile::setPermissions(hook, QFile::ReadOwner | QFile::WriteOwner |
+                                         QFile::ExeOwner)) {
+      return false;
+    }
+    m_server = std::make_unique<SshServer>(
+        QStringList{QString(testkeys::ed25519Pem.publicLine)});
+    auto key = KeyManager::importKey(
+        u"test"_s, QString(testkeys::ed25519Pem.privateKey),
+        QString(testkeys::ed25519Pem.passphrase), thursdayMorning());
+    auto registry =
+        RepositoryRegistry::load(AppPaths(m_data.path()), noteFormats());
+    const QString knownHosts =
+        QDir(m_data.path()).filePath(AppPaths::knownHosts());
+    if (!m_server->isRunning() || !key || !registry ||
+        !QDir().mkpath(QFileInfo(knownHosts).absolutePath()) ||
+        !writeFile(knownHosts, m_server->knownHostLine(u"ed25519"_s) +
+                                   m_server->knownHostLine(u"ecdsa"_s))) {
+      return false;
+    }
+    m_key = *std::move(key);
+    SyncSettings sync;
+    sync.remoteUrl = m_server->url(remote);
+    sync.branch = u"main"_s;
+    sync.credential = CredentialKind::Ssh;
+    sync.sshKey = m_key->key.id;
+    return registry->setSync(repository.id, sync).has_value() &&
+           GitRepository::init(
+               QDir(m_data.path())
+                   .filePath(AppPaths::repository(repository.id)),
+               {.url = sync.remoteUrl, .branch = sync.branch})
+               .has_value();
+  }
+
   AppData m_data;
   QTemporaryDir m_remote;
+  QTemporaryDir m_outside;
+  std::unique_ptr<SshServer> m_server;
+  std::optional<SshKeyPair> m_key;
   std::optional<Repository> m_repository;
 };
 
@@ -402,13 +542,14 @@ bool askHostKey(Screen screen) {
 }
 
 #ifdef QTZETTEL_FORMAT_IMAGE
-bool openImage(Screen screen) {
+// Opens the image at `path`, and waits for its pixels or its problem.
+bool openImage(Screen screen, const QString &path = u"photo.png"_s) {
   Workspace &workspace = screen.app->workspace();
   if (!QTest::qWaitFor(
           [&workspace] { return !workspace.repositoryId().isEmpty(); })) {
     return false;
   }
-  workspace.setDocumentPath(u"photo.png"_s);
+  workspace.setDocumentPath(path);
   return QTest::qWaitFor([&screen] {
     const auto *image = named(screen, u"imageItem"_s);
     const auto *problem = named(screen, u"imageProblem"_s);
@@ -420,7 +561,6 @@ bool openImage(Screen screen) {
 }
 #endif
 
-#ifdef QTZETTEL_FORMAT_CSV
 // A visible item `name`, also a delegate, which has no QObject parent.
 bool shows(Screen screen, const QString &name) {
   return std::ranges::any_of(
@@ -428,6 +568,7 @@ bool shows(Screen screen, const QString &name) {
       [&name](const QQuickItem *item) { return item->objectName() == name; });
 }
 
+#ifdef QTZETTEL_FORMAT_CSV
 // The table `path` in its grid, or in the panel of a file over the limit.
 bool openTable(Screen screen, const QString &path) {
   Workspace &workspace = screen.app->workspace();
@@ -466,26 +607,37 @@ bool openPdf(Screen screen, const QString &path, Shown shown) {
     return false;
   }
   workspace.setDocumentPath(path);
-  return QTest::qWaitFor(shown);
+  // In the gate, under the load of the other tests, the first page of
+  // letters.pdf took more than the 5 s of qWaitFor.
+  return QTest::qWaitFor(shown, 30'000);
 }
 
-// Opens outline.pdf, and waits until its first page shows. A page of the
-// column is not a child of the window.
+// The image of page `index` of the column. A page of the column is not a
+// child of the window.
+const QQuickItem *pageImage(Screen screen, int index) {
+  auto *list = named(screen, u"pdfPageList"_s);
+  QQuickItem *page = nullptr;
+  if (list == nullptr ||
+      !QMetaObject::invokeMethod(list, "itemAtIndex",
+                                 Q_RETURN_ARG(QQuickItem *, page),
+                                 Q_ARG(int, index)) ||
+      page == nullptr) {
+    return nullptr;
+  }
+  return page->findChild<QQuickItem *>(u"pdfPageImage"_s);
+}
+
+// Page `index` of the column shows its pixels.
+bool pageShows(Screen screen, int index) {
+  const QQuickItem *image = pageImage(screen, index);
+  // Image.Ready
+  return image != nullptr && image->property("status").toInt() == 1;
+}
+
+// Opens outline.pdf, and waits until its first page shows.
 bool openOutlinePdf(Screen screen) {
-  return openPdf(screen, u"Projects/outline.pdf"_s, [screen] {
-    auto *list = named(screen, u"pdfPageList"_s);
-    QQuickItem *page = nullptr;
-    if (list == nullptr ||
-        !QMetaObject::invokeMethod(list, "itemAtIndex",
-                                   Q_RETURN_ARG(QQuickItem *, page),
-                                   Q_ARG(int, 0)) ||
-        page == nullptr) {
-      return false;
-    }
-    const auto *image = page->findChild<QQuickItem *>(u"pdfPageImage"_s);
-    // Image.Ready
-    return image != nullptr && image->property("status").toInt() == 1;
-  });
+  return openPdf(screen, u"Projects/outline.pdf"_s,
+                 [screen] { return pageShows(screen, 0); });
 }
 
 // The list `name` shows, with rows.
@@ -528,6 +680,215 @@ bool askPdfLink(Screen screen) {
 }
 #endif
 
+#ifdef QTZETTEL_FORMAT_PDF
+// A task that holds the PDF engine until cleanup(): a load waits behind it.
+struct EngineHold {
+  std::binary_semaphore released{0};
+  bool held = false;
+};
+
+EngineHold &engineHold() {
+  static EngineHold hold;
+  return hold;
+}
+
+void holdEngine() {
+  PdfEngine *engine = PdfEngine::instance();
+  if (engine == nullptr) {
+    return;
+  }
+  engineHold().held = true;
+  engine->post(
+      {.file = 0,
+       .lane = PdfEngine::Lane::Visible,
+       .page = -1,
+       .run = [](PdfEngine::Document *) { engineHold().released.acquire(); },
+       .drop = {},
+       .cancelled = {}});
+}
+
+void releaseEngine() {
+  if (std::exchange(engineHold().held, false)) {
+    engineHold().released.release();
+  }
+}
+
+// Opens letters.pdf, 10,000 times the letter "a", and finds the letter.
+bool findInLetters(Screen screen, const Fixture &fixture) {
+  if (!fixture.data().put(fixture.repository(), u"Projects/letters.pdf"_s,
+                          resourceBytes(u":/data/pdf/letters.pdf"_s)) ||
+      !openPdf(screen, u"Projects/letters.pdf"_s,
+               [screen] { return pageShows(screen, 0); })) {
+    return false;
+  }
+  auto *view = named(screen, u"pdfView"_s);
+  auto *field = named(screen, u"pdfFindField"_s);
+  const auto *finder = named<QObject>(screen, u"pdfFinder"_s);
+  return view != nullptr && field != nullptr && finder != nullptr &&
+         QMetaObject::invokeMethod(view, "openFind") &&
+         field->setProperty("text", u"a"_s) &&
+         // In the gate, under the load of the other tests, this find took
+         // more than the 5 s of qWaitFor.
+         QTest::qWaitFor(
+             [finder] {
+               return finder->property("count").toInt() > 0 &&
+                      !finder->property("running").toBool();
+             },
+             30'000);
+}
+
+// The state of the open PDF file, as PdfFile::State.
+int pdfState(Screen screen) {
+  const auto *view = named(screen, u"pdfView"_s);
+  const auto *file =
+      view == nullptr ? nullptr : view->property("pdfFile").value<QObject *>();
+  return file == nullptr ? -1 : file->property("state").toInt();
+}
+#endif
+
+// The model of the list of notes, once the list has rows.
+NoteListModel *listModel(Screen screen) {
+  auto *list = named(screen, u"noteList"_s);
+  if (list == nullptr || !QTest::qWaitFor([list] {
+        return list->property("count").toInt() > 0;
+      })) {
+    return nullptr;
+  }
+  return list->property("model").value<NoteListModel *>();
+}
+
+// Writes `files` into the repository, shows the folder `folder`, and scrolls
+// the list to the row of the last file.
+bool showNewFiles(Screen screen, const Fixture &fixture, const QString &folder,
+                  const QList<std::pair<QString, QByteArray>> &files) {
+  for (const auto &[path, bytes] : files) {
+    if (!fixture.data().put(fixture.repository(), path, bytes)) {
+      return false;
+    }
+  }
+  NoteListModel *notes = listModel(screen);
+  if (notes == nullptr) {
+    return false;
+  }
+  Workspace &workspace = screen.app->workspace();
+  workspace.setFolder(folder);
+  workspace.refresh();
+  if (!QTest::qWaitFor([notes, &files] {
+        return std::ranges::all_of(files, [notes](const auto &file) {
+          return notes->rowOf(file.first) >= 0;
+        });
+      })) {
+    return false;
+  }
+  // ListView.Contain
+  return QMetaObject::invokeMethod(
+      named(screen, u"noteList"_s), "positionViewAtIndex",
+      Q_ARG(int, notes->rowOf(files.constLast().first)), Q_ARG(int, 4));
+}
+
+#ifdef QTZETTEL_FORMAT_IMAGE
+QByteArray pngOf(QSize size, const QColor &color) {
+  QImage image(size, QImage::Format_RGB32);
+  image.fill(color);
+  QByteArray bytes;
+  QBuffer buffer(&bytes);
+  return buffer.open(QIODevice::WriteOnly) && image.save(&buffer, "png")
+             ? bytes
+             : QByteArray();
+}
+
+constexpr QByteArrayView shapeSvg =
+    "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"600\" height=\"400\">"
+    "<rect width=\"600\" height=\"400\" fill=\"#3A7BD5\"/>"
+    "<circle cx=\"300\" cy=\"200\" r=\"150\" fill=\"#F2C14E\"/></svg>\n";
+
+// A GIF of 2 × 2 pixels with two frames, red and blue, in a loop.
+constexpr QByteArrayView dotsGif(
+    "GIF89a\x02\x00\x02\x00\x80\x00\x00\xff\x00\x00\x00\x00\xff"
+    "\x21\xff\x0bNETSCAPE2.0\x03\x01\x00\x00\x00"
+    "\x21\xf9\x04\x00\x0a\x00\x00\x00\x2c\x00\x00\x00\x00\x02\x00\x02\x00\x00"
+    "\x02\x04\x04\x41\x10\x05\x00"
+    "\x21\xf9\x04\x00\x0a\x00\x00\x00\x2c\x00\x00\x00\x00\x02\x00\x02\x00\x00"
+    "\x02\x04\x0c\xc3\x30\x05\x00\x3b",
+    89);
+#endif
+
+// The list under a drag of a file of the user over its first folder row.
+bool dragOverFolder(Screen screen, const Fixture &fixture) {
+  NoteListModel *notes = listModel(screen);
+  auto *list = named(screen, u"noteList"_s);
+  const auto *dropArea = named(screen, u"importDropArea"_s);
+  QQuickItem *row = nullptr;
+  if (notes == nullptr || dropArea == nullptr || !notes->isFolderAt(0) ||
+      !QMetaObject::invokeMethod(list, "itemAtIndex",
+                                 Q_RETURN_ARG(QQuickItem *, row),
+                                 Q_ARG(int, 0)) ||
+      row == nullptr || !writeFile(fixture.outside(u"scan.pdf"_s), "%PDF")) {
+    return false;
+  }
+  // The drag keeps the data until the window goes.
+  auto *mime = new QMimeData;
+  mime->setParent(screen.window);
+  mime->setUrls({QUrl::fromLocalFile(fixture.outside(u"scan.pdf"_s))});
+  const QPointF center = sceneRect(row).center();
+  QDragEnterEvent enter(center, Qt::CopyAction, mime, Qt::LeftButton,
+                        Qt::NoModifier);
+  QCoreApplication::sendEvent(screen.window, &enter);
+  QDragMoveEvent move(center, Qt::CopyAction, mime, Qt::LeftButton,
+                      Qt::NoModifier);
+  QCoreApplication::sendEvent(screen.window, &move);
+  return dropArea->property("folderRow").toInt() == 0;
+}
+
+// Imports the file or folder `name` of the user, and waits for the end of
+// the import.
+bool importOutside(Screen screen, const Fixture &fixture, const QString &name) {
+  auto *importer = screen.window->findChild<ImportController *>();
+  if (importer == nullptr || listModel(screen) == nullptr) {
+    return false;
+  }
+  importer->importUrls({QUrl::fromLocalFile(fixture.outside(name))}, {});
+  return QTest::qWaitFor([importer] { return !importer->running(); });
+}
+
+// Activates a link of the open note to the table `target`, which is not
+// there.
+[[maybe_unused]] bool followMissingLink(Screen screen, const QString &target) {
+  if (!openDialect(screen)) {
+    return false;
+  }
+  auto *router = named(screen, u"markdownView"_s)->findChild<LinkRouter *>();
+  if (router == nullptr) {
+    return false;
+  }
+  router->activate(viewerHref(ViewerLink::Kind::Link, target));
+  return waitOpened(named<QObject>(screen, u"toast"_s));
+}
+
+// Syncs with the remote of Remote::Declining, and waits for its refusal.
+bool refusePush(Screen screen, const Fixture &fixture) {
+  if (!fixture.key()) {
+    return false;
+  }
+  QFuture<std::expected<void, QString>> stored =
+      KeyManager::storeSecrets(screen.app->secrets(), *fixture.key());
+  SyncController &sync = screen.app->sync();
+  const auto busy = [&sync] {
+    return sync.state() == SyncController::State::Queued ||
+           sync.state() == SyncController::State::Running;
+  };
+  if (!QTest::qWaitFor([&stored] { return stored.isFinished(); }) ||
+      !stored.result() || !QTest::qWaitFor([&busy] { return !busy(); })) {
+    return false;
+  }
+  sync.syncNow();
+  return QTest::qWaitFor(
+      [&sync, &busy] {
+        return !busy() && sync.status().contains(u"declined"_s);
+      },
+      30'000);
+}
+
 bool openNoteDialog(Screen screen, const QString &name) {
   return openDialect(screen) && openDialog(screen, name);
 }
@@ -537,18 +898,18 @@ struct ScreenSpec {
   const char *name = nullptr;
   // The object name of the dialog that the screen shows, or null.
   const char *dialog = nullptr;
-  bool synced = false;
+  Remote remote = Remote::None;
   bool (*show)(Screen, const Fixture &) = nullptr;
 };
 
 constexpr std::array screens{
     ScreenSpec{.name = "list",
                .dialog = nullptr,
-               .synced = false,
+               .remote = Remote::None,
                .show = [](Screen, const Fixture &) { return true; }},
     ScreenSpec{.name = "list-compact",
                .dialog = nullptr,
-               .synced = false,
+               .remote = Remote::None,
                .show =
                    [](Screen screen, const Fixture &) {
                      screen.app->configuration().setListLayout(
@@ -557,7 +918,7 @@ constexpr std::array screens{
                    }},
     ScreenSpec{.name = "selection",
                .dialog = nullptr,
-               .synced = false,
+               .remote = Remote::None,
                .show =
                    [](Screen screen, const Fixture &) {
                      auto *list = named(screen, u"noteList"_s);
@@ -572,69 +933,160 @@ constexpr std::array screens{
                      notes->toggleSelected(3);
                      return true;
                    }},
+    ScreenSpec{
+        .name = "list-formats",
+        .dialog = nullptr,
+        .remote = Remote::None,
+        .show =
+            [](Screen screen, const Fixture &fixture) {
+              // A build without a format does not list its files.
+              QList<std::pair<QString, QByteArray>> files{
+                  {u"Projects/Agenda.md"_s, "# Agenda\n"}};
+#ifdef QTZETTEL_FORMAT_CSV
+              files.append(
+                  {u"Projects/Budget.csv"_s, "month,amount\nMay,12\n"});
+#endif
+#ifdef QTZETTEL_FORMAT_IMAGE
+              files.append({u"Projects/photo.png"_s, pngOf({64, 48}, Qt::red)});
+              files.append({u"Projects/shape.svg"_s, shapeSvg.toByteArray()});
+              files.append({u"Projects/dots.gif"_s, dotsGif.toByteArray()});
+#endif
+              return showNewFiles(screen, fixture, u"Projects"_s, files);
+            }},
+    ScreenSpec{.name = "list-long-name",
+               .dialog = nullptr,
+               .remote = Remote::None,
+               .show =
+                   [](Screen screen, const Fixture &fixture) {
+                     // A build without a format does not list its files.
+                     QList<std::pair<QString, QByteArray>> files{
+                         {u"Notes of the meeting about the budget of the "
+                          u"northern region for each month of the next "
+                          u"year.md"_s,
+                          "# Notes\n"}};
+#ifdef QTZETTEL_FORMAT_CSV
+                     files.append({u"Quarterly figures of the northern region "
+                                   u"with each month of the year and the "
+                                   u"notes of the review.csv"_s,
+                                   "a,b\n"});
+#endif
+#ifdef QTZETTEL_FORMAT_PDF
+                     files.append(
+                         {u"Minutes_of_the_meeting_of_the_board_of_"
+                          u"directors_2026-03-05_final_version_3.pdf"_s,
+                          "%PDF"});
+#endif
+                     return showNewFiles(screen, fixture, {}, files);
+                   }},
+    ScreenSpec{.name = "row-menu",
+               .dialog = nullptr,
+               .remote = Remote::None,
+               .show =
+                   [](Screen screen, const Fixture &) {
+                     NoteListModel *notes = listModel(screen);
+                     auto *pane = named(screen, u"notesList"_s);
+                     return notes != nullptr &&
+                            QMetaObject::invokeMethod(
+                                pane, "openRowMenu",
+                                Q_ARG(int, notes->rowOf(u"data.csv"_s)),
+                                Q_ARG(bool, false), Q_ARG(bool, false),
+                                Q_ARG(bool, false)) &&
+                            waitOpened(named<QObject>(screen, u"rowMenu"_s));
+                   }},
+    ScreenSpec{.name = "list-drop",
+               .dialog = nullptr,
+               .remote = Remote::None,
+               .show =
+                   [](Screen screen, const Fixture &fixture) {
+                     return dragOverFolder(screen, fixture);
+                   }},
     ScreenSpec{.name = "sidebar",
                .dialog = nullptr,
-               .synced = false,
+               .remote = Remote::None,
                .show =
                    [](Screen screen, const Fixture &) {
                      return screen.window->width() >= 900 ||
                             openSidebar(screen);
                    }},
+    ScreenSpec{.name = "sidebar-reading",
+               .dialog = nullptr,
+               .remote = Remote::None,
+               .show =
+                   [](Screen screen, const Fixture &fixture) {
+                     readsHeld().store(true);
+                     for (int number = 1; number <= 12; ++number) {
+                       if (!fixture.data().put(
+                               fixture.repository(),
+                               u"Scans/scan %1.held"_s.arg(number), "scan")) {
+                         return false;
+                       }
+                     }
+                     Workspace &workspace = screen.app->workspace();
+                     workspace.refresh();
+                     // The files of the fixture can still wait for a
+                     // thread behind the held reads.
+                     return QTest::qWaitFor([&workspace] {
+                              return workspace.pendingFiles() >= 12;
+                            }) &&
+                            (screen.window->width() >= 900 ||
+                             openSidebar(screen)) &&
+                            shows(screen, u"readingLine"_s);
+                   }},
     ScreenSpec{.name = "viewer",
                .dialog = nullptr,
-               .synced = false,
+               .remote = Remote::None,
                .show = [](Screen screen,
                           const Fixture &) { return openDialect(screen); }},
     ScreenSpec{
         .name = "outline",
         .dialog = nullptr,
-        .synced = false,
+        .remote = Remote::None,
         .show = [](Screen screen,
                    const Fixture &) { return openRightPanel(screen, 0); }},
     ScreenSpec{
         .name = "backlinks",
         .dialog = nullptr,
-        .synced = false,
+        .remote = Remote::None,
         .show = [](Screen screen,
                    const Fixture &) { return openRightPanel(screen, 1); }},
     ScreenSpec{
         .name = "tags",
         .dialog = nullptr,
-        .synced = false,
+        .remote = Remote::None,
         .show = [](Screen screen,
                    const Fixture &) { return openRightPanel(screen, 2); }},
     ScreenSpec{.name = "editor",
                .dialog = nullptr,
-               .synced = false,
+               .remote = Remote::None,
                .show = [](Screen screen,
                           const Fixture &) { return openEditor(screen); }},
     ScreenSpec{.name = "picker",
                .dialog = nullptr,
-               .synced = false,
+               .remote = Remote::None,
                .show = [](Screen screen,
                           const Fixture &) { return openPicker(screen); }},
     ScreenSpec{.name = "editor-find",
                .dialog = nullptr,
-               .synced = false,
+               .remote = Remote::None,
                .show = [](Screen screen,
                           const Fixture &) { return openEditorFind(screen); }},
     ScreenSpec{.name = "focus-mode",
                .dialog = nullptr,
-               .synced = false,
+               .remote = Remote::None,
                .show = [](Screen screen,
                           const Fixture &) { return openFocusMode(screen); }},
     ScreenSpec{.name = "conflict-copy",
                .dialog = nullptr,
-               .synced = false,
+               .remote = Remote::None,
                .show = makeConflict},
     ScreenSpec{.name = "search",
                .dialog = nullptr,
-               .synced = false,
+               .remote = Remote::None,
                .show = [](Screen screen,
                           const Fixture &) { return openSearch(screen); }},
     ScreenSpec{.name = "repositories",
                .dialog = nullptr,
-               .synced = false,
+               .remote = Remote::None,
                .show =
                    [](Screen screen, const Fixture &) {
                      return openPage(screen, "repositoriesRequested",
@@ -643,12 +1095,12 @@ constexpr std::array screens{
     ScreenSpec{
         .name = "repository-form",
         .dialog = nullptr,
-        .synced = false,
+        .remote = Remote::None,
         .show = [](Screen screen,
                    const Fixture &) { return openRepositoryForm(screen); }},
     ScreenSpec{.name = "configuration",
                .dialog = nullptr,
-               .synced = false,
+               .remote = Remote::None,
                .show =
                    [](Screen screen, const Fixture &) {
                      return openPage(screen, "settingsRequested",
@@ -657,33 +1109,50 @@ constexpr std::array screens{
     ScreenSpec{
         .name = "recycle-bin",
         .dialog = nullptr,
-        .synced = false,
+        .remote = Remote::None,
         .show = [](Screen screen, const Fixture &) { return openBin(screen); }},
     ScreenSpec{.name = "git-setup",
                .dialog = nullptr,
-               .synced = false,
+               .remote = Remote::None,
                .show =
                    [](Screen screen, const Fixture &) {
                      return openPage(screen, "syncRequested", u"syncPage"_s);
                    }},
     ScreenSpec{.name = "sync",
                .dialog = nullptr,
-               .synced = true,
+               .remote = Remote::Folder,
                .show =
                    [](Screen screen, const Fixture &) {
                      return openPage(screen, "syncRequested", u"syncPage"_s);
                    }},
     ScreenSpec{.name = "sync-log",
                .dialog = nullptr,
-               .synced = true,
+               .remote = Remote::Folder,
                .show =
                    [](Screen screen, const Fixture &) {
                      return openChildPage(screen, "logRequested",
                                           u"syncLogPage"_s);
                    }},
+    ScreenSpec{.name = "sync-refused",
+               .dialog = nullptr,
+               .remote = Remote::Declining,
+               .show =
+                   [](Screen screen, const Fixture &fixture) {
+                     return refusePush(screen, fixture) &&
+                            openPage(screen, "syncRequested", u"syncPage"_s);
+                   }},
+    ScreenSpec{.name = "sync-log-refused",
+               .dialog = nullptr,
+               .remote = Remote::Declining,
+               .show =
+                   [](Screen screen, const Fixture &fixture) {
+                     return refusePush(screen, fixture) &&
+                            openChildPage(screen, "logRequested",
+                                          u"syncLogPage"_s);
+                   }},
     ScreenSpec{.name = "key-manager",
                .dialog = nullptr,
-               .synced = false,
+               .remote = Remote::None,
                .show =
                    [](Screen screen, const Fixture &) {
                      return openChildPage(screen, "keysRequested",
@@ -691,7 +1160,7 @@ constexpr std::array screens{
                    }},
     ScreenSpec{.name = "github-account",
                .dialog = nullptr,
-               .synced = false,
+               .remote = Remote::None,
                .show =
                    [](Screen screen, const Fixture &) {
                      return openChildPage(screen, "gitHubRequested",
@@ -699,41 +1168,79 @@ constexpr std::array screens{
                    }},
     ScreenSpec{.name = "github-picker",
                .dialog = "gitHubPicker",
-               .synced = false,
+               .remote = Remote::None,
                .show =
                    [](Screen screen, const Fixture &) {
                      return openDialog(screen, u"gitHubPicker"_s);
                    }},
     ScreenSpec{.name = "new-note",
                .dialog = "newNoteDialog",
-               .synced = false,
+               .remote = Remote::None,
                .show =
                    [](Screen screen, const Fixture &) {
                      return openDialog(screen, u"newNoteDialog"_s);
                    }},
     ScreenSpec{.name = "new-menu",
                .dialog = nullptr,
-               .synced = false,
+               .remote = Remote::None,
                .show =
                    [](Screen screen, const Fixture &) {
                      return openDialog(screen, u"addMenu"_s);
                    }},
     ScreenSpec{.name = "import-question",
                .dialog = "importQuestion",
-               .synced = false,
+               .remote = Remote::None,
                .show =
                    [](Screen screen, const Fixture &) {
                      return openDialog(screen, u"importQuestion"_s);
                    }},
+    ScreenSpec{.name = "import-result",
+               .dialog = nullptr,
+               .remote = Remote::None,
+               .show =
+                   [](Screen screen, const Fixture &fixture) {
+                     return writeFile(fixture.outside(u"receipt.zip"_s),
+                                      "PK\x05\x06") &&
+                            importOutside(screen, fixture, u"receipt.zip"_s) &&
+                            waitOpened(named<QObject>(screen, u"notice"_s));
+                   }},
+    ScreenSpec{
+        .name = "import-folder",
+        .dialog = nullptr,
+        .remote = Remote::None,
+        .show =
+            [](Screen screen, const Fixture &fixture) {
+              return QDir().mkpath(fixture.outside(u"Holiday photos"_s)) &&
+                     importOutside(screen, fixture, u"Holiday photos"_s) &&
+                     waitOpened(named<QObject>(screen, u"toast"_s));
+            }},
+#if defined(QTZETTEL_FORMAT_CSV) || defined(QTZETTEL_FORMAT_PDF) ||            \
+    defined(QTZETTEL_FORMAT_IMAGE)
+    // A link to a missing file of a format of the build. Without one, the
+    // link is to a note, and the dialog that creates it shows.
+    ScreenSpec{.name = "missing-file-link",
+               .dialog = nullptr,
+               .remote = Remote::None,
+               .show =
+                   [](Screen screen, const Fixture &) {
+#ifdef QTZETTEL_FORMAT_CSV
+                     return followMissingLink(screen, u"Archive/data.csv"_s);
+#elifdef QTZETTEL_FORMAT_PDF
+                     return followMissingLink(screen, u"Archive/report.pdf"_s);
+#else
+                     return followMissingLink(screen, u"Archive/photo.png"_s);
+#endif
+                   }},
+#endif
 #ifdef QTZETTEL_FORMAT_IMAGE
     ScreenSpec{.name = "image",
                .dialog = nullptr,
-               .synced = false,
+               .remote = Remote::None,
                .show = [](Screen screen,
                           const Fixture &) { return openImage(screen); }},
     ScreenSpec{.name = "image-over-the-limit",
                .dialog = nullptr,
-               .synced = false,
+               .remote = Remote::None,
                .show =
                    [](Screen screen, const Fixture &) {
                      QImageReader::setAllocationLimit(1);
@@ -747,18 +1254,81 @@ constexpr std::array screens{
                      return openImage(screen) &&
                             named(screen, u"imageProblem"_s)->isVisible();
                    }},
+    ScreenSpec{.name = "image-animated",
+               .dialog = nullptr,
+               .remote = Remote::None,
+               .show =
+                   [](Screen screen, const Fixture &fixture) {
+                     return fixture.data().put(fixture.repository(),
+                                               u"dots.gif"_s, dotsGif) &&
+                            openImage(screen, u"dots.gif"_s) &&
+                            named(screen, u"imageItem"_s)
+                                ->inherits("QQuickAnimatedImage");
+                   }},
+    ScreenSpec{.name = "image-vector",
+               .dialog = nullptr,
+               .remote = Remote::None,
+               .show =
+                   [](Screen screen, const Fixture &fixture) {
+                     return fixture.data().put(fixture.repository(),
+                                               u"shape.svg"_s, shapeSvg) &&
+                            openImage(screen, u"shape.svg"_s) &&
+                            !named(screen, u"imageProblem"_s)->isVisible();
+                   }},
+    ScreenSpec{.name = "image-rotated",
+               .dialog = nullptr,
+               .remote = Remote::None,
+               .show =
+                   [](Screen screen, const Fixture &) {
+                     return openImage(screen) &&
+                            QMetaObject::invokeMethod(
+                                named(screen, u"imageView"_s), "rotate");
+                   }},
+    ScreenSpec{.name = "image-zoomed",
+               .dialog = nullptr,
+               .remote = Remote::None,
+               .show =
+                   [](Screen screen, const Fixture &) {
+                     if (!openImage(screen)) {
+                       return false;
+                     }
+                     auto *view = named(screen, u"imageView"_s);
+                     return QMetaObject::invokeMethod(
+                         view, "zoomAt", Q_ARG(double, 4.0),
+                         Q_ARG(QPointF,
+                               QPointF(view->width() / 2, view->height() / 2)));
+                   }},
+    ScreenSpec{.name = "image-broken",
+               .dialog = nullptr,
+               .remote = Remote::None,
+               .show =
+                   [](Screen screen, const Fixture &fixture) {
+                     return fixture.data().put(fixture.repository(),
+                                               u"broken.png"_s,
+                                               "This is text.\n") &&
+                            openImage(screen, u"broken.png"_s) &&
+                            named(screen, u"imageProblem"_s)->isVisible();
+                   }},
+    ScreenSpec{.name = "image-info",
+               .dialog = "noteInfoDialog",
+               .remote = Remote::None,
+               .show =
+                   [](Screen screen, const Fixture &) {
+                     return openImage(screen) &&
+                            openDialog(screen, u"noteInfoDialog"_s);
+                   }},
 #endif
 #ifdef QTZETTEL_FORMAT_CSV
     ScreenSpec{.name = "table",
                .dialog = nullptr,
-               .synced = false,
+               .remote = Remote::None,
                .show =
                    [](Screen screen, const Fixture &) {
                      return openTable(screen, u"data.csv"_s);
                    }},
     ScreenSpec{.name = "table-open-cell",
                .dialog = nullptr,
-               .synced = false,
+               .remote = Remote::None,
                .show =
                    [](Screen screen, const Fixture &) {
                      return openTable(screen, u"data.csv"_s) &&
@@ -772,7 +1342,7 @@ constexpr std::array screens{
                    }},
     ScreenSpec{.name = "table-error",
                .dialog = nullptr,
-               .synced = false,
+               .remote = Remote::None,
                .show =
                    [](Screen screen, const Fixture &fixture) {
                      // The quote of the sixth record is not closed.
@@ -786,42 +1356,72 @@ constexpr std::array screens{
                    }},
     ScreenSpec{.name = "table-format",
                .dialog = "csvFormatSheet",
-               .synced = false,
+               .remote = Remote::None,
                .show =
                    [](Screen screen, const Fixture &) {
                      return openTableDialog(screen, u"csvFormatSheet"_s);
                    }},
     ScreenSpec{.name = "table-convert",
                .dialog = "csvConvertDialog",
-               .synced = false,
+               .remote = Remote::None,
                .show =
                    [](Screen screen, const Fixture &) {
                      return openTableDialog(screen, u"csvConvertDialog"_s);
                    }},
     ScreenSpec{.name = "table-over-the-limit",
                .dialog = nullptr,
-               .synced = false,
+               .remote = Remote::None,
                .show =
                    [](Screen screen, const Fixture &fixture) {
                      return writeLargeTable(fixture) &&
                             openTable(screen, u"large.csv"_s) &&
                             shows(screen, u"csvTooLarge"_s);
                    }},
+    ScreenSpec{.name = "table-empty",
+               .dialog = nullptr,
+               .remote = Remote::None,
+               .show =
+                   [](Screen screen, const Fixture &fixture) {
+                     Workspace &workspace = screen.app->workspace();
+                     if (!fixture.data().put(fixture.repository(),
+                                             u"empty.csv"_s, "") ||
+                         !QTest::qWaitFor([&workspace] {
+                           return !workspace.repositoryId().isEmpty();
+                         })) {
+                       return false;
+                     }
+                     workspace.setDocumentPath(u"empty.csv"_s);
+                     return QTest::qWaitFor([&screen] {
+                       const auto *session =
+                           screen.window->findChild<CsvSession *>();
+                       return session != nullptr &&
+                              session->path() == u"empty.csv"_s &&
+                              shows(screen, u"csvFormatBar"_s) &&
+                              !shows(screen, u"csvErrorBanner"_s);
+                     });
+                   }},
+    ScreenSpec{.name = "table-info",
+               .dialog = "noteInfoDialog",
+               .remote = Remote::None,
+               .show =
+                   [](Screen screen, const Fixture &) {
+                     return openTableDialog(screen, u"noteInfoDialog"_s);
+                   }},
 #endif
 #ifdef QTZETTEL_FORMAT_PDF
     ScreenSpec{.name = "pdf",
                .dialog = nullptr,
-               .synced = false,
+               .remote = Remote::None,
                .show = [](Screen screen,
                           const Fixture &) { return openOutlinePdf(screen); }},
     ScreenSpec{.name = "pdf-find",
                .dialog = nullptr,
-               .synced = false,
+               .remote = Remote::None,
                .show = [](Screen screen,
                           const Fixture &) { return findInPdf(screen); }},
     ScreenSpec{.name = "pdf-outline",
                .dialog = nullptr,
-               .synced = false,
+               .remote = Remote::None,
                .show =
                    [](Screen screen, const Fixture &) {
                      return openOutlinePdf(screen) &&
@@ -830,7 +1430,7 @@ constexpr std::array screens{
                    }},
     ScreenSpec{.name = "pdf-pages",
                .dialog = nullptr,
-               .synced = false,
+               .remote = Remote::None,
                .show =
                    [](Screen screen, const Fixture &) {
                      return openOutlinePdf(screen) &&
@@ -839,7 +1439,7 @@ constexpr std::array screens{
                    }},
     ScreenSpec{.name = "pdf-password",
                .dialog = "pdfPasswordDialog",
-               .synced = false,
+               .remote = Remote::None,
                .show =
                    [](Screen screen, const Fixture &) {
                      return openPdf(screen, u"Projects/locked.pdf"_s, [screen] {
@@ -851,12 +1451,12 @@ constexpr std::array screens{
                    }},
     ScreenSpec{.name = "pdf-link",
                .dialog = "pdfLinkDialog",
-               .synced = false,
+               .remote = Remote::None,
                .show = [](Screen screen,
                           const Fixture &) { return askPdfLink(screen); }},
     ScreenSpec{.name = "pdf-broken",
                .dialog = nullptr,
-               .synced = false,
+               .remote = Remote::None,
                .show =
                    [](Screen screen, const Fixture &) {
                      return openPdf(screen, u"Projects/broken.pdf"_s, [screen] {
@@ -864,38 +1464,117 @@ constexpr std::array screens{
                        return problem != nullptr && problem->isVisible();
                      });
                    }},
+    ScreenSpec{
+        .name = "pdf-rotated-page",
+        .dialog = nullptr,
+        .remote = Remote::None,
+        .show =
+            [](Screen screen, const Fixture &) {
+              return openOutlinePdf(screen) &&
+                     QMetaObject::invokeMethod(named(screen, u"pdfView"_s),
+                                               "goToPage", Q_ARG(int, 1)) &&
+                     QTest::qWaitFor([screen] { return pageShows(screen, 1); });
+            }},
+    ScreenSpec{.name = "pdf-dark",
+               .dialog = nullptr,
+               .remote = Remote::None,
+               .show =
+                   [](Screen screen, const Fixture &) {
+                     if (!openOutlinePdf(screen)) {
+                       return false;
+                     }
+                     const QUrl light =
+                         pageImage(screen, 0)->property("source").toUrl();
+                     return named<QObject>(screen, u"pdfViewState"_s)
+                                ->setProperty("dark", true) &&
+                            QTest::qWaitFor([screen, &light] {
+                              const QQuickItem *image = pageImage(screen, 0);
+                              return image != nullptr &&
+                                     image->property("source").toUrl() !=
+                                         light &&
+                                     pageShows(screen, 0);
+                            });
+                   }},
+    ScreenSpec{.name = "pdf-many-matches",
+               .dialog = nullptr,
+               .remote = Remote::None,
+               .show =
+                   [](Screen screen, const Fixture &fixture) {
+                     return findInLetters(screen, fixture);
+                   }},
+    ScreenSpec{
+        .name = "pdf-loading",
+        .dialog = nullptr,
+        .remote = Remote::None,
+        .show =
+            [](Screen screen, const Fixture &) {
+              holdEngine();
+              return openPdf(screen, u"Projects/outline.pdf"_s, [screen] {
+                const auto *view = named(screen, u"pdfView"_s);
+                const auto *file =
+                    view == nullptr
+                        ? nullptr
+                        : view->property("pdfFile").value<QObject *>();
+                // PdfFile.Loading, after the read of the file.
+                return file != nullptr &&
+                       !file->property("url").toUrl().isEmpty() &&
+                       pdfState(screen) == 0;
+              });
+            }},
+    ScreenSpec{
+        .name = "pdf-unsupported",
+        .dialog = nullptr,
+        .remote = Remote::None,
+        .show =
+            [](Screen screen, const Fixture &fixture) {
+              return fixture.data().put(
+                         fixture.repository(), u"Projects/unsupported.pdf"_s,
+                         resourceBytes(u":/data/pdf/unsupported.pdf"_s)) &&
+                     openPdf(screen, u"Projects/unsupported.pdf"_s, [screen] {
+                       // PdfFile.Unsupported
+                       return pdfState(screen) == 4;
+                     });
+            }},
+    ScreenSpec{.name = "pdf-info",
+               .dialog = "noteInfoDialog",
+               .remote = Remote::None,
+               .show =
+                   [](Screen screen, const Fixture &) {
+                     return openOutlinePdf(screen) &&
+                            openDialog(screen, u"noteInfoDialog"_s);
+                   }},
 #endif
     ScreenSpec{.name = "rename",
                .dialog = "noteRenameDialog",
-               .synced = false,
+               .remote = Remote::None,
                .show =
                    [](Screen screen, const Fixture &) {
                      return openNoteDialog(screen, u"noteRenameDialog"_s);
                    }},
     ScreenSpec{.name = "delete",
                .dialog = "noteDeleteDialog",
-               .synced = false,
+               .remote = Remote::None,
                .show =
                    [](Screen screen, const Fixture &) {
                      return openNoteDialog(screen, u"noteDeleteDialog"_s);
                    }},
     ScreenSpec{.name = "note-info",
                .dialog = "noteInfoDialog",
-               .synced = false,
+               .remote = Remote::None,
                .show =
                    [](Screen screen, const Fixture &) {
                      return openNoteDialog(screen, u"noteInfoDialog"_s);
                    }},
     ScreenSpec{.name = "sync-stopped",
                .dialog = "syncStoppedDialog",
-               .synced = true,
+               .remote = Remote::Folder,
                .show =
                    [](Screen screen, const Fixture &) {
                      return openDialog(screen, u"syncStoppedDialog"_s);
                    }},
     ScreenSpec{.name = "host-key",
                .dialog = "hostKeyDialog",
-               .synced = false,
+               .remote = Remote::None,
                .show = [](Screen screen,
                           const Fixture &) { return askHostKey(screen); }},
 };
@@ -936,7 +1615,7 @@ QQuickWindow *showScreen(App &app, const Fixture &fixture,
 bool scrollsSideways(const QQuickItem *item) {
   static const QStringList names{u"codeFlickable"_s, u"tableFlickable"_s,
                                  u"editorToolbar"_s, u"breadcrumb"_s,
-                                 u"searchChips"_s};
+                                 u"searchChips"_s,   u"imageFlickable"_s};
   return names.contains(item->objectName());
 }
 
@@ -1012,6 +1691,7 @@ private Q_SLOTS:
   void dialogsAreSheetsUnder600_data();
   void dialogsAreSheetsUnder600();
   void taskBoxStaysBetweenTheColumnAndItsText();
+  void syncStatusStaysBesideTheSyncButton();
   void documentBarFitsAtEachLook_data();
   void documentBarFitsAtEachLook();
   void saveShots_data();
@@ -1033,17 +1713,36 @@ void tst_Screens::init() { failOnUnexpectedWarnings(); }
 
 void tst_Screens::cleanup() const {
   QImageReader::setAllocationLimit(m_imageLimit);
+  readsHeld().store(false);
+#ifdef QTZETTEL_FORMAT_PDF
+  releaseEngine();
+#endif
 }
 
-void tst_Screens::eachScreenLoadsWithNoWarning_data() { addScreenRows(false); }
+// Each screen in both schemes, at the width of a phone.
+void tst_Screens::eachScreenLoadsWithNoWarning_data() {
+  QTest::addColumn<int>("screen");
+  QTest::addColumn<int>("look");
+  for (size_t index = 0; index < screens.size(); ++index) {
+    for (const int look : {0, 1}) {
+      const QByteArray row = QByteArray(screens.at(index).name) + '-' +
+                             QByteArray(lookAt(look).name);
+      QTest::newRow(row.constData()) << static_cast<int>(index) << look;
+    }
+  }
+}
 
 void tst_Screens::eachScreenLoadsWithNoWarning() {
   QFETCH(int, screen);
+  QFETCH(int, look);
   const ScreenSpec &spec = screens.at(static_cast<size_t>(screen));
-  const Fixture fixture(spec.synced);
+  if (lacksSshd(spec.remote)) {
+    QSKIP("No sshd");
+  }
+  const Fixture fixture(spec.remote);
   QVERIFY(fixture.isValid());
-  App app(fixture.data());
-  QVERIFY(showScreen(app, fixture, spec, looks.front()));
+  App app(fixture.data(), noGitHub(), addHeldFormat);
+  QVERIFY(showScreen(app, fixture, spec, lookAt(look)));
 }
 
 void tst_Screens::noItemIsWiderThanTheWindowAt360_data() {
@@ -1053,9 +1752,12 @@ void tst_Screens::noItemIsWiderThanTheWindowAt360_data() {
 void tst_Screens::noItemIsWiderThanTheWindowAt360() {
   QFETCH(int, screen);
   const ScreenSpec &spec = screens.at(static_cast<size_t>(screen));
-  const Fixture fixture(spec.synced);
+  if (lacksSshd(spec.remote)) {
+    QSKIP("No sshd");
+  }
+  const Fixture fixture(spec.remote);
   QVERIFY(fixture.isValid());
-  App app(fixture.data());
+  App app(fixture.data(), noGitHub(), addHeldFormat);
   QQuickWindow *window = showScreen(app, fixture, spec, looks.front());
   QVERIFY(window);
   QCOMPARE(window->size(), phone);
@@ -1070,9 +1772,12 @@ void tst_Screens::dialogsAreSheetsUnder600_data() { addScreenRows(true); }
 void tst_Screens::dialogsAreSheetsUnder600() {
   QFETCH(int, screen);
   const ScreenSpec &spec = screens.at(static_cast<size_t>(screen));
-  const Fixture fixture(spec.synced);
+  if (lacksSshd(spec.remote)) {
+    QSKIP("No sshd");
+  }
+  const Fixture fixture(spec.remote);
   QVERIFY(fixture.isValid());
-  App app(fixture.data());
+  App app(fixture.data(), noGitHub(), addHeldFormat);
   QQuickWindow *window = showScreen(app, fixture, spec, looks.front());
   QVERIFY(window);
   const auto *dialog =
@@ -1092,8 +1797,10 @@ void tst_Screens::documentBarFitsAtEachLook_data() {
   QTest::addColumn<int>("look");
   for (size_t index = 0; index < screens.size(); ++index) {
     const QByteArray name(screens.at(index).name);
-    if (name != "viewer" && name != "image" && name != "table" &&
-        name != "pdf" && name != "pdf-find" && name != "pdf-link") {
+    if (name != "viewer" && name != "image" && name != "image-zoomed" &&
+        name != "image-broken" && name != "table" && name != "table-empty" &&
+        name != "pdf" && name != "pdf-find" && name != "pdf-many-matches" &&
+        name != "pdf-link" && name != "pdf-loading") {
       continue;
     }
     for (size_t look = 0; look < looks.size() + wideTouchLooks.size(); ++look) {
@@ -1111,9 +1818,12 @@ void tst_Screens::documentBarFitsAtEachLook() {
   QFETCH(int, screen);
   QFETCH(int, look);
   const ScreenSpec &spec = screens.at(static_cast<size_t>(screen));
-  const Fixture fixture(spec.synced);
+  if (lacksSshd(spec.remote)) {
+    QSKIP("No sshd");
+  }
+  const Fixture fixture(spec.remote);
   QVERIFY(fixture.isValid());
-  App app(fixture.data());
+  App app(fixture.data(), noGitHub(), addHeldFormat);
   QQuickWindow *window = showScreen(app, fixture, spec, lookAt(look));
   QVERIFY(window);
   const auto *title = window->findChild<QQuickItem *>(u"documentTitle"_s);
@@ -1151,9 +1861,9 @@ void tst_Screens::taskBoxStaysBetweenTheColumnAndItsText() {
       std::ranges::find_if(screens, [](const ScreenSpec &spec) {
         return qstrcmp(spec.name, "viewer") == 0;
       });
-  const Fixture fixture(false);
+  const Fixture fixture(Remote::None);
   QVERIFY(fixture.isValid());
-  App app(fixture.data());
+  App app(fixture.data(), noGitHub(), addHeldFormat);
   QQuickWindow *window = showScreen(app, fixture, *viewer, looks.front());
   QVERIFY(window);
   QList<QQuickItem *> texts = visibleTree(window->contentItem());
@@ -1182,6 +1892,38 @@ void tst_Screens::taskBoxStaysBetweenTheColumnAndItsText() {
   }
 }
 
+// After a refused push, the status of the sidebar, with the text of the
+// server, stays out of the button "Sync now".
+void tst_Screens::syncStatusStaysBesideTheSyncButton() {
+  const auto *const refused =
+      std::ranges::find_if(screens, [](const ScreenSpec &spec) {
+        return qstrcmp(spec.name, "sync-refused") == 0;
+      });
+  if (lacksSshd(Remote::Declining)) {
+    QSKIP("No sshd");
+  }
+  const Fixture fixture(Remote::Declining);
+  QVERIFY(fixture.isValid());
+  App app(fixture.data(), noGitHub(), addHeldFormat);
+  // 1280-light: the sidebar is a column.
+  QQuickWindow *window = showScreen(app, fixture, *refused, looks.at(3));
+  QVERIFY(window);
+  const auto *status = window->findChild<QQuickItem *>(u"syncStatusLine"_s);
+  const auto *button = window->findChild<QQuickItem *>(u"syncButton"_s);
+  QVERIFY(status);
+  QVERIFY(button);
+
+  const QRectF text(sceneRect(status).topLeft(),
+                    QSizeF(status->property("contentWidth").toReal(),
+                           status->property("contentHeight").toReal()));
+
+  QVERIFY2(!text.intersects(sceneRect(button)),
+           qPrintable(u"text %1 %2 %3 %4"_s.arg(text.left())
+                          .arg(text.top())
+                          .arg(text.right())
+                          .arg(text.bottom())));
+}
+
 void tst_Screens::saveShots_data() {
   QTest::addColumn<int>("look");
   QTest::addColumn<int>("screen");
@@ -1205,9 +1947,12 @@ void tst_Screens::saveShots() {
     QSKIP("QTZETTEL_SHOTS names no folder");
   }
   const ScreenSpec &spec = screens.at(static_cast<size_t>(screen));
-  const Fixture fixture(spec.synced);
+  if (lacksSshd(spec.remote)) {
+    QSKIP("No sshd");
+  }
+  const Fixture fixture(spec.remote);
   QVERIFY(fixture.isValid());
-  App app(fixture.data());
+  App app(fixture.data(), noGitHub(), addHeldFormat);
   QQuickWindow *window =
       showScreen(app, fixture, spec, looks.at(static_cast<size_t>(look)));
   QVERIFY(window);

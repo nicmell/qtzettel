@@ -110,6 +110,8 @@ struct GitSyncError {
   QString message;
   // The files of the commit of the local changes, which stays.
   QList<GitFileChange> committed;
+  // The files that a format merged, by their path after the merge.
+  QStringList merged;
   // The files that the changes of the remote changed in the folder.
   QList<GitFileChange> received;
 };

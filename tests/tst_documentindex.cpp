@@ -154,6 +154,7 @@ private Q_SLOTS:
   void accentedTitleSortsWithItsLetter();
   void configurationChangeRereadsEachNote();
   void corruptIndexIsBuiltAgain();
+  void indexWithABrokenBodyIsBuiltAgain();
   void unreadableNoteDoesNotStopTheScan();
   void scanSkipsASymbolicLinkToAFolder();
   void renameMovesTheStateOfTheNote_data();
@@ -459,6 +460,27 @@ void tst_DocumentIndex::corruptIndexIsBuiltAgain() {
   QVERIFY(data.put(u"Plan.md"_s, "# Plan\n"));
   QVERIFY(QDir().mkpath(QFileInfo(data.indexPath()).absolutePath()));
   QVERIFY(writeFile(data.indexPath(), "No SQLite database, just text.\n"));
+
+  auto index = data.openIndex();
+
+  QVERIFY2(index, errorOf(index).constData());
+  const auto scanned = index->scan();
+  QVERIFY2(scanned, errorOf(scanned).constData());
+  const auto notes = index->documentsIn({}, {}, {});
+  QVERIFY2(notes, errorOf(notes).constData());
+  QCOMPARE(pathsOf(*notes), QStringList{u"Plan.md"_s});
+}
+
+// An index with the header of SQLite and garbage after it failed the open of
+// the repository at each start.
+void tst_DocumentIndex::indexWithABrokenBodyIsBuiltAgain() {
+  const IndexFixture data;
+  QVERIFY(data.isValid());
+  QVERIFY(data.put(u"Plan.md"_s, "# Plan\n"));
+  QVERIFY(QDir().mkpath(QFileInfo(data.indexPath()).absolutePath()));
+  QByteArray broken("SQLite format 3\0", 16);
+  broken.append(QByteArray(4096, '\xa5'));
+  QVERIFY(writeFile(data.indexPath(), broken));
 
   auto index = data.openIndex();
 

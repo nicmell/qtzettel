@@ -3,6 +3,9 @@
 #include "apppaths.h"
 #include "appwindow.h"
 #include "editoractions.h"
+#ifdef QTZETTEL_FORMAT_CSV
+#include "csvsession.h"
+#endif
 #ifdef QTZETTEL_FAKE_FORMAT
 #include "fakeformat.h"
 #endif
@@ -30,6 +33,7 @@
 #include "workspace.h"
 
 #include <QBuffer>
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
@@ -41,6 +45,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QKeyEvent>
 #include <QKeySequence>
 #include <QList>
 #include <QMetaMethod>
@@ -84,6 +89,52 @@
 using namespace Qt::StringLiterals;
 
 namespace {
+
+// Sends the Back key of Android to `window`. True when the app took it; else
+// Android leaves the app.
+bool pressBack(QQuickWindow *window) {
+  QKeyEvent press(QEvent::KeyPress, Qt::Key_Back, Qt::NoModifier);
+  QCoreApplication::sendEvent(window, &press);
+  QKeyEvent release(QEvent::KeyRelease, Qt::Key_Back, Qt::NoModifier);
+  QCoreApplication::sendEvent(window, &release);
+  return press.isAccepted();
+}
+
+// True while a popup of `window` shows, also during its transition.
+bool popupShows(const QQuickWindow *window) {
+  const QList<QQuickItem *> layers = window->contentItem()->childItems();
+  for (const QQuickItem *layer : layers) {
+    if (qstrcmp(layer->metaObject()->className(), "QQuickOverlay") == 0) {
+      const QList<QQuickItem *> items = layer->childItems();
+      return std::ranges::any_of(
+          items, [](const QQuickItem *item) { return item->isVisible(); });
+    }
+  }
+  return false;
+}
+
+// The objectName of the item with the active focus of `window`, or of the
+// nearest named item above it.
+QString focusName(const QQuickWindow *window) {
+  for (const QQuickItem *item = window->activeFocusItem(); item != nullptr;
+       item = item->parentItem()) {
+    if (!item->objectName().isEmpty()) {
+      return item->objectName();
+    }
+  }
+  return {};
+}
+
+// True when the active focus of `window` is in the item `name`.
+bool focusIsIn(const QQuickWindow *window, const QString &name) {
+  for (const QQuickItem *item = window->activeFocusItem(); item != nullptr;
+       item = item->parentItem()) {
+    if (item->objectName() == name) {
+      return true;
+    }
+  }
+  return false;
+}
 
 // The delegate of row `index` of the view `list`, once the view made it, or
 // null. A view makes its delegates when it lays out, after a change of its
@@ -463,12 +514,17 @@ private Q_SLOTS:
   void publishSetsTheRemoteAndPushes();
   void failedPublishLeavesNoRemote();
   void syncAfterSignOutAsksForAToken();
+  void signOutDuringASignInWins();
+  void lostTokenSignsOut_data();
+  void lostTokenSignsOut();
   void titleOfACloneIsFree();
   void cancelledCreateLeavesNoRepository();
   void cloneDialogTakesTheCommitterOfTheAccount();
   void setupFormFollowsTheUrlKind();
   void hostKeyDialogShowsTheFingerprint();
   void sshKeyChangesOnTheSyncPage();
+  void switchToAManagedKeyRemovesThePastedKey();
+  void failedSaveOfAKeySwitchKeepsThePastedKey();
   void secondHostKeyQuestionWaitsForItsAnswer();
   void importDialogForgetsTheKey();
   void removeTakesTheKeyThatTheDialogNamed();
@@ -481,6 +537,20 @@ private Q_SLOTS:
   void importedPdfIsInTheSearch();
   void linkGoesToItsPage();
   void searchResultOpensAtItsMatch();
+  void returnOnATableGivesItTheKeys();
+  void tabReachesTheSidebarAndTheNoteList();
+  void tapOnARowAt360GivesTheViewTheKeys();
+  void equalKeyZoomsTheNoteIn();
+  void backKeyGoesBackOneStepAt360();
+  void returnOnAFileOfAnotherTypeKeepsTheKeysInTheList();
+  void listTakesTheKeysBackWhenTheNoteClosesAt360();
+  void backKeyGoesUpOneFolder();
+  void backKeyClosesTheLinkPicker();
+  void backKeyLeavesFocusMode();
+  void backKeyPressedTwiceBeforeItsReleaseTakesOneStep();
+  void backKeyActsAfterTheWindowLostARelease();
+  void backKeyTakesAReleaseWhosePressItDidNotGet();
+  void heldBackKeyTakesOneStepAndKeepsTheApp();
 
 private:
   GitLibrary m_gitLibrary;
@@ -1596,7 +1666,7 @@ void tst_App::conflictMessageShowsAfterTheViewIsGone() {
   QVERIFY2(repository, errorOf(repository).constData());
   QVERIFY(data.put(*repository, u"note.md"_s, "first\n"));
   QVERIFY(data.put(*repository, u"a.fake"_s, "fake"));
-  App app(data, QUrl(u"http://127.0.0.1:1"_s), addFakeFormats);
+  App app(data, noGitHub(), addFakeFormats);
   QVERIFY2(app.formatError().isEmpty(), qPrintable(app.formatError()));
   app.configuration().setAutoSave(false);
   QQuickWindow *window = app.load({1280, 800});
@@ -3010,6 +3080,59 @@ void tst_App::failedPublishLeavesNoRemote() {
   QVERIFY(registry->repositories().constFirst().sync.remoteUrl.isEmpty());
 }
 
+// A login in the configuration with no token in the store showed the account
+// as signed in, with no button to sign in again.
+void tst_App::lostTokenSignsOut_data() {
+  QTest::addColumn<bool>("creates");
+  QTest::newRow("list") << false;
+  QTest::newRow("new repository") << true;
+}
+
+void tst_App::lostTokenSignsOut() {
+  QFETCH(const bool, creates);
+  const AppData data;
+  QVERIFY(data.isValid());
+  App app(data);
+  app.configuration().setGitHubAccount(
+      {.login = u"octocat"_s, .name = {}, .email = {}});
+  QVERIFY(app.github().isSignedIn());
+
+  if (creates) {
+    app.github().createAndClone(u"notes"_s);
+  } else {
+    app.github().loadRepositories();
+  }
+
+  QTRY_VERIFY(!app.github().isSignedIn());
+  QVERIFY(app.configuration().gitHubAccount().login.isEmpty());
+}
+
+// A sign-out while the sign-in waited for GitHub: the late answer signed the
+// account in again, with its token.
+void tst_App::signOutDuringASignInWins() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  GitHubServer server;
+  QVERIFY(server.isListening());
+  server.on("GET", "/user",
+            {.status = 200,
+             .headers = {},
+             .body = R"({"login":"octocat","name":"The Octocat",)"
+                     R"("email":"octocat@example.com"})"});
+  server.hold();
+  App app(data, server.url());
+  app.github().signIn(u"ghp_t0kenOfTheTest"_s);
+  QTRY_COMPARE(server.requests().size(), 1);
+
+  app.github().signOut();
+  QCoreApplication::processEvents();
+  server.release();
+
+  QTRY_VERIFY(!app.github().isBusy());
+  QVERIFY(!app.github().isSignedIn());
+  QTRY_VERIFY(app.secrets().read(gitHubTokenKey()).result()->isEmpty());
+}
+
 void tst_App::syncAfterSignOutAsksForAToken() {
   const AppData data;
   QVERIFY(data.isValid());
@@ -3224,6 +3347,79 @@ void tst_App::sshKeyChangesOnTheSyncPage() {
 
   QTRY_COMPARE(app.workspace().repositories().constFirst().sync.sshKey,
                second->key.id);
+}
+
+// The secrets of a pasted SSH key stayed in the store after a switch to a key
+// of the key manager.
+void tst_App::switchToAManagedKeyRemovesThePastedKey() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const AppPaths paths(data.path());
+  const auto managed = KeyManager::generate(u"A"_s, thursdayMorning());
+  QVERIFY2(managed, errorOf(managed).constData());
+  QVERIFY(KeyManager::add(paths, managed->key));
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  SyncSettings sync;
+  sync.remoteUrl = u"git@example.com:notes.git"_s;
+  sync.credential = CredentialKind::Ssh;
+  sync.sshKey = repository->id;
+  auto registry = RepositoryRegistry::load(paths, noteFormats());
+  QVERIFY2(registry, errorOf(registry).constData());
+  QVERIFY(registry->setSync(repository->id, sync));
+  App app(data);
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+  std::ignore = app.secrets().write(privateKeyKey(repository->id), u"key"_s);
+  std::ignore =
+      app.secrets().write(passphraseKey(repository->id), u"passphrase"_s);
+
+  app.sync().changeKey({{u"sshKey"_s, managed->key.id.toString()}});
+
+  QTRY_COMPARE(app.workspace().repositories().constFirst().sync.sshKey,
+               managed->key.id);
+  QTRY_VERIFY(
+      app.secrets().read(privateKeyKey(repository->id)).result()->isEmpty());
+  QVERIFY(
+      app.secrets().read(passphraseKey(repository->id)).result()->isEmpty());
+}
+
+// A switch to a managed key whose save failed removed the pasted key that the
+// repository still names.
+void tst_App::failedSaveOfAKeySwitchKeepsThePastedKey() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const AppPaths paths(data.path());
+  const auto managed = KeyManager::generate(u"A"_s, thursdayMorning());
+  QVERIFY2(managed, errorOf(managed).constData());
+  QVERIFY(KeyManager::add(paths, managed->key));
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  SyncSettings sync;
+  sync.remoteUrl = u"git@example.com:notes.git"_s;
+  sync.credential = CredentialKind::Ssh;
+  sync.sshKey = repository->id;
+  auto registry = RepositoryRegistry::load(paths, noteFormats());
+  QVERIFY2(registry, errorOf(registry).constData());
+  QVERIFY(registry->setSync(repository->id, sync));
+  App app(data);
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+  std::ignore = app.secrets().write(privateKeyKey(repository->id), u"key"_s);
+  std::ignore =
+      app.secrets().write(passphraseKey(repository->id), u"passphrase"_s);
+  const PermissionChange readOnly(data.path(), QFileDevice::ReadOwner |
+                                                   QFileDevice::ExeOwner);
+  QVERIFY(readOnly.isSet());
+  QSignalSpy failed(&app.sync(), &SyncController::failed);
+
+  app.sync().changeKey({{u"sshKey"_s, managed->key.id.toString()}});
+
+  QVERIFY(failed.wait());
+  QCOMPARE(app.workspace().repositories().constFirst().sync.sshKey,
+           repository->id);
+  QCOMPARE(*app.secrets().read(privateKeyKey(repository->id)).result(),
+           u"key"_s);
+  QCOMPARE(*app.secrets().read(passphraseKey(repository->id)).result(),
+           u"passphrase"_s);
 }
 
 void tst_App::secondHostKeyQuestionWaitsForItsAnswer() {
@@ -3640,6 +3836,432 @@ void tst_App::searchResultOpensAtItsMatch() {
   QTRY_VERIFY(findField() != nullptr);
   QTRY_COMPARE(findField()->property("text").toString(), u"bottom"_s);
   QTRY_COMPARE(pdfPageOf(window), 2);
+}
+
+// NFR-11
+void tst_App::returnOnATableGivesItTheKeys() {
+#ifndef QTZETTEL_FORMAT_CSV
+  QSKIP("The option QTZETTEL_FORMAT_CSV is off");
+#else
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "# A\n", thursdayMorning()));
+  QVERIFY(data.put(*repository, u"data.csv"_s, "a,b\n1,2\n3,4\n",
+                   thursdayMorning()));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *list = window->findChild<QQuickItem *>(u"noteList"_s);
+  QVERIFY(list);
+  QTRY_COMPARE(list->property("count").toInt(), 2);
+  const auto *notes = list->property("model").value<NoteListModel *>();
+  QVERIFY(notes);
+  QVERIFY(list->setProperty("currentIndex", notes->rowOf(u"data.csv"_s)));
+  list->forceActiveFocus();
+
+  QTest::keyClick(window, Qt::Key_Return);
+
+  QTRY_COMPARE(app.workspace().documentPath(), u"data.csv"_s);
+  QTRY_VERIFY2(focusIsIn(window, u"csvTable"_s), qPrintable(focusName(window)));
+  const auto *session = window->findChild<CsvSession *>();
+  QVERIFY(session);
+  const auto *table = window->findChild<QQuickItem *>(u"csvTable"_s);
+  QVERIFY(table);
+  QTRY_COMPARE(table->property("rows").toInt(), 2);
+  QTest::keyClick(window, Qt::Key_Down);
+  QTRY_VERIFY(session->hasCurrent());
+  QCOMPARE(app.workspace().documentPath(), u"data.csv"_s);
+#endif
+}
+
+// NFR-11
+void tst_App::tabReachesTheSidebarAndTheNoteList() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "# A\n", thursdayMorning()));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  const auto *list = window->findChild<QQuickItem *>(u"noteList"_s);
+  QVERIFY(list);
+  QTRY_COMPARE(list->property("count").toInt(), 1);
+
+  QStringList reached;
+  for (int step = 0; step < 60; ++step) {
+    QTest::keyClick(window, Qt::Key_Tab);
+    reached.append(focusName(window));
+  }
+
+  QVERIFY2(reached.contains(u"noteList"_s), qPrintable(reached.join(u", "_s)));
+  QVERIFY2(reached.contains(u"settingsEntry"_s),
+           qPrintable(reached.join(u", "_s)));
+}
+
+// NFR-11: under 600 px the list hides when a note opens.
+void tst_App::tapOnARowAt360GivesTheViewTheKeys() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "# A\n", thursdayMorning()));
+  App app(data);
+  QQuickWindow *window = app.load({360, 640});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *list = window->findChild<QQuickItem *>(u"noteList"_s);
+  QVERIFY(list);
+  QTRY_COMPARE(list->property("count").toInt(), 1);
+  const QQuickItem *row = rowAt(list, 0);
+  QVERIFY(row);
+
+  click(window, row);
+
+  QTRY_COMPARE(app.workspace().documentPath(), u"a.md"_s);
+  QTRY_VERIFY2(focusIsIn(window, u"documentPane"_s),
+               qPrintable(focusName(window)));
+}
+
+// Ctrl+= is the key of Ctrl++ without Shift on a US keyboard.
+void tst_App::equalKeyZoomsTheNoteIn() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "# A\n\nText\n", thursdayMorning()));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+  app.workspace().setDocumentPath(u"a.md"_s);
+  QQuickItem *view = nullptr;
+  QVERIFY(QTest::qWaitFor([window, &view] {
+    view = window->findChild<QQuickItem *>(u"markdownView"_s);
+    return view != nullptr && view->isVisible();
+  }));
+  const qreal zoom = view->property("zoom").toReal();
+
+  QTest::keyClick(window, Qt::Key_Equal, Qt::ControlModifier);
+
+  QTRY_VERIFY(view->property("zoom").toReal() > zoom);
+}
+
+// NFR-11
+void tst_App::backKeyGoesBackOneStepAt360() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "# A\n", thursdayMorning()));
+  App app(data);
+  QQuickWindow *window = app.load({360, 640});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *shell = window->findChild<QObject *>(u"shell"_s);
+  const auto *drawer = window->findChild<QObject *>(u"sidebarDrawer"_s);
+  auto *sidebar = window->findChild<QQuickItem *>(u"sidebar"_s);
+  const auto *pages = window->findChild<QQuickItem *>(u"pages"_s);
+  auto *info = window->findChild<QObject *>(u"noteInfoDialog"_s);
+  QVERIFY(shell);
+  QVERIFY(drawer);
+  QVERIFY(sidebar);
+  QVERIFY(pages);
+  QVERIFY(info);
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+  app.workspace().setDocumentPath(u"a.md"_s);
+  QTRY_VERIFY(window->findChild<QQuickItem *>(u"documentPane"_s)->isVisible());
+  QVERIFY(QMetaObject::invokeMethod(info, "open"));
+  QTRY_VERIFY(info->property("opened").toBool());
+
+  // A dialog, then the note.
+  QVERIFY(pressBack(window));
+  QTRY_VERIFY(!popupShows(window));
+  QCOMPARE(app.workspace().documentPath(), u"a.md"_s);
+  QVERIFY(pressBack(window));
+  QTRY_COMPARE(app.workspace().documentPath(), QString());
+
+  // The drawer, then a page.
+  QVERIFY(QMetaObject::invokeMethod(sidebar, "settingsRequested"));
+  QTRY_COMPARE(pages->property("depth").toInt(), 2);
+  QTRY_VERIFY(!pages->property("busy").toBool());
+  QVERIFY(shell->setProperty("sidebarOpen", true));
+  QTRY_VERIFY(drawer->property("opened").toBool());
+  QVERIFY(pressBack(window));
+  QTRY_VERIFY(!popupShows(window));
+  QCOMPARE(pages->property("depth").toInt(), 2);
+  QVERIFY(pressBack(window));
+  QTRY_COMPARE(pages->property("depth").toInt(), 1);
+
+  // The root lets Android leave.
+  QTRY_VERIFY(!pages->property("busy").toBool());
+  QVERIFY(!pressBack(window));
+}
+
+// NFR-11
+void tst_App::returnOnAFileOfAnotherTypeKeepsTheKeysInTheList() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "# A\n", thursdayMorning()));
+  QVERIFY(data.put(*repository, u"data.xyz"_s, "x", thursdayMorning()));
+  UrlCatcher catcher;
+  QDesktopServices::setUrlHandler(u"file"_s, &catcher, "open");
+  const auto unset =
+      qScopeGuard([] { QDesktopServices::unsetUrlHandler(u"file"_s); });
+  App app(data);
+  app.configuration().setShowsOtherFiles(true);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *list = window->findChild<QQuickItem *>(u"noteList"_s);
+  QVERIFY(list);
+  QTRY_COMPARE(list->property("count").toInt(), 2);
+  const auto *notes = list->property("model").value<NoteListModel *>();
+  QVERIFY(notes);
+  QVERIFY(list->setProperty("currentIndex", notes->rowOf(u"data.xyz"_s)));
+  list->forceActiveFocus();
+
+  QTest::keyClick(window, Qt::Key_Return);
+
+  QTRY_COMPARE(catcher.urls().size(), 1);
+  QVERIFY2(focusIsIn(window, u"noteList"_s), qPrintable(focusName(window)));
+}
+
+// NFR-11
+void tst_App::listTakesTheKeysBackWhenTheNoteClosesAt360() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "# A\n", thursdayMorning()));
+  QVERIFY(data.put(*repository, u"b.md"_s, "# B\n", thursdayMorning()));
+  App app(data);
+  QQuickWindow *window = app.load({360, 640});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *list = window->findChild<QQuickItem *>(u"noteList"_s);
+  QVERIFY(list);
+  QTRY_COMPARE(list->property("count").toInt(), 2);
+  QVERIFY(list->setProperty("currentIndex", 0));
+  list->forceActiveFocus();
+  QTest::keyClick(window, Qt::Key_Return);
+  QTRY_VERIFY(!app.workspace().documentPath().isEmpty());
+  QTRY_VERIFY2(focusIsIn(window, u"documentPane"_s),
+               qPrintable(focusName(window)));
+
+  QVERIFY(pressBack(window));
+  QTRY_VERIFY(list->isVisible());
+  QTest::keyClick(window, Qt::Key_Down);
+
+  QCOMPARE(list->property("currentIndex").toInt(), 1);
+}
+
+// NFR-11: Android repeats the press of a held key.
+void tst_App::heldBackKeyTakesOneStepAndKeepsTheApp() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *sidebar = window->findChild<QQuickItem *>(u"sidebar"_s);
+  const auto *pages = window->findChild<QQuickItem *>(u"pages"_s);
+  QVERIFY(sidebar);
+  QVERIFY(pages);
+  QVERIFY(QMetaObject::invokeMethod(sidebar, "settingsRequested"));
+  QTRY_COMPARE(pages->property("depth").toInt(), 2);
+  QTRY_VERIFY(!pages->property("busy").toBool());
+
+  QKeyEvent press(QEvent::KeyPress, Qt::Key_Back, Qt::NoModifier);
+  QCoreApplication::sendEvent(window, &press);
+  QVERIFY(press.isAccepted());
+  QTRY_COMPARE(pages->property("depth").toInt(), 1);
+  QTRY_VERIFY(!pages->property("busy").toBool());
+  for (int repeat = 0; repeat < 3; ++repeat) {
+    QKeyEvent release(QEvent::KeyRelease, Qt::Key_Back, Qt::NoModifier,
+                      QString(), true);
+    QCoreApplication::sendEvent(window, &release);
+    QKeyEvent again(QEvent::KeyPress, Qt::Key_Back, Qt::NoModifier, QString(),
+                    true);
+    QCoreApplication::sendEvent(window, &again);
+    QVERIFY(again.isAccepted());
+  }
+  QKeyEvent release(QEvent::KeyRelease, Qt::Key_Back, Qt::NoModifier);
+  QCoreApplication::sendEvent(window, &release);
+
+  QCOMPARE(pages->property("depth").toInt(), 1);
+  QVERIFY(!pressBack(window));
+}
+
+// NFR-11: on Android 15 one press of the Back key of the emulator comes as
+// press, press, release, release (measured on a Pixel 8a image).
+void tst_App::backKeyPressedTwiceBeforeItsReleaseTakesOneStep() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "# A\n", thursdayMorning()));
+  App app(data);
+  QQuickWindow *window = app.load({360, 640});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *sidebar = window->findChild<QQuickItem *>(u"sidebar"_s);
+  const auto *pages = window->findChild<QQuickItem *>(u"pages"_s);
+  QVERIFY(sidebar);
+  QVERIFY(pages);
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+  app.workspace().setDocumentPath(u"a.md"_s);
+  QTRY_COMPARE(app.workspace().documentPath(), u"a.md"_s);
+  QVERIFY(QMetaObject::invokeMethod(sidebar, "settingsRequested"));
+  QTRY_COMPARE(pages->property("depth").toInt(), 2);
+  QTRY_VERIFY(!pages->property("busy").toBool());
+
+  QList<bool> accepted;
+  accepted.reserve(4);
+  for (const QEvent::Type type : {QEvent::KeyPress, QEvent::KeyPress,
+                                  QEvent::KeyRelease, QEvent::KeyRelease}) {
+    QKeyEvent event(type, Qt::Key_Back, Qt::NoModifier);
+    QCoreApplication::sendEvent(window, &event);
+    accepted.append(event.isAccepted());
+  }
+
+  QCOMPARE(accepted, QList<bool>({true, true, true, true}));
+  QTRY_COMPARE(pages->property("depth").toInt(), 1);
+  QCOMPARE(app.workspace().documentPath(), u"a.md"_s);
+}
+
+// NFR-11: a release that went to another window.
+void tst_App::backKeyActsAfterTheWindowLostARelease() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *sidebar = window->findChild<QQuickItem *>(u"sidebar"_s);
+  const auto *pages = window->findChild<QQuickItem *>(u"pages"_s);
+  QVERIFY(sidebar);
+  QVERIFY(pages);
+  QKeyEvent press(QEvent::KeyPress, Qt::Key_Back, Qt::NoModifier);
+  QCoreApplication::sendEvent(window, &press);
+  QEvent deactivate(QEvent::WindowDeactivate);
+  QCoreApplication::sendEvent(window, &deactivate);
+  QVERIFY(QMetaObject::invokeMethod(sidebar, "settingsRequested"));
+  QTRY_COMPARE(pages->property("depth").toInt(), 2);
+  QTRY_VERIFY(!pages->property("busy").toBool());
+
+  QVERIFY(pressBack(window));
+
+  QTRY_COMPARE(pages->property("depth").toInt(), 1);
+}
+
+// NFR-11: after a Back at the root sent the app to the back, the first Back
+// with the keyboard up gives the window only its release (measured on the
+// Android 16 emulator), and Qt leaves the app if nobody takes it.
+void tst_App::backKeyTakesAReleaseWhosePressItDidNotGet() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "# A\n", thursdayMorning()));
+  App app(data);
+  QQuickWindow *window = app.load({360, 640});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+  app.workspace().setDocumentPath(u"a.md"_s);
+  QTRY_COMPARE(app.workspace().documentPath(), u"a.md"_s);
+
+  QKeyEvent release(QEvent::KeyRelease, Qt::Key_Back, Qt::NoModifier);
+  QCoreApplication::sendEvent(window, &release);
+
+  QVERIFY(release.isAccepted());
+  QCOMPARE(app.workspace().documentPath(), u"a.md"_s);
+}
+
+// NFR-11
+void tst_App::backKeyClosesTheLinkPicker() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "Text\n"));
+  QVERIFY(data.put(*repository, u"plan.md"_s, "# Plan\n"));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QQuickItem *text = editorOfNote(app, window, u"note.md"_s);
+  QVERIFY(text);
+  QTRY_COMPARE(text->property("text").toString(), u"Text\n"_s);
+  QVERIFY(text->setProperty("cursorPosition", 4));
+  for (const char key : {'[', '[', 'P', 'l', 'a'}) {
+    QTest::keyClick(window, key);
+  }
+  auto *picker = window->findChild<QObject *>(u"picker"_s);
+  QVERIFY(picker);
+  QTRY_VERIFY(picker->property("opened").toBool());
+
+  QVERIFY(pressBack(window));
+
+  QTRY_VERIFY(!picker->property("opened").toBool());
+  QCOMPARE(app.workspace().documentPath(), u"note.md"_s);
+}
+
+// NFR-11
+void tst_App::backKeyLeavesFocusMode() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "Text\n"));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QVERIFY(editorOfNote(app, window, u"note.md"_s));
+  auto *editor = window->findChild<QQuickItem *>(u"noteEditor"_s);
+  QVERIFY(editor);
+  QVERIFY(editor->setProperty("focusMode", true));
+
+  QVERIFY(pressBack(window));
+
+  QVERIFY(!editor->property("focusMode").toBool());
+  QCOMPARE(app.workspace().documentPath(), u"note.md"_s);
+}
+
+// NFR-11: as the breadcrumb.
+void tst_App::backKeyGoesUpOneFolder() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"Projects/Plans/a.md"_s, "# A\n"));
+  App app(data);
+  QQuickWindow *window = app.load({360, 640});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+  app.workspace().setFolder(u"Projects/Plans"_s);
+  QTRY_COMPARE(app.workspace().folder(), u"Projects/Plans"_s);
+
+  QVERIFY(pressBack(window));
+  QTRY_COMPARE(app.workspace().folder(), u"Projects"_s);
+  QVERIFY(pressBack(window));
+  QTRY_COMPARE(app.workspace().folder(), QString());
+
+  QVERIFY(!pressBack(window));
 }
 
 QTEST_MAIN(tst_App)

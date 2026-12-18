@@ -4,6 +4,7 @@
 #include "githubclient.h"
 #include "keymanager.h"
 
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -69,7 +70,7 @@ QStringList
 logLinesOf(const QDateTime &time,
            const std::expected<GitSyncResult, GitSyncError> &result) {
   if (!result) {
-    return changeLines(time, result.error().committed, {},
+    return changeLines(time, result.error().committed, result.error().merged,
                        result.error().received) +
            QStringList{logLine(time, u"failed"_s, result.error().message)};
   }
@@ -82,6 +83,19 @@ logLinesOf(const QDateTime &time,
   return changeLines(time, result->committed, result->merged,
                      result->received) +
          QStringList{logLine(time, u"synced"_s, {})};
+}
+
+// One line for each path of a reset, or one line with no path.
+QStringList resetLines(const QDateTime &time, const QStringList &paths) {
+  if (paths.isEmpty()) {
+    return {logLine(time, u"reset"_s, {})};
+  }
+  QStringList lines;
+  lines.reserve(paths.size());
+  for (const QString &path : paths) {
+    lines.append(logLine(time, u"reset"_s, path));
+  }
+  return lines;
 }
 
 // Appends `lines` to the log at `current`. A log of maxLogSize or more
@@ -106,7 +120,33 @@ QStringList linesOf(const QString &path) {
   if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
     return {};
   }
-  return QString::fromUtf8(file.readAll()).split(u'\n', Qt::SkipEmptyParts);
+  QStringList lines = QString::fromUtf8(file.readAll()).split(u'\n');
+  if (!lines.isEmpty() && lines.constLast().isEmpty()) {
+    lines.removeLast();
+  }
+  return lines;
+}
+
+// A line of logLine(): a time, then a tab.
+bool startsAnEntry(const QString &line) {
+  const qsizetype tab = line.indexOf(u'\t');
+  return tab > 0 &&
+         QDateTime::fromString(line.first(tab), Qt::ISODate).isValid();
+}
+
+// The entries of the log in `lines`. Any other line goes on the entry before
+// it: the text of a server after a failure.
+QStringList entriesOf(const QStringList &lines) {
+  QStringList entries;
+  entries.reserve(lines.size());
+  for (const QString &line : lines) {
+    if (entries.isEmpty() || startsAnEntry(line)) {
+      entries.append(line);
+    } else {
+      entries.last() += u'\n' + line;
+    }
+  }
+  return entries;
 }
 
 // What a sync thread does.
@@ -131,6 +171,7 @@ std::expected<GitSyncResult, GitSyncError> run(const SyncJob &job) {
       repository ? repository->sync(job.options, transfer)
                  : std::unexpected(GitSyncError{.message = repository.error(),
                                                 .committed = {},
+                                                .merged = {},
                                                 .received = {}});
   if (!job.cancel->load()) {
     appendLog(job.log, job.oldLog, logLinesOf(job.options.now, result));
@@ -267,10 +308,11 @@ QString SyncService::error(QUuid repository) const {
 
 QStringList SyncService::logLines(QUuid repository) const {
   const QDir data(m_context.dataFolder);
-  QStringList lines = linesOf(data.filePath(AppPaths::oldLog(repository))) +
-                      linesOf(data.filePath(AppPaths::log(repository)));
-  std::ranges::reverse(lines);
-  return lines;
+  QStringList entries =
+      entriesOf(linesOf(data.filePath(AppPaths::oldLog(repository))) +
+                linesOf(data.filePath(AppPaths::log(repository))));
+  std::ranges::reverse(entries);
+  return entries;
 }
 
 bool SyncService::allows(const Slot &slot, SyncTrigger trigger) {
@@ -325,6 +367,7 @@ void SyncService::start(QUuid repository) {
       finish(repository, std::unexpected(GitSyncError{
                              .message = tr("The repository is gone"),
                              .committed = {},
+                             .merged = {},
                              .received = {}}));
       return;
     }
@@ -335,6 +378,7 @@ void SyncService::start(QUuid repository) {
             finish(repository,
                    std::unexpected(GitSyncError{.message = login.error(),
                                                 .committed = {},
+                                                .merged = {},
                                                 .received = {}}));
             return;
           }
@@ -502,15 +546,23 @@ SyncService::reset(QUuid repository, const GitResetPlan &plan) {
     return QtFuture::makeReadyValueFuture(
         std::expected<void, QString>(std::unexpected(slot.error())));
   }
-  return QtConcurrent::run(&m_pool,
-                           [folder = folderOf(repository),
-                            plan]() -> std::expected<void, QString> {
-                             auto git = GitRepository::open(folder);
-                             if (!git) {
-                               return std::unexpected(git.error());
-                             }
-                             return git->reset(plan);
-                           })
+  const QDir data(m_context.dataFolder);
+  return QtConcurrent::run(
+             &m_pool,
+             [folder = folderOf(repository), plan,
+              log = data.filePath(AppPaths::log(repository)),
+              oldLog = data.filePath(AppPaths::oldLog(repository)),
+              now = m_context.clock()]() -> std::expected<void, QString> {
+               auto git = GitRepository::open(folder);
+               if (!git) {
+                 return std::unexpected(git.error());
+               }
+               auto done = git->reset(plan);
+               if (done) {
+                 appendLog(log, oldLog, resetLines(now, plan.paths));
+               }
+               return done;
+             })
       .then(this, [this, repository,
                    paths = plan.paths](std::expected<void, QString> done) {
         if (done && !paths.isEmpty()) {

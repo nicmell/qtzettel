@@ -128,13 +128,14 @@ DocumentView {
             rowSpacing: view.maps.spacing.margin.marginXS
 
             Label {
-                text: qsTr("Size")
+                text: qsTr("Dimensions")
                 color: view.maps.colors.text.colorTextSecondary
             }
 
             Label {
                 objectName: "infoImageSize"
-                text: qsTr("%1 × %2 pixels").arg(file.size.width).arg(file.size.height)
+                // An image that still reads has the size -1 × -1.
+                text: file.size.width < 0 ? "" : qsTr("%1 × %2 pixels").arg(file.size.width).arg(file.size.height)
             }
         }
     }
@@ -252,7 +253,8 @@ DocumentView {
     }
 
     Shortcut {
-        sequences: [StandardKey.ZoomIn]
+        // The key of "+" without Shift on a US keyboard.
+        sequences: [StandardKey.ZoomIn, "Ctrl+="]
         enabled: view.visible
         onActivated: view.zoomAt(view.shownZoom * 1.25, view.center)
     }

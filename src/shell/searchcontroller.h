@@ -85,6 +85,8 @@ private:
   // The search of the last text that start() took, with the filters. None
   // without a workspace or a configuration.
   [[nodiscard]] std::optional<NoteSearch> search() const;
+  // The query, the chips and the attribute are all empty.
+  [[nodiscard]] bool hasNoTerm() const;
   void setActive(bool active);
   void clear();
 

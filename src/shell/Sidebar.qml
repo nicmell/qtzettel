@@ -48,6 +48,7 @@ Item {
             id: switcher
 
             objectName: "repositorySwitcher"
+            focusPolicy: Qt.TabFocus
             text: sidebar.workspace.repositoryTitle
             Layout.fillWidth: true
             Layout.topMargin: sidebar.maps.spacing.padding.paddingXS
@@ -210,6 +211,7 @@ Item {
                             readonly property int count: attribute.count
 
                             objectName: "attributeRow"
+                            focusPolicy: Qt.TabFocus
                             width: parent.width
                             horizontalPadding: sidebar.maps.spacing.padding.paddingBase
                             text: attribute.name
@@ -293,6 +295,7 @@ Item {
                 variant: Label.BodySmall
                 text: sidebar.sync.status
                 textFormat: Text.PlainText
+                maximumLineCount: 1
                 elide: Text.ElideRight
                 color: sidebar.maps.colors.text.colorTextSecondary
                 Layout.fillWidth: true
@@ -329,6 +332,7 @@ Item {
         required property string title
 
         width: parent?.width ?? 0
+        focusPolicy: Qt.TabFocus
         horizontalPadding: sidebar.maps.spacing.padding.paddingBase
         text: link.title
 
@@ -340,6 +344,7 @@ Item {
     }
 
     component Entry: ItemDelegate {
+        focusPolicy: Qt.TabFocus
         horizontalPadding: sidebar.maps.spacing.padding.paddingBase
         Layout.fillWidth: true
     }

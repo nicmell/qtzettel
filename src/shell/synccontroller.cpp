@@ -221,13 +221,29 @@ void SyncController::changeKey(const QVariantMap &setup) {
     return;
   }
   storeSecret(id, sync, *login)
-      .then(this, [this, sync](const std::expected<void, QString> &stored) {
+      .then(this, [this, id, sync](const std::expected<void, QString> &stored) {
         if (!stored) {
           Q_EMIT failed(stored.error());
           return;
         }
-        saveSettings(sync);
         Q_EMIT keyChanged();
+        m_workspace->saveSync(id, sync).then(
+            this, [this, id, sync](const std::expected<void, QString> &saved) {
+              if (!saved) {
+                Q_EMIT failed(saved.error());
+              } else if (sync.sshKey != id) {
+                removePastedKey(id);
+              }
+            });
+      });
+}
+
+void SyncController::removePastedKey(QUuid id) {
+  KeyManager::removeSecrets(*m_secrets, id)
+      .then(this, [this](const std::expected<void, QString> &removed) {
+        if (!removed) {
+          Q_EMIT failed(removed.error());
+        }
       });
 }
 

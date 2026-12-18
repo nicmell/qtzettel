@@ -1,5 +1,6 @@
 #include "appdata.h"
 #include "appwindow.h"
+#include "imagefile.h"
 #include "testhelpers.h"
 #include "workspace.h"
 
@@ -13,6 +14,7 @@
 #include <QMetaObject>
 #include <QObject>
 #include <QPointF>
+#include <QPointer>
 #include <QPointingDevice>
 #include <QQuickItem>
 #include <QQuickStyle>
@@ -24,6 +26,8 @@
 #include <QTest>
 #include <QUrl>
 #include <QWheelEvent>
+
+#include <optional>
 
 using namespace Qt::StringLiterals;
 
@@ -94,9 +98,12 @@ private Q_SLOTS:
   void vectorIsSharpAfterAZoom();
   void zoomKeepsThePointUnderThePointer();
   void changedImageShowsAgain();
+  void nextImageDropsTheOldOneAtOnce();
+  void informationShowsNoSizeBeforeItIsKnown();
   void smallImageFitsAtMost800Percent();
   void deepImageOverTheLimitSaysSo();
   void refreshKeepsTheTurnOfTheImage();
+  void equalKeyZoomsIn();
 };
 
 void tst_ImageView::initTestCase() { QQuickStyle::setStyle(u"QtUiLib"_s); }
@@ -264,6 +271,83 @@ void tst_ImageView::changedImageShowsAgain() {
   QTRY_COMPARE(colorAtCenterOf(window, image), QColor(Qt::blue).toRgb());
 }
 
+// While the next image read its header, the view kept the URL and the size of
+// the image before.
+void tst_ImageView::nextImageDropsTheOldOneAtOnce() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(
+      filled({40, 40}, Qt::red).save(data.filePath(*repository, u"a.png"_s)));
+  QVERIFY(
+      filled({20, 10}, Qt::blue).save(data.filePath(*repository, u"b.png"_s)));
+  App app(data);
+  QQuickWindow *window = openImage(app, u"a.png"_s);
+  QVERIFY(window);
+  QVERIFY(readyImage(window));
+  const auto *file = window->findChild<ImageFile *>();
+  QVERIFY(file);
+  QTRY_COMPARE(file->size(), QSize(40, 40));
+  QUrl urlAtTheChange;
+  QSize sizeAtTheChange;
+  const QObject receiver;
+  // After the connection of the image file, so it runs after its read().
+  QObject::connect(&app.workspace(), &Workspace::documentChanged, &receiver,
+                   [file, &urlAtTheChange, &sizeAtTheChange] {
+                     urlAtTheChange = file->url();
+                     sizeAtTheChange = file->size();
+                   });
+
+  app.workspace().setDocumentPath(u"b.png"_s);
+
+  QTRY_COMPARE(app.workspace().documentPath(), u"b.png"_s);
+  QCOMPARE(urlAtTheChange, QUrl());
+  QCOMPARE(sizeAtTheChange, QSize());
+  QTRY_COMPARE(file->size(), QSize(20, 10));
+}
+
+// While the next image read, the information showed "-1 × -1 pixels".
+void tst_ImageView::informationShowsNoSizeBeforeItIsKnown() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(
+      filled({40, 40}, Qt::red).save(data.filePath(*repository, u"a.png"_s)));
+  QVERIFY(
+      filled({20, 10}, Qt::blue).save(data.filePath(*repository, u"b.png"_s)));
+  App app(data);
+  QQuickWindow *window = openImage(app, u"a.png"_s);
+  QVERIFY(window);
+  QVERIFY(readyImage(window));
+  // The button of the bar folds into "More" on a narrow device.
+  auto *dialog = window->findChild<QObject *>(u"noteInfoDialog"_s);
+  QVERIFY(dialog);
+  QVERIFY(QMetaObject::invokeMethod(dialog, "open"));
+  QPointer<QQuickItem> sizeLabel;
+  QVERIFY(QTest::qWaitFor([window, &sizeLabel] {
+    sizeLabel = window->findChild<QQuickItem *>(u"infoImageSize"_s);
+    return sizeLabel != nullptr && sizeLabel->isVisible();
+  }));
+  QTRY_COMPARE(sizeLabel->property("text").toString(), u"40 × 40 pixels"_s);
+  std::optional<QString> textAtTheChange;
+  const QObject receiver;
+  // After the connection of the image file, so it runs after its read().
+  QObject::connect(&app.workspace(), &Workspace::documentChanged, &receiver,
+                   [&sizeLabel, &textAtTheChange] {
+                     if (sizeLabel) {
+                       textAtTheChange = sizeLabel->property("text").toString();
+                     }
+                   });
+
+  app.workspace().setDocumentPath(u"b.png"_s);
+
+  QTRY_COMPARE(app.workspace().documentPath(), u"b.png"_s);
+  QVERIFY(textAtTheChange);
+  QCOMPARE(*textAtTheChange, QString());
+}
+
 void tst_ImageView::smallImageFitsAtMost800Percent() {
   const AppData data;
   QVERIFY(data.isValid());
@@ -332,6 +416,27 @@ void tst_ImageView::refreshKeepsTheTurnOfTheImage() {
   // The header of the image is read on the global thread pool.
   QTest::qWait(500);
   QCOMPARE(view->property("turns").toInt(), 1);
+}
+
+// Ctrl+= is the key of Ctrl++ without Shift on a US keyboard.
+void tst_ImageView::equalKeyZoomsIn() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QImage photo(640, 480, QImage::Format_RGB32);
+  photo.fill(Qt::darkCyan);
+  QVERIFY(photo.save(data.filePath(*repository, u"photo.png"_s)));
+  App app(data);
+  QQuickWindow *window = openImage(app, u"photo.png"_s);
+  QVERIFY(window);
+  QVERIFY(readyImage(window));
+  const auto *view = window->findChild<QQuickItem *>(u"imageView"_s);
+  const qreal zoom = view->property("shownZoom").toReal();
+
+  QTest::keyClick(window, Qt::Key_Equal, Qt::ControlModifier);
+
+  QTRY_VERIFY(view->property("shownZoom").toReal() > zoom);
 }
 
 int main(int argc, char *argv[]) {

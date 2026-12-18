@@ -40,6 +40,16 @@ ApplicationWindow {
         pages.push(page);
     }
 
+    // NFR-11: the Back key of Android, after the popups.
+    function goBack() {
+        if (pages.depth > 1)
+            pages.pop();
+        else if (window.compact && window.workspace.documentPath !== "")
+            window.workspace.documentPath = "";
+        else
+            window.workspace.folder = window.workspace.folder.split("/").slice(0, -1).join("/");
+    }
+
     // A page of a format.
     function pushFormatPage(source: url) {
         pages.push(formatPage, {
@@ -72,6 +82,12 @@ ApplicationWindow {
         objectName: "shell"
     }
 
+    BackKey {
+        overlay: window.Overlay.overlay
+        active: pages.depth > 1 || (window.compact && window.workspace.documentPath !== "") || window.workspace.folder !== ""
+        onActivated: window.goBack()
+    }
+
     Connections {
         target: window.workspace
 
@@ -81,6 +97,12 @@ ApplicationWindow {
 
         function onNotified(message: string) {
             window.notify(message);
+        }
+
+        // NFR-11: under 600 px the list hides, and the view takes the keys.
+        function onDocumentPathChanged() {
+            if (window.compact && window.workspace.documentPath !== "")
+                documentPane.takeFocus();
         }
 
         // LINK-05: under 600 px the list shows only with no note open.
@@ -123,6 +145,8 @@ ApplicationWindow {
         spacing: window.maps.metrics.borderWidth
 
         NotesListPane {
+            id: notesPane
+
             visible: (!window.compact || window.workspace.documentPath === "") && !documentPane.coversWindow
             workspace: window.workspace
             configuration: window.configuration
@@ -132,6 +156,7 @@ ApplicationWindow {
             Layout.fillWidth: window.compact
             Layout.fillHeight: true
             onMenuRequested: shell.sidebarOpen = true
+            onDocumentEntered: documentPane.takeFocus()
             onFailed: message => window.report(message)
             onNotified: message => window.notify(message)
             onSearchShown: {
@@ -155,6 +180,11 @@ ApplicationWindow {
             Layout.fillWidth: true
             Layout.fillHeight: true
             onBackRequested: window.workspace.documentPath = ""
+            // NFR-11: under 600 px the list shows again, and takes the keys.
+            onVisibleChanged: {
+                if (!documentPane.visible)
+                    notesPane.takeFocus();
+            }
             onFailed: message => window.report(message)
             onNotified: message => window.notify(message)
             onRightPanelRequested: shell.rightPanelOpen = true

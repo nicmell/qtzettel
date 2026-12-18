@@ -14,6 +14,7 @@
 #include <QStringList>
 #include <QStringTokenizer>
 #include <QStringView>
+#include <QUrl>
 
 #include <git2/blob.h>
 #include <git2/branch.h>
@@ -41,6 +42,7 @@
 #include <git2/tree.h>
 
 #include <QHash>
+#include <QSet>
 
 #include <algorithm>
 #include <array>
@@ -141,7 +143,56 @@ struct Connection {
   // Why the check of the host key refused the remote. libgit2 replaces the
   // error of the check with one of its own.
   QString hostKeyError;
+  // The scheme, the host and the port of an HTTP or HTTPS remote, the only
+  // ones that get the credentials. libgit2 follows the redirect of the first
+  // request to any host. Empty for another remote.
+  QString webOrigin;
 };
+
+// The default port of the scheme HTTP or HTTPS, else -1.
+int defaultWebPort(const QString &scheme) {
+  constexpr int httpsPort = 443;
+  constexpr int httpPort = 80;
+  if (scheme == u"https"_s) {
+    return httpsPort;
+  }
+  return scheme == u"http"_s ? httpPort : -1;
+}
+
+// The scheme, the host and the port of `url` in the form of git_net_url_fmt()
+// of libgit2: an IPv6 address with no brackets, and no default port. Empty for
+// a scheme other than HTTP and HTTPS.
+QString webOriginOf(const QUrl &url) {
+  const QString scheme = url.scheme().toLower();
+  const int defaultPort = defaultWebPort(scheme);
+  if (defaultPort < 0 || url.host().isEmpty()) {
+    return {};
+  }
+  QString origin = scheme + u"://"_s + url.host().toLower();
+  if (const int port = url.port(defaultPort); port != defaultPort) {
+    origin += u':' + QString::number(port);
+  }
+  return origin;
+}
+
+// The scheme, the host and the port of the URL that libgit2 gives the
+// callback of the credentials. QUrl does not read it: an IPv6 address has no
+// brackets there.
+QString callbackOriginOf(const char *url) {
+  const QString text = QString::fromUtf8(url);
+  const qsizetype schemeEnd = text.indexOf(u"://"_s);
+  if (schemeEnd < 0) {
+    return {};
+  }
+  const qsizetype start = schemeEnd + 3;
+  const qsizetype pathStart = text.indexOf(u'/', start);
+  QStringView authority = QStringView(text).sliced(
+      start, (pathStart < 0 ? text.size() : pathStart) - start);
+  if (const qsizetype userEnd = authority.lastIndexOf(u'@'); userEnd >= 0) {
+    authority = authority.sliced(userEnd + 1);
+  }
+  return (text.first(start) + authority).toLower();
+}
 
 Connection connectionFor(const GitTransfer &transfer, const char *url) {
   const auto remote = RemoteUrl::parse(QString::fromUtf8(url));
@@ -150,7 +201,8 @@ Connection connectionFor(const GitTransfer &transfer, const char *url) {
           .refusal = {},
           .serverText = {},
           .knownHost = remote ? remote->knownHost() : QString(),
-          .hostKeyError = {}};
+          .hostKeyError = {},
+          .webOrigin = webOriginOf(QUrl(QString::fromUtf8(url)))};
 }
 
 QString failureOf(const Connection &connection) {
@@ -193,11 +245,15 @@ int onCertificate(git_cert *cert, int, const char *, void *payload) {
 }
 
 // The parameters are the ones of git_credential_acquire_cb.
-// NOLINTNEXTLINE(readability-function-size)
-int onCredential(git_credential **out, const char *, const char *userName,
+// NOLINTNEXTLINE(readability-function-size,bugprone-easily-swappable-parameters)
+int onCredential(git_credential **out, const char *url, const char *userName,
                  unsigned int allowedTypes, void *payload) {
-  return static_cast<Connection *>(payload)->credentials.answer(out, userName,
-                                                                allowedTypes);
+  auto &connection = *static_cast<Connection *>(payload);
+  if (!connection.webOrigin.isEmpty() &&
+      callbackOriginOf(url) != connection.webOrigin) {
+    return GIT_PASSTHROUGH;
+  }
+  return connection.credentials.answer(out, userName, allowedTypes);
 }
 
 int onFetchProgress(const git_indexer_progress *stats, void *payload) {
@@ -826,6 +882,11 @@ struct BothChanged {
   git_oid theirs{};
   // Of the local file.
   uint32_t mode = 0;
+  // The path in the base that the remote side renamed to `path`, and that the
+  // local side left as it was. The merge removes it.
+  QByteArray renamedAway;
+  // Another file merges at `path`: the local file goes to a conflict copy.
+  bool copiesOurs = false;
 };
 
 bool changesContent(const git_diff_delta *delta) {
@@ -853,7 +914,9 @@ std::optional<BothChanged> bothModified(const git_diff_delta *ours,
       .ancestor = ours->old_file.id,
       .ours = ours->new_file.id,
       .theirs = theirs->new_file.id,
-      .mode = ours->new_file.mode};
+      .mode = ours->new_file.mode,
+      .renamedAway = {},
+      .copiesOurs = false};
 }
 
 std::optional<BothChanged> bothAdded(const git_diff_delta *ours,
@@ -866,20 +929,66 @@ std::optional<BothChanged> bothAdded(const git_diff_delta *ours,
                      .ancestor = std::nullopt,
                      .ours = ours->new_file.id,
                      .theirs = theirs->new_file.id,
-                     .mode = ours->new_file.mode};
+                     .mode = ours->new_file.mode,
+                     .renamedAway = {},
+                     .copiesOurs = false};
 }
 
-QList<BothChanged> bothChanged(const git_diff *ours, const git_diff *theirs) {
-  QHash<QByteArray, const git_diff_delta *> changedByBase;
+// The deltas of one side, by the paths that the other side looks them up by.
+struct SideDeltas {
+  // By the path in the base.
+  QHash<QByteArray, const git_diff_delta *> changed;
+  // By the new path.
   QHash<QByteArray, const git_diff_delta *> added;
-  for (size_t number = 0; number < git_diff_num_deltas(theirs); ++number) {
-    const git_diff_delta *delta = git_diff_get_delta(theirs, number);
+  // By the new path.
+  QHash<QByteArray, const git_diff_delta *> renamed;
+  // The paths in the base of the deltas that did not add a file.
+  QSet<QByteArray> touched;
+};
+
+SideDeltas sideDeltasOf(const git_diff *side) {
+  SideDeltas deltas;
+  for (size_t number = 0; number < git_diff_num_deltas(side); ++number) {
+    const git_diff_delta *delta = git_diff_get_delta(side, number);
     if (delta->status == GIT_DELTA_ADDED) {
-      added.insert(delta->new_file.path, delta);
-    } else if (changesContent(delta)) {
-      changedByBase.insert(delta->old_file.path, delta);
+      deltas.added.insert(delta->new_file.path, delta);
+      continue;
+    }
+    deltas.touched.insert(delta->old_file.path);
+    if (delta->status == GIT_DELTA_RENAMED) {
+      deltas.renamed.insert(delta->new_file.path, delta);
+    }
+    if (changesContent(delta)) {
+      deltas.changed.insert(delta->old_file.path, delta);
     }
   }
+  return deltas;
+}
+
+// The file that the local `delta` added, when the remote side added a file at
+// its path or renamed one to it. `touched` holds the paths in the base that the
+// local side changed, removed or renamed.
+std::optional<BothChanged> addedOnBothSides(const git_diff_delta *delta,
+                                            const SideDeltas &other,
+                                            const QSet<QByteArray> &touched) {
+  const QByteArray path(delta->new_file.path);
+  if (const git_diff_delta *added = other.added.value(path)) {
+    return bothAdded(delta, added);
+  }
+  const git_diff_delta *renamed = other.renamed.value(path);
+  std::optional<BothChanged> file = bothAdded(delta, renamed);
+  if (file && !touched.contains(renamed->old_file.path)) {
+    file->renamedAway = renamed->old_file.path;
+  }
+  return file;
+}
+
+// A file that one side added and the other one renamed to the same path
+// merges as a file that both sides added. If another merge has that path too,
+// the local added file goes to a conflict copy.
+QList<BothChanged> bothChanged(const git_diff *ours, const git_diff *theirs) {
+  const SideDeltas local = sideDeltasOf(ours);
+  const SideDeltas other = sideDeltasOf(theirs);
   QList<BothChanged> files;
   files.reserve(static_cast<qsizetype>(
       std::min(git_diff_num_deltas(ours), git_diff_num_deltas(theirs))));
@@ -887,13 +996,23 @@ QList<BothChanged> bothChanged(const git_diff *ours, const git_diff *theirs) {
     const git_diff_delta *delta = git_diff_get_delta(ours, number);
     std::optional<BothChanged> file;
     if (delta->status == GIT_DELTA_ADDED) {
-      file = bothAdded(delta, added.value(delta->new_file.path));
+      file = addedOnBothSides(delta, other, local.touched);
     } else if (changesContent(delta)) {
-      file = bothModified(delta, changedByBase.value(delta->old_file.path));
+      file = bothModified(delta, other.changed.value(delta->old_file.path));
+    }
+    if (!file && delta->status == GIT_DELTA_RENAMED) {
+      file = bothAdded(delta, other.added.value(delta->new_file.path));
     }
     if (file) {
       files.append(*std::move(file));
     }
+  }
+  QHash<QByteArray, int> merges;
+  for (const BothChanged &file : std::as_const(files)) {
+    ++merges[file.path];
+  }
+  for (BothChanged &file : files) {
+    file.copiesOurs = !file.ancestor && merges.value(file.path) > 1;
   }
   return files;
 }
@@ -970,6 +1089,16 @@ std::expected<bool, QString> mergeFile(const CommitMerge &merge,
   if (format == nullptr) {
     return false;
   }
+  if (file.copiesOurs) {
+    const auto copy = putEntry(
+        merge.index, {.path = freeCopyPath(merge.index, file.path, options.now),
+                      .id = file.ours,
+                      .mode = file.mode});
+    if (!copy) {
+      return std::unexpected(copy.error());
+    }
+    return true;
+  }
   const auto versions = versionsOf(merge.repository, file);
   if (!versions) {
     return std::unexpected(versions.error());
@@ -1021,8 +1150,14 @@ mergeByFormats(const CommitMerge &merge, const GitSyncOptions &options) {
     if (!done) {
       return std::unexpected(done.error());
     }
-    if (*done) {
-      merged.append(QString::fromUtf8(file.path));
+    if (!*done) {
+      continue;
+    }
+    merged.append(QString::fromUtf8(file.path));
+    if (!file.renamedAway.isEmpty() &&
+        git_index_remove_bypath(merge.index, file.renamedAway.constData()) !=
+            0) {
+      return failure();
     }
   }
   return merged;
@@ -1282,8 +1417,10 @@ GitRepository::sync(const GitSyncOptions &options,
   git_repository *repository = m_repository.get();
   const auto guard = guardOf(repository, m_folder);
   if (!guard) {
-    return std::unexpected(GitSyncError{
-        .message = guard.error(), .committed = {}, .received = {}});
+    return std::unexpected(GitSyncError{.message = guard.error(),
+                                        .committed = {},
+                                        .merged = {},
+                                        .received = {}});
   }
   GitSyncResult result{.blocked = blocks(*guard),
                        .guard = *guard,
@@ -1295,14 +1432,17 @@ GitRepository::sync(const GitSyncOptions &options,
   }
   auto committed = commitChanges(repository, options);
   if (!committed) {
-    return std::unexpected(GitSyncError{
-        .message = committed.error(), .committed = {}, .received = {}});
+    return std::unexpected(GitSyncError{.message = committed.error(),
+                                        .committed = {},
+                                        .merged = {},
+                                        .received = {}});
   }
   result.committed = *std::move(committed);
   Exchange exchange;
   const auto failed = [&result, &exchange](const QString &message) {
     return std::unexpected(GitSyncError{.message = message,
                                         .committed = result.committed,
+                                        .merged = exchange.merged,
                                         .received = exchange.received});
   };
   for (int retry = 0; retry <= maxPushRetries; ++retry) {

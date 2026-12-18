@@ -276,7 +276,8 @@ ListView {
     }
 
     Shortcut {
-        sequences: [StandardKey.ZoomIn]
+        // The key of "+" without Shift on a US keyboard.
+        sequences: [StandardKey.ZoomIn, "Ctrl+="]
         enabled: view.visible
         onActivated: view.zoomBy(1.1)
     }

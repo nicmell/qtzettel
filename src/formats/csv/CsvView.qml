@@ -70,7 +70,7 @@ DocumentView {
             rowSpacing: view.maps.spacing.margin.marginXS
 
             Label {
-                text: qsTr("Size")
+                text: qsTr("Table")
                 color: view.maps.colors.text.colorTextSecondary
             }
 
@@ -310,7 +310,7 @@ DocumentView {
 
         workspace: view.workspace
         configuration: view.configuration
-        font.pixelSize: view.maps.typography.text.fontSize
+        font: grid.cellFont
         cellPadding: view.maps.spacing.padding.paddingBase
         onFailed: message => view.failed(message)
         onNotified: message => view.notified(message)

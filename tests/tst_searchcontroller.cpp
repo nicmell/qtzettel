@@ -64,6 +64,7 @@ private Q_SLOTS:
   void currentFolderChipLimitsTheResults();
   void snippetTextIsEscaped();
   void oldAnswerIsDropped();
+  void searchWithNoTermStaysIdle();
   void folderOrRepositoryChangeClosesTheSearch();
   void searchFindsACellOfATable();
 };
@@ -170,6 +171,27 @@ void tst_SearchController::oldAnswerIsDropped() {
 
   QTRY_COMPARE(pathsOf(session.results()), QStringList{u"b.md"_s});
   QVERIFY2(!shown.contains(u"a.md"_s), qPrintable(shown.join(u", "_s)));
+}
+
+// A search with no text and no chip showed the error "The search has no term
+// to look for".
+void tst_SearchController::searchWithNoTermStaysIdle() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "alpha\n"));
+  Session session(data);
+  QVERIFY(session.isOpen());
+  session.search().setText(u"  "_s);
+
+  session.search().start();
+
+  // The worker runs its tasks in order: a search answers before this one.
+  const auto later = session.workspace().binItems();
+  QTRY_VERIFY(later.isFinished());
+  QCoreApplication::processEvents();
+  QCOMPARE(session.results().state(), SearchResultModel::State::Idle);
 }
 
 void tst_SearchController::folderOrRepositoryChangeClosesTheSearch() {

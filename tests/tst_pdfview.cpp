@@ -327,8 +327,12 @@ private Q_SLOTS:
   void reopenedFindKeepsItsTerm();
   void linkFromAnotherPdfShowsItsPage();
   void linkToABrokenPdfLeavesTheNextOne();
+  void failedReadClosesTheDocument();
   void scrolledPagesGetTheirImagesFirst();
   void pageThatLeftDropsItsLinksAndMarks();
+  void equalKeyZoomsIn();
+  void goToPageShowsThatPageInTheCounter();
+  void scrollAfterAJumpShowsThePageInTheMiddle();
 };
 
 void tst_PdfView::initTestCase() { QQuickStyle::setStyle(u"QtUiLib"_s); }
@@ -799,6 +803,38 @@ void tst_PdfView::linkToABrokenPdfLeavesTheNextOne() {
   QCOMPARE(currentPageOf(window), 0);
 }
 
+// After a failed read of the open file, the engine kept the document of the
+// load before.
+void tst_PdfView::failedReadClosesTheDocument() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Papers"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"book.pdf"_s, filledPdf(3, Qt::gray)));
+  App app(data);
+  QQuickWindow *window = openPdf(app, u"book.pdf"_s);
+  QVERIFY(window);
+  QVERIFY(settled(window));
+  const auto *file = window->findChild<PdfFile *>();
+  QVERIFY(file);
+  const QString path = data.filePath(*repository, u"book.pdf"_s);
+  QVERIFY(data.put(*repository, u"book.pdf"_s, filledPdf(4, Qt::gray)));
+  QVERIFY(QFile::setPermissions(path, {}));
+  const auto readable = qScopeGuard([&path] {
+    std::ignore = QFile::setPermissions(path, QFileDevice::ReadOwner |
+                                                  QFileDevice::WriteOwner);
+  });
+
+  app.workspace().refresh();
+
+  QTRY_COMPARE(file->state(), PdfFile::State::Broken);
+  const auto held = PdfEngine::instance()->run<bool>(
+      file->number(), PdfEngine::Lane::Visible,
+      [](PdfEngine::Document *document) { return document != nullptr; });
+  QTRY_VERIFY(held.isFinished());
+  QVERIFY(!held.result());
+}
+
 void tst_PdfView::scrolledPagesGetTheirImagesFirst() {
   const AppData data;
   QVERIFY(data.isValid());
@@ -904,6 +940,73 @@ void tst_PdfView::pageThatLeftDropsItsLinksAndMarks() {
     }
   }
   QCOMPARE(cameFor20, 0);
+}
+
+// Ctrl+= is the key of Ctrl++ without Shift on a US keyboard.
+void tst_PdfView::equalKeyZoomsIn() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Papers"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"outline.pdf"_s, resource(u"outline.pdf"_s)));
+  App app(data);
+  QQuickWindow *window = openPdf(app, u"outline.pdf"_s);
+  QVERIFY(window);
+  const QObject *state = viewStateOf(window);
+  QVERIFY(state);
+  const qreal scale = state->property("renderScale").toReal();
+
+  QTest::keyClick(window, Qt::Key_Equal, Qt::ControlModifier);
+
+  QTRY_VERIFY(state->property("renderScale").toReal() > scale);
+}
+
+// Page 2 of outline.pdf is turned, so page 3 is under the middle of the view
+// after a jump to page 2.
+void tst_PdfView::goToPageShowsThatPageInTheCounter() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Papers"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"outline.pdf"_s, resource(u"outline.pdf"_s)));
+  App app(data);
+  QQuickWindow *window = openPdf(app, u"outline.pdf"_s, QSize(1280, 800));
+  QVERIFY(window);
+  auto *view = window->findChild<QQuickItem *>(u"pdfView"_s);
+  QVERIFY(view);
+
+  QVERIFY(QMetaObject::invokeMethod(view, "goToPage", Q_ARG(int, 1)));
+
+  QVERIFY(settled(window));
+  QCOMPARE(currentPageOf(window), 1);
+}
+
+// A drag of the scroll bar moves the column with no movementStarted().
+void tst_PdfView::scrollAfterAJumpShowsThePageInTheMiddle() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Papers"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"outline.pdf"_s, resource(u"outline.pdf"_s)));
+  App app(data);
+  QQuickWindow *window = openPdf(app, u"outline.pdf"_s, QSize(1280, 800));
+  QVERIFY(window);
+  auto *view = window->findChild<QQuickItem *>(u"pdfView"_s);
+  auto *list = window->findChild<QQuickItem *>(u"pdfPageList"_s);
+  QVERIFY(view);
+  QVERIFY(list);
+  QVERIFY(QMetaObject::invokeMethod(view, "goToPage", Q_ARG(int, 1)));
+  QVERIFY(settled(window));
+  QCOMPARE(currentPageOf(window), 1);
+  const QQuickItem *last = pageAt(window, 2);
+  QVERIFY(last);
+
+  // The middle of the view 20 px into the last page, with page 1 above it.
+  QVERIFY(list->setProperty("contentY", last->y() - (list->height() / 2) + 20));
+
+  QVERIFY(settled(window));
+  QVERIFY(pageAt(window, 1) != nullptr);
+  QCOMPARE(currentPageOf(window), 2);
 }
 
 int main(int argc, char *argv[]) {

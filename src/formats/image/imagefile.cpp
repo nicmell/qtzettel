@@ -103,6 +103,14 @@ void ImageFile::read() {
     return;
   }
   const QUrl url = m_workspace->fileUrl(m_workspace->documentPath());
+  if (url != m_url && !m_url.isEmpty()) {
+    m_url.clear();
+    m_size = {};
+    m_kind = Kind::None;
+    m_tooLarge = false;
+    m_stamp = {};
+    Q_EMIT changed();
+  }
   QtConcurrent::run(QThreadPool::globalInstance(), readOf, url.toLocalFile())
       .then(this, [this, request, url](const ImageRead &read) {
         const FileStamp stamp{

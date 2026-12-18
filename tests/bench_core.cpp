@@ -3,18 +3,26 @@
 // scan of a note of 200 MB, as on the emulator. With the argument `import`, it
 // measures only the import of a file of 1 GB. With the argument `csv`, it
 // measures only a table of 100,000 rows with 12 columns. With the argument
-// `pdf`, it measures only the PDF files of phase 16.
+// `pdf`, it measures only the PDF files of phase 16. With the argument
+// `merge`, it measures only the merge of a table of 100,000 rows. With the
+// argument `image`, it measures only a photo of 100 megapixels. With the
+// argument `mixed`, it measures only a repository of notes, tables and PDF
+// files.
 
 #include "appdata.h"
 #include "apppaths.h"
 #include "appwindow.h"
 #include "benchrepository.h"
 #ifdef QTZETTEL_FORMAT_CSV
+#include "csvfilemerge.h"
 #include "csvformat.h"
 #include "csvsession.h"
 #include "csvtablemodel.h"
 #endif
 #include "documentindex.h"
+#include "formatregistry.h"
+#include "formats.h"
+#include "formatviews.h"
 #include "gitlibrary.h"
 #include "importer.h"
 #include "notedocumentmodel.h"
@@ -38,6 +46,8 @@
 #include <QFileDevice>
 #include <QFileInfo>
 #include <QIODevice>
+#include <QImage>
+#include <QImageReader>
 #include <QList>
 #include <QMetaObject>
 #include <QModelIndex>
@@ -120,9 +130,9 @@ public:
     return QDir(m_data.path()).filePath(AppPaths::repository(m_repository->id));
   }
 
-  [[nodiscard]] std::expected<DocumentIndex, QString> openIndex() const {
-    return DocumentIndex::open(AppPaths(m_data.path()), *m_repository,
-                               noteFormats(),
+  [[nodiscard]] std::expected<DocumentIndex, QString>
+  openIndex(const FormatRegistry &formats = noteFormats()) const {
+    return DocumentIndex::open(AppPaths(m_data.path()), *m_repository, formats,
                                [] { return QDateTime::currentDateTime(); });
   }
 
@@ -471,43 +481,67 @@ bool measureImport() {
   return QFileInfo(QDir(data.root()).filePath(*placed)).size() == file.size();
 }
 
-#ifdef QTZETTEL_FORMAT_CSV
-constexpr int tableRows = 100'000;
-constexpr int tableColumns = 12;
 constexpr double mebibyte = 1024.0 * 1024.0;
 
-// The memory of the process that the system counts, in bytes, or 0.
-double footprint() {
 #ifdef Q_OS_MACOS
+std::optional<task_vm_info_data_t> vmInfo() {
   task_vm_info_data_t info{};
   mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
   auto *answer = reinterpret_cast<task_info_t>(&info);
   if (task_info(mach_task_self(), TASK_VM_INFO, answer, &count) !=
       KERN_SUCCESS) {
-    return 0;
+    return std::nullopt;
   }
-  return static_cast<double>(info.phys_footprint);
+  return info;
+}
+#endif
+
+// The memory of the process that the system counts, in bytes, or 0.
+[[maybe_unused]] double footprint() {
+#ifdef Q_OS_MACOS
+  const auto info = vmInfo();
+  return info ? static_cast<double>(info->phys_footprint) : 0;
 #else
   return 0;
 #endif
 }
 
-QString mebibytes(double bytes) {
+// The largest footprint() since the start of the process, or 0.
+[[maybe_unused]] double peakFootprint() {
+#ifdef Q_OS_MACOS
+  const auto info = vmInfo();
+  return info ? static_cast<double>(info->ledger_phys_footprint_peak) : 0;
+#else
+  return 0;
+#endif
+}
+
+[[maybe_unused]] QString mebibytes(double bytes) {
   return u"%1 MB"_s.arg(bytes / mebibyte, 0, 'f', 1);
 }
 
-// A table with a header and `tableRows` rows of `tableColumns` values: about
-// 10 MB.
-QByteArray benchTable(BenchWords &words) {
+#ifdef QTZETTEL_FORMAT_CSV
+constexpr int tableRows = 100'000;
+constexpr int tableColumns = 12;
+
+struct TableShape {
+  int rows = tableRows;
+  int columns = tableColumns;
+};
+
+// A table with a header and the rows of `shape`: about 10 MB with the
+// defaults.
+QByteArray benchTable(BenchWords &words, TableShape shape = {}) {
+  const auto [rows, columns] = shape;
   QByteArray table;
-  for (int column = 0; column < tableColumns; ++column) {
+  for (int column = 0; column < columns; ++column) {
     table += (column == 0 ? "" : ",") + QByteArray("column") +
              QByteArray::number(column + 1);
   }
   table += '\n';
-  for (int row = 0; row < tableRows; ++row) {
-    for (int column = 0; column < tableColumns; ++column) {
+  for (int row = 0; row < rows; ++row) {
+    for (int column = 0; column < columns; ++column) {
       if (column > 0) {
         table += ',';
       }
@@ -658,6 +692,116 @@ bool measureTable(BenchWords &words) {
   return data.isValid() && measureTableModel(file) &&
          writeFile(data.root() + u"/table.csv"_s, file) &&
          measureTableView(data);
+}
+
+// `table` with "changed " at the start of its line `line`.
+QByteArray withChangeOnLine(const QByteArray &table, int line) {
+  qsizetype start = 0;
+  for (int skipped = 0; skipped < line && start >= 0; ++skipped) {
+    start = table.indexOf('\n', start);
+    start = start >= 0 ? start + 1 : start;
+  }
+  QByteArray changed = table;
+  return start >= 0 ? changed.insert(start, "changed ") : QByteArray();
+}
+
+// SYNC-12: the merge of a table of 100,000 rows × 12 columns, with a change of
+// one cell on each side.
+bool measureMerge(BenchWords &words) {
+  constexpr int mergeRuns = 10;
+  const QByteArray ancestor = benchTable(words);
+  const FileVersions versions{.ancestor = ancestor,
+                              .ours = withChangeOnLine(ancestor, 10),
+                              .theirs = withChangeOnLine(ancestor, 90'000)};
+  if (versions.ours.isEmpty() || versions.theirs.isEmpty()) {
+    return false;
+  }
+  const double before = footprint();
+  QList<double> times;
+  times.reserve(mergeRuns);
+  for (int run = 0; run < mergeRuns; ++run) {
+    QElapsedTimer timer;
+    timer.start();
+    const auto merged = mergeCsvFiles(versions);
+    times.append(elapsedMs(timer));
+    if (!merged || merged->count("changed ") != 2) {
+      report(u"error"_s, u"the merge did not keep both changes"_s);
+      return false;
+    }
+  }
+  report(u"merge of a table of 100,000 rows × 12 columns, one change on each "
+         u"side"_s,
+         spread(times));
+  report(u"peak of memory of the merges, over the memory before"_s,
+         mebibytes(peakFootprint() - before));
+  return true;
+}
+#endif
+
+#ifdef QTZETTEL_FORMAT_IMAGE
+// A JPEG of `width` × `height` pixels: a gradient with noise, as a photo
+// compresses.
+QByteArray photoJpeg(int width, int height) {
+  QImage photo(width, height, QImage::Format_RGB32);
+  BenchRandom random(seed);
+  for (int row = 0; row < height; ++row) {
+    for (int column = 0; column < width; ++column) {
+      const auto noise = static_cast<int>(random.below(12));
+      photo.setPixel(column, row,
+                     qRgb((((column * 255) / width) + noise) % 256,
+                          (((row * 255) / height) + noise) % 256,
+                          (noise * 5) % 256));
+    }
+  }
+  QByteArray bytes;
+  QBuffer buffer(&bytes);
+  return buffer.open(QIODevice::WriteOnly) && photo.save(&buffer, "JPEG", 90)
+             ? bytes
+             : QByteArray();
+}
+
+// IMG-01: a photo of 100 megapixels, from the request to the first frame
+// that shows it.
+bool measureImage() {
+  // As main.cpp on the desktop.
+  QImageReader::setAllocationLimit(512);
+  const BenchData data;
+  const QByteArray photo = photoJpeg(10'000, 10'000);
+  if (!data.isValid() || photo.isEmpty() ||
+      !writeFile(data.root() + u"/photo.jpg"_s, photo)) {
+    return false;
+  }
+  report(u"size of the JPEG of 10,000 × 10,000 pixels"_s,
+         mebibytes(static_cast<double>(photo.size())));
+  App app(data.data());
+  QQuickWindow *window = app.load({1280, 800});
+  if (window == nullptr || !QTest::qWaitForWindowExposed(window) ||
+      !QTest::qWaitFor(
+          [&app] { return !app.workspace().repositoryId().isEmpty(); },
+          waitMs)) {
+    return false;
+  }
+  const double before = footprint();
+  QElapsedTimer timer;
+  timer.start();
+  app.workspace().setDocumentPath(u"photo.jpg"_s);
+  if (!QTest::qWaitFor(
+          [window] {
+            const auto *view = window->findChild<QQuickItem *>(u"imageView"_s);
+            // Image.Ready
+            return view != nullptr &&
+                   view->property("imageStatus").toInt() == 1;
+          },
+          waitMs) ||
+      !waitFrame(window)) {
+    report(u"error"_s, u"the photo did not show"_s);
+    return false;
+  }
+  report(u"open a JPEG of 100 megapixels, to the first frame with the image"_s,
+         milliseconds(elapsedMs(timer)));
+  report(u"memory with the photo shown, over the memory before"_s,
+         mebibytes(footprint() - before));
+  return true;
 }
 #endif
 
@@ -879,30 +1023,121 @@ bool measurePdf(BenchWords &words) {
                    lastWord, papers) &&
          measurePdfView(book, lastWord);
 }
+
+constexpr int mixedPapers = 100;
+constexpr auto mixedLastWord = "quokkaend";
 #endif
+
+// 10,000 notes, 500 tables of 200 rows × 8 columns and 100 PDF files of 100
+// pages, with `mixedLastWord` on the last page of each PDF file.
+bool writeMixedRepository(const BenchData &data, BenchWords &words) {
+  // timedPass() saves this note while the pass runs.
+  if (!writeBenchRepository(data.root(), {}, words) ||
+      !writeFile(data.root() + u"/note.md"_s, "# Note\n") ||
+      !QDir().mkpath(data.root() + u"/tables"_s) ||
+      !QDir().mkpath(data.root() + u"/papers"_s)) {
+    return false;
+  }
+#ifdef QTZETTEL_FORMAT_CSV
+  for (int table = 0; table < 500; ++table) {
+    if (!writeFile(data.root() + u"/tables/table %1.csv"_s.arg(table),
+                   benchTable(words, {.rows = 200, .columns = 8}))) {
+      return false;
+    }
+  }
+#endif
+#ifdef QTZETTEL_FORMAT_PDF
+  const QByteArray paper = pdfOfWords(100, words, mixedLastWord);
+  for (int file = 0; file < mixedPapers; ++file) {
+    if (paper.isEmpty() ||
+        !writeFile(data.root() + u"/papers/paper %1.pdf"_s.arg(file), paper)) {
+      return false;
+    }
+  }
+#endif
+  return true;
+}
+
+// The first scan of the repository of writeMixedRepository(), the second pass
+// of its PDF files, and the search.
+bool measureMixed(BenchWords &words) {
+  const BenchData data;
+  if (!data.isValid() || !writeMixedRepository(data, words)) {
+    return false;
+  }
+  FormatRegistry formats;
+  FormatViews views;
+  if (!addFormats(formats, views)) {
+    return false;
+  }
+  {
+    auto index = data.openIndex(formats);
+    if (!index ||
+        !timedScan(*index, u"first scan of 10,000 notes, 500 tables and 100 "
+                           u"PDF files: the list"_s)) {
+      return false;
+    }
+  }
+#ifdef QTZETTEL_FORMAT_PDF
+  if (!timedPass(data,
+                 u"second pass of the 100 PDF files, from the open of the "
+                 u"repository"_s,
+                 mixedLastWord, mixedPapers)) {
+    return false;
+  }
+#endif
+  auto index = data.openIndex(formats);
+  if (!index) {
+    return false;
+  }
+  measureSearch(*index, words);
+  return true;
+}
+
+[[maybe_unused]] bool lacksFormat(const QString &files) {
+  report(u"error"_s, u"the build has no format for %1"_s.arg(files));
+  return false;
+}
+
+// The measures that an argument names, each alone.
+QList<std::pair<QString, std::function<bool()>>>
+namedMeasures(BenchWords &words) {
+  return {
+      {u"import"_s, [] { return measureImport(); }},
+      {u"mixed"_s, [&words] { return measureMixed(words); }},
+#ifdef QTZETTEL_FORMAT_CSV
+      {u"csv"_s, [&words] { return measureTable(words); }},
+      {u"merge"_s, [&words] { return measureMerge(words); }},
+#else
+      {u"csv"_s, [] { return lacksFormat(u"CSV files"_s); }},
+      {u"merge"_s, [] { return lacksFormat(u"CSV files"_s); }},
+#endif
+#ifdef QTZETTEL_FORMAT_IMAGE
+      {u"image"_s, [] { return measureImage(); }},
+#else
+      {u"image"_s, [] { return lacksFormat(u"images"_s); }},
+#endif
+#ifdef QTZETTEL_FORMAT_PDF
+      {u"pdf"_s, [&words] { return measurePdf(words); }},
+#else
+      {u"pdf"_s, [] { return lacksFormat(u"PDF files"_s); }},
+#endif
+  };
+}
 
 int run(int argc, char **argv) {
   QApplication application(argc, argv);
   QQuickStyle::setStyle(u"QtUiLib"_s);
   const GitLibrary git;
   BenchWords words(seed);
-  if (QCoreApplication::arguments().contains(u"import"_s)) {
-    return measureImport() ? 0 : 1;
+  const QStringList arguments = QCoreApplication::arguments();
+  const auto measures = namedMeasures(words);
+  for (const auto &[name, measure] : measures) {
+    if (arguments.contains(name)) {
+      return measure() ? 0 : 1;
+    }
   }
-#ifdef QTZETTEL_FORMAT_CSV
-  if (QCoreApplication::arguments().contains(u"csv"_s)) {
-    return measureTable(words) ? 0 : 1;
-  }
-#endif
-  if (QCoreApplication::arguments().contains(u"pdf"_s)) {
-#ifdef QTZETTEL_FORMAT_PDF
-    return measurePdf(words) ? 0 : 1;
-#else
-    report(u"error"_s, u"the build has no format for PDF files"_s);
-    return 1;
-#endif
-  }
-  if (!QCoreApplication::arguments().contains(u"large"_s)) {
+  if (!arguments.contains(u"large"_s)) {
     const BenchData notes;
     const BenchData large;
     if (!notes.isValid() || !large.isValid() ||

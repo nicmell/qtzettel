@@ -99,7 +99,8 @@ public:
   [[nodiscard]] GitGuard guard(QUuid repository) const;
   // The error of the last failed sync.
   [[nodiscard]] QString error(QUuid repository) const;
-  // SYNC-10: the lines of the log, newest first.
+  // SYNC-10: the entries of the log, newest first. The entry of a failure
+  // holds each line of its message.
   [[nodiscard]] QStringList logLines(QUuid repository) const;
 
   // GIT-02: makes the folder of `repository` a Git repository with the files

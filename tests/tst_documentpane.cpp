@@ -84,7 +84,7 @@ void tst_DocumentPane::formatShowsOnlyItsOwnActions() {
   QVERIFY2(repository, errorOf(repository).constData());
   QVERIFY(data.put(*repository, u"note.md"_s, "# Note\n"));
   QVERIFY(data.put(*repository, u"a.fake"_s, "fake"));
-  App app(data, QUrl(u"http://127.0.0.1:1"_s), addFakeFormats);
+  App app(data, noGitHub(), addFakeFormats);
   QVERIFY2(app.formatError().isEmpty(), qPrintable(app.formatError()));
   QQuickWindow *window = loadWindow(app);
   QVERIFY(window);
@@ -115,7 +115,7 @@ void tst_DocumentPane::actionOfTheMenuHasNoButton() {
   const auto repository = data.addRepository(u"Notes"_s);
   QVERIFY2(repository, errorOf(repository).constData());
   QVERIFY(data.put(*repository, u"a.fake"_s, "fake"));
-  App app(data, QUrl(u"http://127.0.0.1:1"_s), addFakeFormats);
+  App app(data, noGitHub(), addFakeFormats);
   QVERIFY2(app.formatError().isEmpty(), qPrintable(app.formatError()));
   QQuickWindow *window = loadWindow(app);
   QVERIFY(window);
@@ -138,7 +138,7 @@ void tst_DocumentPane::textTypedBeforeASwitchOfFormatIsSaved() {
   QVERIFY2(repository, errorOf(repository).constData());
   QVERIFY(data.put(*repository, u"note.md"_s, "# Note\n"));
   QVERIFY(data.put(*repository, u"a.fake"_s, "start"));
-  App app(data, QUrl(u"http://127.0.0.1:1"_s), addFakeFormats);
+  App app(data, noGitHub(), addFakeFormats);
   QVERIFY2(app.formatError().isEmpty(), qPrintable(app.formatError()));
   QQuickWindow *window = loadWindow(app);
   QVERIFY(window);
@@ -164,7 +164,7 @@ void tst_DocumentPane::formatWithNoViewOpensInTheSystemApp() {
   const auto repository = data.addRepository(u"Notes"_s);
   QVERIFY2(repository, errorOf(repository).constData());
   QVERIFY(data.put(*repository, u"b.noview"_s, "plain"));
-  App app(data, QUrl(u"http://127.0.0.1:1"_s), addFakeFormats);
+  App app(data, noGitHub(), addFakeFormats);
   QVERIFY2(app.formatError().isEmpty(), qPrintable(app.formatError()));
   QQuickWindow *window = loadWindow(app);
   QVERIFY(window);
@@ -186,7 +186,7 @@ void tst_DocumentPane::fileWithNoViewKeepsTheOpenNote() {
   QVERIFY2(repository, errorOf(repository).constData());
   QVERIFY(data.put(*repository, u"note.md"_s, "# Note\n"));
   QVERIFY(data.put(*repository, u"b.noview"_s, "plain"));
-  App app(data, QUrl(u"http://127.0.0.1:1"_s), addFakeFormats);
+  App app(data, noGitHub(), addFakeFormats);
   QVERIFY2(app.formatError().isEmpty(), qPrintable(app.formatError()));
   QQuickWindow *window = loadWindow(app);
   QVERIFY(window);
@@ -220,7 +220,7 @@ void tst_DocumentPane::viewThatFailsToLoadShowsTheFile() {
   QVERIFY2(repository, errorOf(repository).constData());
   QVERIFY(data.put(*repository, u"a.fake"_s, "fake"));
   QVERIFY(data.put(*repository, u"c.broken"_s, "broken"));
-  App app(data, QUrl(u"http://127.0.0.1:1"_s), addFakeFormats);
+  App app(data, noGitHub(), addFakeFormats);
   QVERIFY2(app.formatError().isEmpty(), qPrintable(app.formatError()));
   QQuickWindow *window = loadWindow(app);
   QVERIFY(window);
@@ -245,7 +245,7 @@ void tst_DocumentPane::tabStaysAcrossASwitchOfFormat() {
   QVERIFY2(repository, errorOf(repository).constData());
   QVERIFY(data.put(*repository, u"note.md"_s, "# Note\n"));
   QVERIFY(data.put(*repository, u"a.fake"_s, "fake"));
-  App app(data, QUrl(u"http://127.0.0.1:1"_s), addFakeFormats);
+  App app(data, noGitHub(), addFakeFormats);
   QVERIFY2(app.formatError().isEmpty(), qPrintable(app.formatError()));
   QQuickWindow *window = app.load({1280, 800});
   QVERIFY(window);

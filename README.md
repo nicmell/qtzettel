@@ -106,6 +106,22 @@ The gate builds `build-gate/` with AddressSanitizer, UBSan and clang-tidy. Then 
 clang-format, clazy, qmlformat and qmllint. The pre-push hook runs it, and then the workflow
 `android` of the section "Android".
 
+## Formats
+
+A format reads, shows and indexes one kind of file. The app has four:
+
+| Format | Folder | Files | Option | Section |
+|---|---|---|---|---|
+| Markdown | `src/formats/markdown/` | The notes | None: each build has it | This file, from the top |
+| CSV | `src/formats/csv/` | Tables, shown in a grid and edited cell by cell | `QTZETTEL_FORMAT_CSV` | "Tables" |
+| Image | `src/formats/image/` | The images that the readers of the device know | `QTZETTEL_FORMAT_IMAGE` | "Images" |
+| PDF | `src/formats/pdf/` | PDF files, with find, the outline and the pages | `QTZETTEL_FORMAT_PDF` | "PDF" |
+
+Each option is on by default. A configure with `-DQTZETTEL_FORMAT_<NAME>=OFF` leaves the format out:
+its files then show in the list only with the switch "Files of other types", and the app of the
+system opens them. The index reads the facts of a note or a table up to 16 MiB, and the name only
+of a larger file. Each section lists the other limits of its format.
+
 ## Add a format
 
 A format is a static library with a QML module of its own. The fake format of the tests, in
@@ -179,7 +195,9 @@ the app keeps that format for the file. "Convert…" writes a copy in another fo
 stays as it is.
 
 Known limits: the view does not read a file over 50 MiB. The undo history keeps 100 commands, and
-fewer when their changes hold over 64 MiB.
+fewer when their changes hold over 64 MiB. A sync merges the changes of two devices to a table of up
+to 16 MiB. With a larger version, it keeps both files: the merge holds about 12 times the file in
+memory.
 
 ## PDF
 
@@ -278,6 +296,8 @@ The repository has 10,000 notes of about 300 words in 10 folders, with 1,000 tag
 seed. Measured on 2026-12-12 on an Apple M5 with 16 GB, macOS 26.6.2, release build, offscreen.
 The list and the scan of 200 MB were measured again on 2026-12-17, after phase 11, and the sidebar,
 the save and the import in phase 14. The PDF files were measured in phase 16, with `bench_core pdf`.
+On 2026-12-18, with version 2 on the same Mac, the first scan of the same notes took 3.57 to 3.59 s
+in three runs, against the 3.6 s of version 1.
 
 | Measure | Target | Result |
 |---|---|---|
@@ -305,8 +325,16 @@ the save and the import in phase 14. The PDF files were measured in phase 16, wi
 | Go to the last page of a PDF file of 500 pages | none | 20 ms |
 | Find through each page of a PDF file of 500 pages | none | 1.4 s. The find starts at the current page |
 
-In a release build, the app for macOS is 26.4 MB with the option `QTZETTEL_FORMAT_PDF` off, and
-28.1 MB with it on. A deploy also adds `QtPdf.framework`: 7.2 MB for arm64 and 9.1 MB for x86_64.
+In a release build on 2026-12-18, the binary of the app for macOS is 28.3 MiB with each format,
+26.9 MiB without CSV, 28.0 MiB without images and 26.6 MiB without PDF. A deploy also adds
+`QtPdf.framework`: 7.2 MB for arm64 and 9.1 MB for x86_64. The APK for arm64-v8a is 142.6 MB in
+the Debug build and 109.9 MB in a Release build, unsigned. The library of the app is 41.5 MB of
+the first and 26.6 MB of the second.
+
+The gate from an empty folder took 462 s on 2026-12-18: 10 s for the configure, 228 s for the
+build at 2.36 GB of peak memory for one process, and 224 s for the tests. After a change of
+`markdownparser.h`, the build took 15 s and the tests 208 s. The tests run 8 at a time, and the
+longest one, `tst_screens`, sets their time: 192 s alone, 201 to 236 s in the gate.
 
 `bench_core csv` measures a table of 100,000 rows with 12 columns, 8 MB, from a fixed seed. Measured
 on 2026-12-17 on the same Mac, release build, offscreen:
@@ -325,12 +353,42 @@ on 2026-12-17 on the same Mac, release build, offscreen:
 | One added column | 100 ms | median 47 ms, 95th percentile 56 ms |
 | `bytes()` of the table | 16 ms | median 4.5 ms |
 | Memory of the model with the table, over the memory before | 100 MB | 25 MB |
-| The same after 20 added columns | 200 MB | 426 MB, and 64 MB with `MallocLargeCache=0` |
+| The same after 20 added columns | 200 MB | 426 MB, and 64 MB with `MallocLargeCache=0`. Again on 2026-12-18: 426.1 to 426.2 MB in three runs |
 
 The memory is the footprint of the process. After 20 added columns, the table and its history hold
 about 64 MB. The rest is the cache of large blocks of the allocator of macOS: each column command
 writes its text into one block of about 20 MB, and the allocator keeps the blocks that the history
 frees.
+
+`bench_core merge`, `bench_core image` and `bench_core mixed` measure a merge of tables, a photo and
+a repository of notes, tables and PDF files. Measured on 2026-12-18 on the same Mac, release build,
+offscreen, with nothing else on the machine, three runs each:
+
+| Measure | Target | Result |
+|---|---|---|
+| Merge of a table of 100,000 rows × 12 columns with one change on each side, 10 merges | none | median 90 to 95 ms, 95th percentile 99 to 101 ms. The peak of memory is 101 MB over the memory before |
+| Open a JPEG of 100 megapixels, 10,000 × 10,000 pixels, 28 MB, to the first frame with the image | none | 377 to 378 ms. The photo holds 162 MB more memory while it shows |
+| First scan of 10,000 notes, 500 tables of 200 rows × 8 columns and 100 PDF files of 100 pages: the list | not more than 10% over version 1 with the same notes: 3.96 s | 3.98 to 4.11 s in six runs: missed |
+| Second pass of the 100 PDF files of that repository, from its open | none | 30.4 to 31.2 s. With a save every 50 ms, the longest wait of a save was 38 to 60 ms |
+| Search with that repository, each form of the first table, 50 runs | 95th percentile under 100 ms | two words 2.41 s, a word in every note 1.48 s, a prefix 209 to 213 ms, `OR` 150 ms, an exclusion 35 ms, a tag 0.9 ms: missed |
+
+The list misses its target because of the tables. The 10,000 notes alone take 3.60 s with the
+formats of the app, the 100 PDF files alone 11 ms, because the scan stores their names only, and
+the 500 tables alone 0.39 to 0.43 s. A profile of a scan of 8,000 tables gives about 80% of the
+time to the write of the text of the cells into the index of SQLite, and about 15% to the read of
+the CSV files. A table of 200 rows × 8 columns has about five times the text of a note. A fix that
+keeps each cell in the search has no small form. An index of fewer cells would lose the search of
+the others.
+
+The search misses its target because of the snippets of the PDF files. With no snippet, each form
+takes 24 ms or less at the 95th percentile. Before the second pass, with the PDF files by their
+names only, the search of two words takes 38 ms with the snippets. A search gives a snippet to its
+first 200 rows, and the function `snippet()` of FTS5 reads the whole text of each of those
+documents again: about 24 ms for a PDF file of 100 pages. The newest files come first, so here
+the first 200 rows hold the 100 PDF files. The fix: give a snippet only to the rows that the list
+shows, on request. That changes the index, the model of the search and the list: some hours. A
+snippet from the start of a large document only would be small, but it would lose the snippet of
+a match further in.
 
 A search gives a snippet to its first 200 rows only. With a snippet for each row, the search of
 9,967 hits took 216 ms at the 95th percentile, and 25 ms with no snippet. A later row shows the
@@ -351,9 +409,18 @@ used about 1.4 GB of RSS and 1.5 GB of swap.
 | [md4c](https://github.com/mity/md4c) | `external/md4c` | MIT |
 | [QtKeychain](https://github.com/frankosterfeld/qtkeychain) | `external/qtkeychain` | BSD-3-Clause |
 | Qt 6.12 | installed | LGPL-3.0, GPL or commercial |
+| Qt PDF 6.12.0 | installed, with Qt | LGPL-3.0-only, GPL or commercial. It holds PDFium (BSD-3-Clause), with Abseil (Apache-2.0), FreeType, ICU, libjpeg-turbo, libpng, zlib and fast_float under their own licenses |
+| Qt Image Formats 6.12.0 | installed, with Qt | LGPL-3.0-only, GPL or commercial. It holds libwebp (BSD-3-Clause) and libtiff (the libtiff license) |
+| qpdf-reader | its logic in `src/formats/pdf/`: section "PDF" | GPL-2.0-or-later. Its one author is the owner of QtZettel, who allowed the use on 2026-12-16 |
 | OpenSSL 3 | installed: from Homebrew on macOS, from [android_openssl](https://github.com/KDAB/android_openssl) on Android | Apache-2.0 |
 | [Phosphor icons](https://github.com/phosphor-icons/core) | `external/qtuilib/node_modules/@phosphor-icons/core`, which `npm ci` installs | MIT. The app ships the license as `icons/LICENSE` of its resources |
 | [Agent skills of Qt](https://github.com/TheQtCompanyRnD/agent-skills) | `.claude/skills`, `.claude/agents` | BSD-3-Clause |
+
+The SBOM files of the Qt install, in `/opt/qt/6.12.0/macos/sbom/`, list the licenses of Qt PDF
+and Qt Image Formats: `qtpdf-6.140.0.spdx.json`, `qtwebengine-chromium-pdf-6.140.0.spdx.json` and
+`qtimageformats-6.12.0.spdx.json`. The file names of Qt PDF say 6.140.0, for Qt 6.12.0.
+
+QtZettel itself has no license file.
 
 The six libraries in `external/` are git submodules. QtUiLib and StorageKit are pinned to a
 commit, and the other four to a release tag: libgit2 `v1.9.7`, libssh2 `libssh2-1.11.1`, md4c

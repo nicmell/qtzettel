@@ -33,6 +33,8 @@ struct Answer {
   QByteArray body;
   QByteArray remainingRequests;
   QByteArray resetTime;
+  // Seconds, with the secondary limit.
+  QByteArray retryAfter;
   QByteArray link;
 };
 
@@ -86,6 +88,7 @@ void onAnswer(QNetworkReply *reply,
          .body = reply->readAll(),
          .remainingRequests = reply->rawHeader("x-ratelimit-remaining"_ba),
          .resetTime = reply->rawHeader("x-ratelimit-reset"_ba),
+         .retryAfter = reply->rawHeader("retry-after"_ba),
          .link = reply->rawHeader("link"_ba)});
   });
 }
@@ -120,11 +123,15 @@ std::optional<GitHubError> failureOf(const Answer &answer, int success,
   if (answer.status == status::unauthorized) {
     return errorOf(Kind::Token, GitHubClient::tr("GitHub refused the token"));
   }
+  const bool spent = answer.remainingRequests == "0";
   if ((answer.status == status::forbidden ||
        answer.status == status::tooManyRequests) &&
-      answer.remainingRequests == "0") {
-    const QDateTime reset = QDateTime::fromSecsSinceEpoch(
-        answer.resetTime.toLongLong(), QTimeZone::UTC);
+      (spent || !answer.retryAfter.isEmpty())) {
+    const QDateTime reset =
+        spent ? QDateTime::fromSecsSinceEpoch(answer.resetTime.toLongLong(),
+                                              QTimeZone::UTC)
+              : QDateTime::currentDateTimeUtc().addSecs(
+                    answer.retryAfter.toLongLong());
     return GitHubError{
         .kind = Kind::Limit,
         .message =

@@ -21,6 +21,7 @@ qt_add_qml_module(qtzettel_ui
         SyncLogPage.qml SyncPage.qml SyncStoppedDialog.qml
     SOURCES
         attributemodel.cpp attributemodel.h
+        backkey.cpp backkey.h
         binmodel.cpp binmodel.h
         destinationmodel.cpp destinationmodel.h
         documentfile.cpp documentfile.h

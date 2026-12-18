@@ -242,6 +242,9 @@ void PdfFile::took(int documentLoad, const QUrl &url,
     ++m_load;
     m_stamp = {};
     emptyPages();
+    if (PdfEngine *engine = PdfEngine::existing(); engine != nullptr) {
+      engine->close(m_number);
+    }
     setState(State::Broken, false);
     return;
   }

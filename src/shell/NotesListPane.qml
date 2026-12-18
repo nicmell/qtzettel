@@ -16,6 +16,9 @@ Page {
     required property bool showsMenuButton
     readonly property bool narrow: pane.Window.width < 600
     readonly property bool selecting: notes.selectionCount > 0
+    // The row that Return opened, until the next document opens. A file of
+    // another type opens in another app, and leaves the keys in the list.
+    property string enteredPath
     readonly property MapTokens maps: Theme.maps as MapTokens
     // The drag past the top of the list that refreshes it.
     readonly property real pullDistance: pane.maps.size.control.controlHeightXL
@@ -25,6 +28,8 @@ Page {
     signal notified(message: string)
     // A request of another part shows the search.
     signal searchShown
+    // NFR-11: the keys opened a document of the list. Its view takes the keys.
+    signal documentEntered
 
     // A click opens a row, and toggles it during a selection. The keys of the
     // list then act on that row.
@@ -35,6 +40,20 @@ Page {
             notes.toggleSelected(row);
         else
             notes.open(row);
+    }
+
+    function takeFocus() {
+        list.forceActiveFocus();
+    }
+
+    // The Return key on `row`.
+    function enter(row: int) {
+        const path = !pane.selecting && row >= 0 && !notes.isFolderAt(row) ? notes.pathAt(row) : "";
+        pane.activate(row);
+        if (path !== "" && pane.workspace.documentPath === path)
+            pane.documentEntered();
+        else
+            pane.enteredPath = path;
     }
 
     function openRowMenu(row: int, isNote: bool, pinned: bool, bookmarked: bool) {
@@ -323,6 +342,17 @@ Page {
         }
     }
 
+    Connections {
+        target: pane.workspace
+
+        function onDocumentPathChanged() {
+            if (pane.enteredPath !== "" && pane.workspace.documentPath === pane.enteredPath)
+                pane.documentEntered();
+            if (pane.workspace.documentPath !== "")
+                pane.enteredPath = "";
+        }
+    }
+
     SearchController {
         id: search
 
@@ -366,6 +396,7 @@ Page {
         bottomMargin: addButton.height + 2 * pane.maps.spacing.margin.marginSM
         clip: true
         focus: true
+        activeFocusOnTab: true
         boundsBehavior: Flickable.DragOverBounds
         model: NoteListModel {
             id: notes
@@ -379,8 +410,8 @@ Page {
             if (list.verticalOvershoot < -pane.pullDistance)
                 notes.refresh();
         }
-        Keys.onReturnPressed: pane.activate(list.currentIndex)
-        Keys.onEnterPressed: pane.activate(list.currentIndex)
+        Keys.onReturnPressed: pane.enter(list.currentIndex)
+        Keys.onEnterPressed: pane.enter(list.currentIndex)
         Keys.onDeletePressed: pane.deleteTargets()
         Keys.onPressed: event => {
             if (event.key === Qt.Key_Backspace) {

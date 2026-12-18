@@ -56,7 +56,7 @@ qtzettel_checks(tst_libraries)
 qtzettel_add_test(tst_libraries)
 
 qt_add_executable(tst_gitrepository tst_gitrepository.cpp)
-target_link_libraries(tst_gitrepository PRIVATE qtzettel_core qtzettel_markdown git2 Qt6::Test)
+target_link_libraries(tst_gitrepository PRIVATE qtzettel_core qtzettel_markdown git2 Qt6::Network Qt6::Test)
 qtzettel_checks(tst_gitrepository)
 qtzettel_add_test(tst_gitrepository)
 
@@ -87,6 +87,7 @@ if(QTZETTEL_LINT)
     qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/indexfixture.h)
     qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/noteformats.h)
     qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/sshkeys.h)
+    qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/sshserver.h)
     qtzettel_lint_file(${CMAKE_CURRENT_SOURCE_DIR}/testhelpers.h)
 endif()
 
@@ -197,6 +198,7 @@ if(TARGET qtzettel_image)
     target_link_libraries(tst_gitrepository PRIVATE qtzettel_image)
     target_compile_definitions(tst_gitrepository PRIVATE QTZETTEL_FORMAT_IMAGE)
     target_compile_definitions(tst_screens PRIVATE QTZETTEL_FORMAT_IMAGE)
+    target_compile_definitions(bench_core PRIVATE QTZETTEL_FORMAT_IMAGE)
 
     qt_add_executable(tst_imageview tst_imageview.cpp)
     set_target_properties(tst_imageview PROPERTIES MACOSX_BUNDLE FALSE)
@@ -228,7 +230,8 @@ if(TARGET qtzettel_pdf)
     qt_add_resources(tst_app appdata_pdf PREFIX / FILES data/pdf/outline.pdf)
     target_compile_definitions(tst_screens PRIVATE QTZETTEL_FORMAT_PDF)
     qt_add_resources(tst_screens screensdata_pdf PREFIX / FILES
-        data/pdf/locked.pdf data/pdf/outline.pdf)
+        data/pdf/letters.pdf data/pdf/locked.pdf data/pdf/outline.pdf
+        data/pdf/unsupported.pdf)
     target_compile_definitions(bench_core PRIVATE QTZETTEL_FORMAT_PDF)
 
     qt_add_executable(tst_pdfview tst_pdfview.cpp)
@@ -272,7 +275,7 @@ if(ANDROID)
     if(TARGET qtzettel_image)
         add_test(NAME app-apk-has-image-plugins COMMAND ${CMAKE_COMMAND}
             -DAPK=${app_apk}
-            -DFILES=${abi_libs}/libplugins_imageformats_qwebp_${CMAKE_ANDROID_ARCH_ABI}.so,${abi_libs}/libplugins_imageformats_qtiff_${CMAKE_ANDROID_ARCH_ABI}.so
+            -DFILES=${abi_libs}/libplugins_imageformats_qwebp_${CMAKE_ANDROID_ARCH_ABI}.so,${abi_libs}/libplugins_imageformats_qtiff_${CMAKE_ANDROID_ARCH_ABI}.so,${abi_libs}/libplugins_imageformats_qjpeg_${CMAKE_ANDROID_ARCH_ABI}.so,${abi_libs}/libplugins_imageformats_qgif_${CMAKE_ANDROID_ARCH_ABI}.so,${abi_libs}/libplugins_imageformats_qsvg_${CMAKE_ANDROID_ARCH_ABI}.so
             -P ${PROJECT_SOURCE_DIR}/cmake/ApkContentsCheck.cmake)
     endif()
     if(TARGET qtzettel_pdf)

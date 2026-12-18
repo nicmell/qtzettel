@@ -294,18 +294,21 @@ temporary folder.
 
 ### Libraries
 
-| Library | Version | Folder | Use | License |
-|---|---|---|---|---|
-| QtUiLib | pinned commit | `external/qtuilib` | Controls style, components and the Lato font | BSD-3-Clause. Lato: SIL Open Font License |
-| StorageKit | pinned commit | `external/storagekit` | File access | No license file |
-| libgit2 | v1.9.7 | `external/libgit2` | Git | GPL-2.0 with linking exception |
-| libssh2 | libssh2-1.11.1 | `external/libssh2` | SSH transport of libgit2 | BSD-3-Clause |
-| md4c | v0.6.0 | `external/md4c` | Markdown parser | MIT |
-| QtKeychain | 0.18.0 | `external/qtkeychain` | Tokens, private keys, passphrases | BSD-3-Clause |
-| OpenSSL | 3.x from Homebrew. On Android, 3.1.8 of android_openssl | installed | Crypto of libssh2, HTTPS of libgit2 on Android, key generation | Apache-2.0 |
-| Qt PDF | 6.12.0, with the Qt install | installed | PDF files, from phase 16 | LGPL-3.0-only, with PDFium. Phase 17 reads the details from the SBOM |
-| Qt Image Formats | 6.12.0, with the Qt install | installed | WebP, TIFF and HEIC, from phase 14 | LGPL-3.0-only, with the licenses of its libraries |
-| Phosphor icons | the version in the lock file of QtUiLib | `external/qtuilib/node_modules`, through `qtuilib_phosphor_icons()` | Icons | MIT |
+| Library | Version | Folder | Use |
+|---|---|---|---|
+| QtUiLib | pinned commit | `external/qtuilib` | Controls style, components and the Lato font |
+| StorageKit | pinned commit | `external/storagekit` | File access |
+| libgit2 | v1.9.7 | `external/libgit2` | Git |
+| libssh2 | libssh2-1.11.1 | `external/libssh2` | SSH transport of libgit2 |
+| md4c | v0.6.0 | `external/md4c` | Markdown parser |
+| QtKeychain | 0.18.0 | `external/qtkeychain` | Tokens, private keys, passphrases |
+| OpenSSL | 3.x from Homebrew. On Android, 3.1.8 of android_openssl | installed | Crypto of libssh2, HTTPS of libgit2 on Android, key generation |
+| Qt PDF | 6.12.0, with the Qt install | installed | PDF files, from phase 16 |
+| Qt Image Formats | 6.12.0, with the Qt install | installed | WebP, TIFF and HEIC, from phase 14 |
+| qpdf-reader | the logic of four QML files | `src/formats/pdf/` | The view of a PDF file, from phase 16 |
+| Phosphor icons | the version in the lock file of QtUiLib | `external/qtuilib/node_modules`, through `qtuilib_phosphor_icons()` | Icons |
+
+README.md, "Dependencies", gives the license of each library and the SBOM files of Qt.
 
 Never add a library version that is less than 7 days old.
 

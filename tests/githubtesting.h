@@ -6,6 +6,7 @@
 #include <QHostAddress>
 #include <QList>
 #include <QObject>
+#include <QPointer>
 #include <QString>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -48,18 +49,22 @@ struct HttpAnswer {
 // and target, or with 404, and records it.
 class GitHubServer {
 public:
-  GitHubServer() {
+  explicit GitHubServer(
+      const QHostAddress &address = QHostAddress(QHostAddress::LocalHost)) {
     QObject::connect(&m_server, &QTcpServer::newConnection, &m_server,
                      [this] { accept(); });
-    std::ignore = m_server.listen(QHostAddress::LocalHost);
+    std::ignore = m_server.listen(address);
   }
   ~GitHubServer() = default;
   Q_DISABLE_COPY_MOVE(GitHubServer)
 
   [[nodiscard]] bool isListening() const { return m_server.isListening(); }
   [[nodiscard]] QUrl url() const {
-    return QUrl(QStringLiteral("http://127.0.0.1:%1")
-                    .arg(QString::number(m_server.serverPort())));
+    QUrl url;
+    url.setScheme(QStringLiteral("http"));
+    url.setHost(m_server.serverAddress().toString());
+    url.setPort(m_server.serverPort());
+    return url;
   }
   // `target` is the path with the query.
   void on(const QByteArray &method, const QByteArray &target,
@@ -68,6 +73,17 @@ public:
   }
   [[nodiscard]] const QList<HttpRequest> &requests() const {
     return m_requests;
+  }
+  // Keeps the answers until release().
+  void hold() { m_held = true; }
+  void release() {
+    m_held = false;
+    for (const auto &[socket, answer] : std::as_const(m_waiting)) {
+      if (socket) {
+        write(*socket, answer);
+      }
+    }
+    m_waiting.clear();
   }
 
 private:
@@ -97,10 +113,15 @@ private:
       std::ignore = socket.read(headEnd + 4);
       request.body = socket.read(bodySize);
       m_requests.append(request);
-      write(socket, m_answers.value(request.method + ' ' + request.target,
-                                    HttpAnswer{.status = 404,
-                                               .headers = {},
-                                               .body = R"({"message":"x"})"}));
+      HttpAnswer answer = m_answers.value(
+          request.method + ' ' + request.target,
+          HttpAnswer{
+              .status = 404, .headers = {}, .body = R"({"message":"x"})"});
+      if (m_held) {
+        m_waiting.append({&socket, std::move(answer)});
+      } else {
+        write(socket, answer);
+      }
     }
   }
 
@@ -131,4 +152,6 @@ private:
   QTcpServer m_server;
   QHash<QByteArray, HttpAnswer> m_answers;
   QList<HttpRequest> m_requests;
+  bool m_held = false;
+  QList<std::pair<QPointer<QTcpSocket>, HttpAnswer>> m_waiting;
 };

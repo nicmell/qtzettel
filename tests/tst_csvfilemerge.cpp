@@ -424,6 +424,7 @@ private Q_SLOTS:
   void sameRowAddedOnBothSidesStaysOnce();
   void unclearMergeKeepsBothFiles_data();
   void unclearMergeKeepsBothFiles();
+  void largeFilesAreNotMerged();
   void randomMergesLoseNoText();
   void recordWithALineBreakStaysWhole();
   void mergeWithItselfChangesNothing_data();
@@ -526,6 +527,21 @@ void tst_CsvFileMerge::unclearMergeKeepsBothFiles() {
   const std::optional<QByteArray> result = merged(ancestor, ours, theirs);
 
   QVERIFY2(!result.has_value(), result.value_or(QByteArray()).constData());
+}
+
+// The merge of two large versions held about 12 times the file in memory.
+void tst_CsvFileMerge::largeFilesAreNotMerged() {
+  const QByteArray line = "name,value,note\n";
+  const QByteArray ancestor =
+      line.repeated((largestMergedFile / line.size()) + 1);
+  QVERIFY(ancestor.size() > largestMergedFile);
+  const QByteArray ours = "first,value,note\n" + ancestor.sliced(line.size());
+  const QByteArray theirs =
+      ancestor.first(ancestor.size() - line.size()) + "last,value,note\n";
+
+  const std::optional<QByteArray> result = merged(ancestor, ours, theirs);
+
+  QVERIFY(!result.has_value());
 }
 
 void tst_CsvFileMerge::randomMergesLoseNoText() {

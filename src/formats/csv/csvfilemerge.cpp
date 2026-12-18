@@ -15,6 +15,7 @@
 #include <QStringView>
 
 #include <algorithm>
+#include <array>
 #include <optional>
 #include <ranges>
 #include <utility>
@@ -955,6 +956,12 @@ std::optional<QByteArray> mergeCsvFiles(const FileVersions &versions) {
   }
   if (*versions.ancestor == versions.ours) {
     return versions.theirs;
+  }
+  if (std::ranges::any_of(
+          std::array{versions.ancestor->size(), versions.ours.size(),
+                     versions.theirs.size()},
+          [](qsizetype size) { return size > largestMergedFile; })) {
+    return std::nullopt;
   }
   const std::optional<Version> ancestor = readVersion(*versions.ancestor);
   const std::optional<Version> ours = readVersion(versions.ours);

@@ -7,8 +7,11 @@
 
 #include <QByteArray>
 #include <QFont>
+#include <QFontDatabase>
+#include <QFontInfo>
 #include <QFontMetricsF>
 #include <QFuture>
+#include <QGuiApplication>
 #include <QList>
 #include <QMetaObject>
 #include <QObject>
@@ -17,8 +20,11 @@
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QScopeGuard>
+#include <QSet>
 #include <QSize>
 #include <QString>
+#include <QStringList>
 #include <QTest>
 #include <QUuid>
 #include <QVariant>
@@ -101,6 +107,8 @@ private Q_SLOTS:
   void altDownMovesTheRow();
   void informationShowsCountsAndFormat();
   void errorLeavesTheBarActive();
+  void informationRowsShareOneColumn();
+  void columnHoldsItsWidestCellWithAnotherAppFont();
 };
 
 void tst_CsvView::initTestCase() { QQuickStyle::setStyle(u"QtUiLib"_s); }
@@ -316,6 +324,83 @@ void tst_CsvView::informationShowsCountsAndFormat() {
   QVERIFY(format);
   QVERIFY2(format->property("text").toString().contains(u";"_s),
            qPrintable(format->property("text").toString()));
+}
+
+void tst_CsvView::informationRowsShareOneColumn() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"table.csv"_s, "a;b\n1;2\n"));
+  App app(data);
+  QQuickWindow *window = openTable(app, u"table.csv"_s);
+  QVERIFY(window);
+  QQuickItem *infoButton = shownItem(window->contentItem(), u"infoButton"_s);
+  QVERIFY(infoButton);
+
+  click(window, infoButton);
+
+  QQuickItem *counts = nullptr;
+  QVERIFY(QTest::qWaitFor([window, &counts] {
+    counts = shownItem(window->contentItem(), u"infoCsvCounts"_s);
+    return counts != nullptr;
+  }));
+  const QQuickItem *name = shownItem(window->contentItem(), u"infoName"_s);
+  QVERIFY(name);
+  QTRY_COMPARE(qRound(counts->mapToScene({0, 0}).x()),
+               qRound(name->mapToScene({0, 0}).x()));
+  // The labels of the first column.
+  QStringList labels;
+  const QList<QQuickItem *> cells = name->parentItem()->childItems();
+  for (const QQuickItem *cell : cells) {
+    if (cell->isVisible() && cell->x() < name->x()) {
+      labels.append(cell->property("text").toString());
+    }
+  }
+  QCOMPARE(QSet<QString>(labels.cbegin(), labels.cend()).size(), labels.size());
+}
+
+// On Android the default family of the app is not the family of the cells.
+void tst_CsvView::columnHoldsItsWidestCellWithAnotherAppFont() {
+  // Qt warns once, at the first look for a missing family. The look for
+  // "Sans Serif" gives the warning that failOnUnexpectedWarnings() allows;
+  // with another font of the app, the first look was for "Monospace".
+  std::ignore = QFontInfo(QFont(u"Sans Serif"_s)).family();
+  const QFont appFont = QGuiApplication::font();
+  const auto restore =
+      qScopeGuard([&appFont] { QGuiApplication::setFont(appFont); });
+  // The family that gives "W" its least width, of the families that the font
+  // database has: a missing or hidden one makes Qt look for an alias.
+  const auto widthOf = [](const QString &family) {
+    QFont font(family);
+    font.setPixelSize(14);
+    return QFontMetricsF(font).horizontalAdvance(u"W"_s);
+  };
+  QStringList families = QFontDatabase::families();
+  families.removeIf(
+      [](const QString &family) { return family.startsWith(u'.'); });
+  QVERIFY(!families.isEmpty());
+  const QString narrowest = *std::ranges::min_element(
+      families, {},
+      [&widthOf](const QString &family) { return widthOf(family); });
+  QVERIFY2(widthOf(narrowest) < widthOf(u"Lato"_s), qPrintable(narrowest));
+  QGuiApplication::setFont(QFont(narrowest));
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"table.csv"_s, "name\nWWWWWWWWWWWW\n"));
+  App app(data);
+
+  QQuickWindow *window = openTable(app, u"table.csv"_s);
+
+  QVERIFY(window);
+  const QQuickItem *cell = delegateAt(window, u"csvCell"_s, 0, 0);
+  QVERIFY(cell);
+  const auto *text = cell->findChild<QQuickItem *>(u"csvCellText"_s);
+  QVERIFY(text);
+  QTRY_VERIFY2(!text->property("truncated").toBool(),
+               qPrintable(text->property("font").value<QFont>().family()));
 }
 
 QTEST_MAIN(tst_CsvView)

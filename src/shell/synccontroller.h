@@ -160,6 +160,8 @@ private:
   [[nodiscard]] QUuid current() const;
   [[nodiscard]] SyncSettings settings() const;
   void saveSettings(const SyncSettings &sync);
+  // Removes the pasted key of the repository `id`, which no setting names now.
+  void removePastedKey(QUuid id);
   // Marks a clone as running, and gives its repository.
   QUuid beginClone();
   // Clones the remote of `setup` as the repository `title` of the clone that

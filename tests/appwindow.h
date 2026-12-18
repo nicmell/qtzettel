@@ -40,6 +40,9 @@
 // The main window of the app on a data folder of the test, and the helpers of
 // the test programs that load it.
 
+// The base URL of an API of GitHub that answers nothing.
+inline QUrl noGitHub() { return QUrl(QStringLiteral("http://127.0.0.1:1")); }
+
 // The objects of the main window, on a data folder of the test.
 class App {
 public:
@@ -48,8 +51,7 @@ public:
       FormatRegistry &, FormatViews &)>;
 
   // `gitHub` is the base URL of the API of GitHub.
-  explicit App(const AppData &data,
-               const QUrl &gitHub = QUrl(QStringLiteral("http://127.0.0.1:1")),
+  explicit App(const AppData &data, const QUrl &gitHub = noGitHub(),
                const TestFormats &testFormats = {})
       : m_formats(formatsOf(m_views, testFormats, m_formatError)),
         m_workspace(data.path(), m_formats, thursdayMorning),
@@ -76,6 +78,7 @@ public:
   SyncService &service() { return m_service; }
   GitHubController &github() { return m_github; }
   [[nodiscard]] const MemoryStore &secrets() const { return m_secrets; }
+  MemoryStore &secrets() { return m_secrets; }
   // The session of the note pane, after load().
   [[nodiscard]] NoteSession *session() const {
     return m_engine.rootObjects().isEmpty() ? nullptr

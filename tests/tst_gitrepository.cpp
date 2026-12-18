@@ -1,4 +1,5 @@
 #include "formatregistry.h"
+#include "githubtesting.h"
 #include "gitlibrary.h"
 #include "gitrepository.h"
 #include "gittesting.h"
@@ -20,7 +21,9 @@
 #include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
+#include <QHostAddress>
 #include <QList>
+#include <QScopeGuard>
 #include <QString>
 #include <QStringList>
 #include <QTemporaryDir>
@@ -34,10 +37,12 @@
 #include <git2/signature.h>
 #include <git2/tree.h>
 
+#include <algorithm>
 #include <atomic>
 #include <expected>
 #include <memory>
 #include <optional>
+#include <thread>
 #include <tuple>
 #include <utility>
 
@@ -336,8 +341,13 @@ private Q_SLOTS:
   void conflictCopyArrivesOnBothDevices_data();
   void conflictCopyArrivesOnBothDevices();
   void sameNameOnTwoDevicesKeepsBoth();
+  void renameOntoANewFileKeepsBoth();
+  void renameOntoAFileAddedBesideAnEditKeepsAll();
   void pdfOfTheSameNameOnTwoDevicesKeepsBoth();
   void notesMergeByLines();
+  void tokenGoesToNoOtherHost_data();
+  void tokenGoesToNoOtherHost();
+  void remoteOnAnIpv6AddressGetsTheToken();
 
 private:
   GitLibrary m_gitLibrary;
@@ -839,6 +849,78 @@ void tst_GitRepository::conflictCopyArrivesOnBothDevices() {
   }
 }
 
+// One device renamed old.csv to data.csv, and the other one added a new
+// data.csv: the file of the other device stayed only in the history.
+void tst_GitRepository::renameOntoANewFileKeepsBoth() {
+  if (syncFormats().format(u"csv") == nullptr) {
+    QSKIP("This build has no CSV format");
+  }
+  const Remote remote;
+  QVERIFY(remote.isValid() && remote.make());
+  const QByteArray renamed = "name,qty\napple,1\npear,2\nplum,3\n";
+  const QByteArray added = "town,people\nBern,140000\n";
+  auto devices = remote.twoDevices(u"old.csv"_s, renamed);
+  QVERIFY2(devices, errorOf(devices).constData());
+  QVERIFY(QFile::rename(remote.device(u"a/old.csv"_s),
+                        remote.device(u"a/data.csv"_s)));
+  auto synced = devices->first.sync(syncOptions(), {});
+  QVERIFY2(synced, errorOf(synced).constData());
+  QVERIFY(writeFile(remote.device(u"b/data.csv"_s), added));
+
+  synced = devices->second.sync(syncOptions(), {});
+  QVERIFY2(synced, errorOf(synced).constData());
+  synced = devices->first.sync(syncOptions(), {});
+  QVERIFY2(synced, errorOf(synced).constData());
+
+  const QString copy = u"data (conflict 2026-03-05 091500).csv"_s;
+  const QStringList folders{u"a"_s, u"b"_s};
+  for (const QString &folder : folders) {
+    QCOMPARE(filesIn(remote.device(folder)),
+             (QStringList{u"a.md"_s, copy, u"data.csv"_s}));
+    QCOMPARE(contentOf(remote.device(folder + u"/data.csv"_s)), added);
+    QCOMPARE(contentOf(remote.device(folder + u'/' + copy)), renamed);
+  }
+}
+
+// One device renamed and changed old.csv to data.csv. The other one changed
+// old.csv and added a new data.csv: two merges wrote data.csv, and the new
+// file stayed only in the history.
+void tst_GitRepository::renameOntoAFileAddedBesideAnEditKeepsAll() {
+  if (syncFormats().format(u"csv") == nullptr) {
+    QSKIP("This build has no CSV format");
+  }
+  const Remote remote;
+  QVERIFY(remote.isValid() && remote.make());
+  auto devices =
+      remote.twoDevices(u"old.csv"_s, "name,qty\napple,1\npear,2\nplum,3\n");
+  QVERIFY2(devices, errorOf(devices).constData());
+  QVERIFY(QFile::rename(remote.device(u"a/old.csv"_s),
+                        remote.device(u"a/data.csv"_s)));
+  QVERIFY(writeFile(remote.device(u"a/data.csv"_s),
+                    "name,qty\napple,5\npear,2\nplum,3\n"));
+  auto synced = devices->first.sync(syncOptions(), {});
+  QVERIFY2(synced, errorOf(synced).constData());
+  QVERIFY(writeFile(remote.device(u"b/old.csv"_s),
+                    "name,qty\napple,1\npear,2\nplum,9\n"));
+  const QByteArray added = "town,people\nBern,140000\n";
+  QVERIFY(writeFile(remote.device(u"b/data.csv"_s), added));
+
+  synced = devices->second.sync(syncOptions(), {});
+  QVERIFY2(synced, errorOf(synced).constData());
+  synced = devices->first.sync(syncOptions(), {});
+  QVERIFY2(synced, errorOf(synced).constData());
+
+  const QString copy = u"data (conflict 2026-03-05 091500).csv"_s;
+  const QStringList folders{u"a"_s, u"b"_s};
+  for (const QString &folder : folders) {
+    QCOMPARE(filesIn(remote.device(folder)),
+             (QStringList{u"a.md"_s, copy, u"data.csv"_s, u"old.csv"_s}));
+    QCOMPARE(contentOf(remote.device(folder + u"/data.csv"_s)),
+             QByteArray("name,qty\napple,5\npear,2\nplum,9\n"));
+    QCOMPARE(contentOf(remote.device(folder + u'/' + copy)), added);
+  }
+}
+
 void tst_GitRepository::sameNameOnTwoDevicesKeepsBoth() {
   if (syncFormats().format(u"image") == nullptr) {
     QSKIP("This build has no image format");
@@ -911,6 +993,91 @@ void tst_GitRepository::notesMergeByLines() {
     QCOMPARE(contentOf(remote.device(folder + u"/x.md"_s)),
              "ONE\ntwo\nthree\nfour\nFIVE\n");
   }
+}
+
+void tst_GitRepository::tokenGoesToNoOtherHost_data() {
+  QTest::addColumn<QByteArray>("otherHost");
+  // Another name of the loopback host.
+  QTest::newRow("another host") << QByteArray("localhost");
+  QTest::newRow("another port") << QByteArray("127.0.0.1");
+}
+
+// A redirect of an HTTP remote to another host, or to another port of its
+// host, got the token of the remote.
+void tst_GitRepository::tokenGoesToNoOtherHost() {
+  QFETCH(const QByteArray, otherHost);
+  GitHubServer origin;
+  GitHubServer other;
+  QVERIFY(origin.isListening() && other.isListening());
+  const QByteArray refs = "/notes.git/info/refs?service=git-upload-pack";
+  const QByteArray otherBase =
+      "http://" + otherHost + ':' + QByteArray::number(other.url().port());
+  origin.on(
+      "GET", refs,
+      {.status = 302, .headers = {{"Location", otherBase + refs}}, .body = {}});
+  other.on("GET", refs,
+           {.status = 401,
+            .headers = {{"WWW-Authenticate", R"(Basic realm="git")"}},
+            .body = {}});
+  const QTemporaryDir folder;
+  QVERIFY(folder.isValid());
+  const GitTransfer transfer{
+      .progress = {},
+      .cancel = nullptr,
+      .login = {.userName = u"octocat"_s, .password = u"ghp_t0kenOfTheTest"_s},
+      .hostKey = nullptr};
+  std::atomic_bool done = false;
+  std::thread clone([&] {
+    std::ignore = GitRepository::clone(
+        {.url = origin.url().toString() + u"/notes.git"_s, .branch = {}},
+        folder.filePath(u"clone"_s), transfer);
+    done = true;
+  });
+  const auto join = qScopeGuard([&clone] { clone.join(); });
+
+  QTRY_VERIFY(done.load());
+
+  QVERIFY(!other.requests().isEmpty());
+  for (const HttpRequest &request : other.requests()) {
+    QCOMPARE(headerOf(request, "authorization"), QByteArray());
+  }
+}
+
+// libgit2 gives the callback an IPv6 address with no brackets, and a remote
+// on an IPv6 address got no credentials.
+void tst_GitRepository::remoteOnAnIpv6AddressGetsTheToken() {
+  GitHubServer server{QHostAddress(QHostAddress::LocalHostIPv6)};
+  if (!server.isListening()) {
+    QSKIP("This machine has no IPv6 loopback address");
+  }
+  server.on("GET", "/notes.git/info/refs?service=git-upload-pack",
+            {.status = 401,
+             .headers = {{"WWW-Authenticate", R"(Basic realm="git")"}},
+             .body = {}});
+  const QTemporaryDir folder;
+  QVERIFY(folder.isValid());
+  const GitTransfer transfer{
+      .progress = {},
+      .cancel = nullptr,
+      .login = {.userName = u"octocat"_s, .password = u"ghp_t0kenOfTheTest"_s},
+      .hostKey = nullptr};
+  std::atomic_bool done = false;
+  std::thread clone([&] {
+    std::ignore = GitRepository::clone(
+        {.url = server.url().toString() + u"/notes.git"_s, .branch = {}},
+        folder.filePath(u"clone"_s), transfer);
+    done = true;
+  });
+  const auto join = qScopeGuard([&clone] { clone.join(); });
+
+  QTRY_VERIFY(done.load());
+
+  QVERIFY(!server.requests().isEmpty());
+  QVERIFY(
+      std::ranges::any_of(server.requests(), [](const HttpRequest &request) {
+        return headerOf(request, "authorization") ==
+               "Basic " + QByteArray("octocat:ghp_t0kenOfTheTest").toBase64();
+      }));
 }
 
 QTEST_GUILESS_MAIN(tst_GitRepository)

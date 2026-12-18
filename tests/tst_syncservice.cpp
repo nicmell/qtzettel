@@ -1,7 +1,9 @@
 #include "appconfiguration.h"
 #include "appdata.h"
 #include "apppaths.h"
+#include "documentformat.h"
 #include "editorcontroller.h"
+#include "formatregistry.h"
 #include "gitlibrary.h"
 #include "gitrepository.h"
 #include "gittesting.h"
@@ -19,6 +21,7 @@
 #include <QDirIterator>
 #include <QFile>
 #include <QFileDevice>
+#include <QFileInfo>
 #include <QFuture>
 #include <QMetaObject>
 #include <QPromise>
@@ -308,18 +311,42 @@ private:
   std::vector<std::unique_ptr<PermissionChange>> m_changes;
 };
 
+// A format of .txt files that merges each file as the local side, so that
+// each merge shows in the log.
+class LocalSideFormat final : public DocumentFormat {
+public:
+  [[nodiscard]] QString id() const override { return u"local"_s; }
+  [[nodiscard]] QStringList extensions() const override { return {u"txt"_s}; }
+  [[nodiscard]] qint64 factsLimit() const override { return 1024; }
+  [[nodiscard]] QByteArray factsVersion(const FactsContext &) const override {
+    return "local";
+  }
+  [[nodiscard]] DocumentFacts readFacts(const FactsSource &source,
+                                        const FactsContext &) const override {
+    DocumentFacts facts;
+    facts.title = source.fileName;
+    return facts;
+  }
+  [[nodiscard]] std::optional<MergedFile>
+  merged(const FileVersions &versions) const override {
+    return MergedFile{.bytes = versions.ours, .keepsTheirs = false};
+  }
+};
+
 // A sync service on the data folder of `remote`, with timers of the test.
 class Service {
 public:
   Service(const Remote &remote, SyncHost &host,
-          std::function<void(QUuid, const GitProgress &)> progress = {})
+          std::function<void(QUuid, const GitProgress &)> progress = {},
+          const FormatRegistry *formats = nullptr)
       : m_service(std::make_unique<SyncService>(
             SyncContext{.dataFolder = remote.data().path(),
                         .host = &host,
                         .secrets = &m_secrets,
                         .clock = thursdayMorning,
                         .timers = m_timers.factory(),
-                        .progress = std::move(progress)})) {
+                        .progress = std::move(progress),
+                        .formats = formats})) {
     m_service->setRepositories({remote.repository()});
   }
 
@@ -423,6 +450,9 @@ private Q_SLOTS:
   void blockedRepositoryWaitsForTheUser();
   void logHasOneLineForEachChangedPath();
   void failedPushKeepsTheReceivedNotes();
+  void resetWritesEachPathInTheLog();
+  void failedPushAfterAMergeLogsTheMerge();
+  void logKeepsEachLineOfAFailure();
   void quitDuringASyncStopsItCleanly();
   void quitDuringACloneLeavesNoRepository();
   void timerStartedByItsActionFiresAgain();
@@ -692,6 +722,86 @@ void tst_SyncService::failedPushKeepsTheReceivedNotes() {
   const QString log = service->logLines(id).join(u'\n');
   QVERIFY(log.contains(u"receive modified\tnote.md"_s));
   QVERIFY(log.contains(u"commit added\tb.md"_s));
+}
+
+// A blank line of the text of a server left the log, and a line of that text
+// with only a date started an entry of its own.
+void tst_SyncService::logKeepsEachLineOfAFailure() {
+  Remote remote;
+  QVERIFY(remote.isValid());
+  const auto made = remote.make({u"a.md"_s});
+  QVERIFY2(made, errorOf(made).constData());
+  CountingHost host;
+  const Service service(remote, host);
+  const QUuid id = remote.repository().id;
+  const QString log = QDir(remote.data().path()).filePath(AppPaths::log(id));
+  QVERIFY(QDir().mkpath(QFileInfo(log).absolutePath()));
+  QVERIFY(writeFile(log, "2026-03-05T09:15:00\tfailed\tThe server said:\n"
+                         "first\n\n2026-03-05\nlast\n"
+                         "2026-03-05T09:20:00\tsynced\t\n"));
+
+  const QStringList entries = service->logLines(id);
+
+  QCOMPARE(entries,
+           (QStringList{u"2026-03-05T09:20:00\tsynced\t"_s,
+                        u"2026-03-05T09:15:00\tfailed\tThe server said:\n"
+                        u"first\n\n2026-03-05\nlast"_s}));
+}
+
+// A push that failed after the merge of a format left the merge out of the
+// log.
+void tst_SyncService::failedPushAfterAMergeLogsTheMerge() {
+  Remote remote;
+  QVERIFY(remote.isValid());
+  const auto made = remote.make({u"data.txt"_s});
+  QVERIFY2(made, errorOf(made).constData());
+  auto other = remote.device(u"other"_s);
+  QVERIFY2(other, errorOf(other).constData());
+  QVERIFY(writeFile(remote.deviceFile(u"other"_s, u"data.txt"_s), "other\n"));
+  const auto pushed = other->sync(syncOptions(), {});
+  QVERIFY2(pushed, errorOf(pushed).constData());
+  QVERIFY(remote.data().put(remote.repository(), u"data.txt"_s, "local\n"));
+  const ReadOnlyTree refusing(remote.url());
+  QVERIFY(refusing.isSet());
+  FormatRegistry formats;
+  QVERIFY(formats.add(std::make_unique<LocalSideFormat>()));
+  CountingHost host;
+  const Service service(remote, host, {}, &formats);
+  const QUuid id = remote.repository().id;
+
+  service->request(id, SyncTrigger::Button);
+
+  QTRY_VERIFY(!isBusy(service->state(id)));
+  QCOMPARE(service->state(id), SyncState::Failed);
+  const QString log = service->logLines(id).join(u'\n');
+  QVERIFY2(log.contains(u"\tmerge\tdata.txt"_s), qPrintable(log));
+}
+
+// A reset to the remote branch wrote nothing in the log.
+void tst_SyncService::resetWritesEachPathInTheLog() {
+  Remote remote;
+  QVERIFY(remote.isValid());
+  const auto made = remote.make({u"a.md"_s, u"b.md"_s});
+  QVERIFY2(made, errorOf(made).constData());
+  QVERIFY(remote.data().put(remote.repository(), u"a.md"_s, "# Local\n"));
+  CountingHost host;
+  const Service service(remote, host);
+  const QUuid id = remote.repository().id;
+  const auto plan = service->resetPlan(id);
+  QTRY_VERIFY(plan.isFinished());
+  QVERIFY2(plan.result(), errorOf(plan.result()).constData());
+  QCOMPARE(plan.result()->paths, QStringList{u"a.md"_s});
+
+  const auto reset = service->reset(id, *plan.result());
+
+  QTRY_VERIFY(reset.isFinished());
+  QVERIFY2(reset.result(), errorOf(reset.result()).constData());
+  const QStringList lines = service->logLines(id);
+  QVERIFY2(std::ranges::any_of(lines,
+                               [](const QString &line) {
+                                 return line.endsWith(u"\treset\ta.md"_s);
+                               }),
+           qPrintable(lines.join(u'\n')));
 }
 
 void tst_SyncService::quitDuringASyncStopsItCleanly() {
