@@ -321,9 +321,10 @@ void tst_ImageView::informationShowsNoSizeBeforeItIsKnown() {
   QQuickWindow *window = openImage(app, u"a.png"_s);
   QVERIFY(window);
   QVERIFY(readyImage(window));
-  const auto *infoButton = window->findChild<QQuickItem *>(u"infoButton"_s);
-  QVERIFY(infoButton);
-  click(window, infoButton);
+  // The button of the bar folds into "More" on a narrow device.
+  auto *dialog = window->findChild<QObject *>(u"noteInfoDialog"_s);
+  QVERIFY(dialog);
+  QVERIFY(QMetaObject::invokeMethod(dialog, "open"));
   QPointer<QQuickItem> sizeLabel;
   QVERIFY(QTest::qWaitFor([window, &sizeLabel] {
     sizeLabel = window->findChild<QQuickItem *>(u"infoImageSize"_s);
