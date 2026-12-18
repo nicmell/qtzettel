@@ -329,6 +329,7 @@ private Q_SLOTS:
   void linkToABrokenPdfLeavesTheNextOne();
   void scrolledPagesGetTheirImagesFirst();
   void pageThatLeftDropsItsLinksAndMarks();
+  void equalKeyZoomsIn();
 };
 
 void tst_PdfView::initTestCase() { QQuickStyle::setStyle(u"QtUiLib"_s); }
@@ -904,6 +905,25 @@ void tst_PdfView::pageThatLeftDropsItsLinksAndMarks() {
     }
   }
   QCOMPARE(cameFor20, 0);
+}
+
+// Ctrl+= is the key of Ctrl++ without Shift on a US keyboard.
+void tst_PdfView::equalKeyZoomsIn() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Papers"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"outline.pdf"_s, resource(u"outline.pdf"_s)));
+  App app(data);
+  QQuickWindow *window = openPdf(app, u"outline.pdf"_s);
+  QVERIFY(window);
+  const QObject *state = viewStateOf(window);
+  QVERIFY(state);
+  const qreal scale = state->property("renderScale").toReal();
+
+  QTest::keyClick(window, Qt::Key_Equal, Qt::ControlModifier);
+
+  QTRY_VERIFY(state->property("renderScale").toReal() > scale);
 }
 
 int main(int argc, char *argv[]) {

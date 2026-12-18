@@ -509,6 +509,8 @@ private Q_SLOTS:
   void searchResultOpensAtItsMatch();
   void returnOnATableGivesItTheKeys();
   void tabReachesTheSidebarAndTheNoteList();
+  void tapOnARowAt360GivesTheViewTheKeys();
+  void equalKeyZoomsTheNoteIn();
 
 private:
   GitLibrary m_gitLibrary;
@@ -3733,6 +3735,55 @@ void tst_App::tabReachesTheSidebarAndTheNoteList() {
   QVERIFY2(reached.contains(u"noteList"_s), qPrintable(reached.join(u", "_s)));
   QVERIFY2(reached.contains(u"settingsEntry"_s),
            qPrintable(reached.join(u", "_s)));
+}
+
+// NFR-11: under 600 px the list hides when a note opens.
+void tst_App::tapOnARowAt360GivesTheViewTheKeys() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "# A\n", thursdayMorning()));
+  App app(data);
+  QQuickWindow *window = app.load({360, 640});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *list = window->findChild<QQuickItem *>(u"noteList"_s);
+  QVERIFY(list);
+  QTRY_COMPARE(list->property("count").toInt(), 1);
+  const QQuickItem *row = rowAt(list, 0);
+  QVERIFY(row);
+
+  click(window, row);
+
+  QTRY_COMPARE(app.workspace().documentPath(), u"a.md"_s);
+  QTRY_VERIFY2(focusIsIn(window, u"documentPane"_s),
+               qPrintable(focusName(window)));
+}
+
+// Ctrl+= is the key of Ctrl++ without Shift on a US keyboard.
+void tst_App::equalKeyZoomsTheNoteIn() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "# A\n\nText\n", thursdayMorning()));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+  app.workspace().setDocumentPath(u"a.md"_s);
+  QQuickItem *view = nullptr;
+  QVERIFY(QTest::qWaitFor([window, &view] {
+    view = window->findChild<QQuickItem *>(u"markdownView"_s);
+    return view != nullptr && view->isVisible();
+  }));
+  const qreal zoom = view->property("zoom").toReal();
+
+  QTest::keyClick(window, Qt::Key_Equal, Qt::ControlModifier);
+
+  QTRY_VERIFY(view->property("zoom").toReal() > zoom);
 }
 
 QTEST_MAIN(tst_App)

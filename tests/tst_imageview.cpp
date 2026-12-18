@@ -97,6 +97,7 @@ private Q_SLOTS:
   void smallImageFitsAtMost800Percent();
   void deepImageOverTheLimitSaysSo();
   void refreshKeepsTheTurnOfTheImage();
+  void equalKeyZoomsIn();
 };
 
 void tst_ImageView::initTestCase() { QQuickStyle::setStyle(u"QtUiLib"_s); }
@@ -332,6 +333,27 @@ void tst_ImageView::refreshKeepsTheTurnOfTheImage() {
   // The header of the image is read on the global thread pool.
   QTest::qWait(500);
   QCOMPARE(view->property("turns").toInt(), 1);
+}
+
+// Ctrl+= is the key of Ctrl++ without Shift on a US keyboard.
+void tst_ImageView::equalKeyZoomsIn() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QImage photo(640, 480, QImage::Format_RGB32);
+  photo.fill(Qt::darkCyan);
+  QVERIFY(photo.save(data.filePath(*repository, u"photo.png"_s)));
+  App app(data);
+  QQuickWindow *window = openImage(app, u"photo.png"_s);
+  QVERIFY(window);
+  QVERIFY(readyImage(window));
+  const auto *view = window->findChild<QQuickItem *>(u"imageView"_s);
+  const qreal zoom = view->property("shownZoom").toReal();
+
+  QTest::keyClick(window, Qt::Key_Equal, Qt::ControlModifier);
+
+  QTRY_VERIFY(view->property("shownZoom").toReal() > zoom);
 }
 
 int main(int argc, char *argv[]) {

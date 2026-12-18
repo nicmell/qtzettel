@@ -83,6 +83,12 @@ ApplicationWindow {
             window.notify(message);
         }
 
+        // NFR-11: under 600 px the list hides, and the view takes the keys.
+        function onDocumentPathChanged() {
+            if (window.compact && window.workspace.documentPath !== "")
+                documentPane.takeFocus();
+        }
+
         // LINK-05: under 600 px the list shows only with no note open.
         function onFolderChanged() {
             if (window.compact)
