@@ -116,8 +116,18 @@ bool isNotADatabase(const QString &path) {
          !header.startsWith(sqliteHeaderStart);
 }
 
-// FMT-06: true for a database with tables and another version of the schema.
-// Its connection closes before the return.
+// SQLITE_CORRUPT or SQLITE_NOTADB, also as an extended code.
+bool isBroken(const QSqlError &error) {
+  constexpr int primaryCode = 0xff;
+  constexpr int corrupt = 11;
+  constexpr int notADatabase = 26;
+  const int code = error.nativeErrorCode().toInt() & primaryCode;
+  return code == corrupt || code == notADatabase;
+}
+
+// FMT-06: true for a database with tables and another version of the schema,
+// or with a body that SQLite cannot read. Its connection closes before the
+// return.
 std::expected<bool, QString> isOtherVersion(const QString &path) {
   if (!QFileInfo::exists(path)) {
     return false;
@@ -126,12 +136,14 @@ std::expected<bool, QString> isOtherVersion(const QString &path) {
   if (!connection) {
     return std::unexpected(connection.error());
   }
-  auto tables = connection->run(u"SELECT count(*) FROM sqlite_master"_s);
-  if (!tables || !tables->next()) {
-    return std::unexpected(
-        failure(tables ? tables->lastError().text() : tables.error()));
+  QSqlQuery tables(connection->database());
+  if (!tables.exec(u"SELECT count(*) FROM sqlite_master"_s) || !tables.next()) {
+    if (isBroken(tables.lastError())) {
+      return true;
+    }
+    return std::unexpected(failure(tables.lastError().text()));
   }
-  if (tables->value(0).toLongLong() == 0) {
+  if (tables.value(0).toLongLong() == 0) {
     return false;
   }
   auto version = connection->run(u"PRAGMA user_version"_s);
@@ -142,9 +154,9 @@ std::expected<bool, QString> isOtherVersion(const QString &path) {
   return version->value(0).toInt() != schemaVersion;
 }
 
-// GEN-09 and FMT-06: a file that is not an SQLite database, or that has the
-// tables of another version of the schema, goes with the journal that SQLite
-// keeps next to it. The next scan builds the index again.
+// GEN-09 and FMT-06: a file that is not an SQLite database, that SQLite cannot
+// read, or that has the tables of another version of the schema, goes with the
+// journal that SQLite keeps next to it. The next scan builds the index again.
 std::expected<void, QString> removeIfUnusable(const QString &path) {
   bool unusable = isNotADatabase(path);
   if (!unusable) {
