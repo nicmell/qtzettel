@@ -38,6 +38,8 @@ Q_SIGNALS:
 
 private:
   bool takePress();
+  // Takes a release whose press did not come here, as Qt leaves the app on a
+  // release that nobody takes.
   bool takeRelease();
   bool closeTopPopup();
   // True when an item took the Escape key.

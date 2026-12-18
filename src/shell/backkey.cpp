@@ -84,10 +84,11 @@ bool BackKey::takePress() {
 }
 
 bool BackKey::takeRelease() {
-  const bool taken = m_pressTaken;
-  if (m_pressesHeld > 0) {
-    --m_pressesHeld;
+  if (m_pressesHeld == 0) {
+    return true;
   }
+  const bool taken = m_pressTaken;
+  --m_pressesHeld;
   if (m_pressesHeld == 0) {
     m_pressTaken = false;
   }

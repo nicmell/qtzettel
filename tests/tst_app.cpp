@@ -549,6 +549,7 @@ private Q_SLOTS:
   void backKeyLeavesFocusMode();
   void backKeyPressedTwiceBeforeItsReleaseTakesOneStep();
   void backKeyActsAfterTheWindowLostARelease();
+  void backKeyTakesAReleaseWhosePressItDidNotGet();
   void heldBackKeyTakesOneStepAndKeepsTheApp();
 
 private:
@@ -4163,6 +4164,30 @@ void tst_App::backKeyActsAfterTheWindowLostARelease() {
   QVERIFY(pressBack(window));
 
   QTRY_COMPARE(pages->property("depth").toInt(), 1);
+}
+
+// NFR-11: after a Back at the root sent the app to the back, the first Back
+// with the keyboard up gives the window only its release (measured on the
+// Android 16 emulator), and Qt leaves the app if nobody takes it.
+void tst_App::backKeyTakesAReleaseWhosePressItDidNotGet() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "# A\n", thursdayMorning()));
+  App app(data);
+  QQuickWindow *window = app.load({360, 640});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+  app.workspace().setDocumentPath(u"a.md"_s);
+  QTRY_COMPARE(app.workspace().documentPath(), u"a.md"_s);
+
+  QKeyEvent release(QEvent::KeyRelease, Qt::Key_Back, Qt::NoModifier);
+  QCoreApplication::sendEvent(window, &release);
+
+  QVERIFY(release.isAccepted());
+  QCOMPARE(app.workspace().documentPath(), u"a.md"_s);
 }
 
 // NFR-11
