@@ -21,6 +21,7 @@
 #include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
+#include <QHostAddress>
 #include <QList>
 #include <QScopeGuard>
 #include <QString>
@@ -36,6 +37,7 @@
 #include <git2/signature.h>
 #include <git2/tree.h>
 
+#include <algorithm>
 #include <atomic>
 #include <expected>
 #include <memory>
@@ -343,7 +345,9 @@ private Q_SLOTS:
   void renameOntoAFileAddedBesideAnEditKeepsAll();
   void pdfOfTheSameNameOnTwoDevicesKeepsBoth();
   void notesMergeByLines();
+  void tokenGoesToNoOtherHost_data();
   void tokenGoesToNoOtherHost();
+  void remoteOnAnIpv6AddressGetsTheToken();
 
 private:
   GitLibrary m_gitLibrary;
@@ -991,15 +995,23 @@ void tst_GitRepository::notesMergeByLines() {
   }
 }
 
-// A redirect of an HTTP remote to another host got the token of the remote.
+void tst_GitRepository::tokenGoesToNoOtherHost_data() {
+  QTest::addColumn<QByteArray>("otherHost");
+  // Another name of the loopback host.
+  QTest::newRow("another host") << QByteArray("localhost");
+  QTest::newRow("another port") << QByteArray("127.0.0.1");
+}
+
+// A redirect of an HTTP remote to another host, or to another port of its
+// host, got the token of the remote.
 void tst_GitRepository::tokenGoesToNoOtherHost() {
+  QFETCH(const QByteArray, otherHost);
   GitHubServer origin;
   GitHubServer other;
   QVERIFY(origin.isListening() && other.isListening());
   const QByteArray refs = "/notes.git/info/refs?service=git-upload-pack";
-  // Another name of the loopback host.
   const QByteArray otherBase =
-      "http://localhost:" + QByteArray::number(other.url().port());
+      "http://" + otherHost + ':' + QByteArray::number(other.url().port());
   origin.on(
       "GET", refs,
       {.status = 302, .headers = {{"Location", otherBase + refs}}, .body = {}});
@@ -1029,6 +1041,43 @@ void tst_GitRepository::tokenGoesToNoOtherHost() {
   for (const HttpRequest &request : other.requests()) {
     QCOMPARE(headerOf(request, "authorization"), QByteArray());
   }
+}
+
+// libgit2 gives the callback an IPv6 address with no brackets, and a remote
+// on an IPv6 address got no credentials.
+void tst_GitRepository::remoteOnAnIpv6AddressGetsTheToken() {
+  GitHubServer server{QHostAddress(QHostAddress::LocalHostIPv6)};
+  if (!server.isListening()) {
+    QSKIP("This machine has no IPv6 loopback address");
+  }
+  server.on("GET", "/notes.git/info/refs?service=git-upload-pack",
+            {.status = 401,
+             .headers = {{"WWW-Authenticate", R"(Basic realm="git")"}},
+             .body = {}});
+  const QTemporaryDir folder;
+  QVERIFY(folder.isValid());
+  const GitTransfer transfer{
+      .progress = {},
+      .cancel = nullptr,
+      .login = {.userName = u"octocat"_s, .password = u"ghp_t0kenOfTheTest"_s},
+      .hostKey = nullptr};
+  std::atomic_bool done = false;
+  std::thread clone([&] {
+    std::ignore = GitRepository::clone(
+        {.url = server.url().toString() + u"/notes.git"_s, .branch = {}},
+        folder.filePath(u"clone"_s), transfer);
+    done = true;
+  });
+  const auto join = qScopeGuard([&clone] { clone.join(); });
+
+  QTRY_VERIFY(done.load());
+
+  QVERIFY(!server.requests().isEmpty());
+  QVERIFY(
+      std::ranges::any_of(server.requests(), [](const HttpRequest &request) {
+        return headerOf(request, "authorization") ==
+               "Basic " + QByteArray("octocat:ghp_t0kenOfTheTest").toBase64();
+      }));
 }
 
 QTEST_GUILESS_MAIN(tst_GitRepository)

@@ -143,18 +143,55 @@ struct Connection {
   // Why the check of the host key refused the remote. libgit2 replaces the
   // error of the check with one of its own.
   QString hostKeyError;
-  // The host of an HTTP or HTTPS remote, the only one that gets the
-  // credentials. libgit2 follows the redirect of the first request to any
-  // host. Empty for another remote.
-  QString webHost;
+  // The scheme, the host and the port of an HTTP or HTTPS remote, the only
+  // ones that get the credentials. libgit2 follows the redirect of the first
+  // request to any host. Empty for another remote.
+  QString webOrigin;
 };
 
-// The host of `url` with the scheme HTTP or HTTPS, or an empty text.
-QString webHostOf(const char *url) {
-  const QUrl parsed(QString::fromUtf8(url));
-  const QString scheme = parsed.scheme().toLower();
-  return scheme == u"http"_s || scheme == u"https"_s ? parsed.host().toLower()
-                                                     : QString();
+// The default port of the scheme HTTP or HTTPS, else -1.
+int defaultWebPort(const QString &scheme) {
+  constexpr int httpsPort = 443;
+  constexpr int httpPort = 80;
+  if (scheme == u"https"_s) {
+    return httpsPort;
+  }
+  return scheme == u"http"_s ? httpPort : -1;
+}
+
+// The scheme, the host and the port of `url` in the form of git_net_url_fmt()
+// of libgit2: an IPv6 address with no brackets, and no default port. Empty for
+// a scheme other than HTTP and HTTPS.
+QString webOriginOf(const QUrl &url) {
+  const QString scheme = url.scheme().toLower();
+  const int defaultPort = defaultWebPort(scheme);
+  if (defaultPort < 0 || url.host().isEmpty()) {
+    return {};
+  }
+  QString origin = scheme + u"://"_s + url.host().toLower();
+  if (const int port = url.port(defaultPort); port != defaultPort) {
+    origin += u':' + QString::number(port);
+  }
+  return origin;
+}
+
+// The scheme, the host and the port of the URL that libgit2 gives the
+// callback of the credentials. QUrl does not read it: an IPv6 address has no
+// brackets there.
+QString callbackOriginOf(const char *url) {
+  const QString text = QString::fromUtf8(url);
+  const qsizetype schemeEnd = text.indexOf(u"://"_s);
+  if (schemeEnd < 0) {
+    return {};
+  }
+  const qsizetype start = schemeEnd + 3;
+  const qsizetype pathStart = text.indexOf(u'/', start);
+  QStringView authority = QStringView(text).sliced(
+      start, (pathStart < 0 ? text.size() : pathStart) - start);
+  if (const qsizetype userEnd = authority.lastIndexOf(u'@'); userEnd >= 0) {
+    authority = authority.sliced(userEnd + 1);
+  }
+  return (text.first(start) + authority).toLower();
 }
 
 Connection connectionFor(const GitTransfer &transfer, const char *url) {
@@ -165,7 +202,7 @@ Connection connectionFor(const GitTransfer &transfer, const char *url) {
           .serverText = {},
           .knownHost = remote ? remote->knownHost() : QString(),
           .hostKeyError = {},
-          .webHost = webHostOf(url)};
+          .webOrigin = webOriginOf(QUrl(QString::fromUtf8(url)))};
 }
 
 QString failureOf(const Connection &connection) {
@@ -212,7 +249,8 @@ int onCertificate(git_cert *cert, int, const char *, void *payload) {
 int onCredential(git_credential **out, const char *url, const char *userName,
                  unsigned int allowedTypes, void *payload) {
   auto &connection = *static_cast<Connection *>(payload);
-  if (!connection.webHost.isEmpty() && webHostOf(url) != connection.webHost) {
+  if (!connection.webOrigin.isEmpty() &&
+      callbackOriginOf(url) != connection.webOrigin) {
     return GIT_PASSTHROUGH;
   }
   return connection.credentials.answer(out, userName, allowedTypes);

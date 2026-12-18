@@ -49,18 +49,22 @@ struct HttpAnswer {
 // and target, or with 404, and records it.
 class GitHubServer {
 public:
-  GitHubServer() {
+  explicit GitHubServer(
+      const QHostAddress &address = QHostAddress(QHostAddress::LocalHost)) {
     QObject::connect(&m_server, &QTcpServer::newConnection, &m_server,
                      [this] { accept(); });
-    std::ignore = m_server.listen(QHostAddress::LocalHost);
+    std::ignore = m_server.listen(address);
   }
   ~GitHubServer() = default;
   Q_DISABLE_COPY_MOVE(GitHubServer)
 
   [[nodiscard]] bool isListening() const { return m_server.isListening(); }
   [[nodiscard]] QUrl url() const {
-    return QUrl(QStringLiteral("http://127.0.0.1:%1")
-                    .arg(QString::number(m_server.serverPort())));
+    QUrl url;
+    url.setScheme(QStringLiteral("http"));
+    url.setHost(m_server.serverAddress().toString());
+    url.setPort(m_server.serverPort());
+    return url;
   }
   // `target` is the path with the query.
   void on(const QByteArray &method, const QByteArray &target,
