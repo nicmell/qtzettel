@@ -137,6 +137,13 @@ enum class Remote {
   Declining,
 };
 
+// The rows of a refused push need the sshd of the system, which a phone and
+// some machines do not have.
+bool lacksSshd(Remote remote) {
+  return remote == Remote::Declining &&
+         !QFile::exists(QString::fromLatin1(sshd));
+}
+
 class Fixture {
 public:
   explicit Fixture(Remote remote) {
@@ -885,32 +892,50 @@ constexpr std::array screens{
                      notes->toggleSelected(3);
                      return true;
                    }},
-    ScreenSpec{.name = "list-formats",
-               .dialog = nullptr,
-               .remote = Remote::None,
-               .show =
-                   [](Screen screen, const Fixture &fixture) {
-                     return showNewFiles(
-                         screen, fixture, u"Projects"_s,
-                         {{u"Projects/Budget.csv"_s, "month,amount\nMay,12\n"},
-                          {u"Projects/photo.png"_s, pngOf({64, 48}, Qt::red)},
-                          {u"Projects/shape.svg"_s, shapeSvg.toByteArray()},
-                          {u"Projects/dots.gif"_s, dotsGif.toByteArray()}});
-                   }},
+    ScreenSpec{
+        .name = "list-formats",
+        .dialog = nullptr,
+        .remote = Remote::None,
+        .show =
+            [](Screen screen, const Fixture &fixture) {
+              // A build without a format does not list its files.
+              QList<std::pair<QString, QByteArray>> files{
+                  {u"Projects/Agenda.md"_s, "# Agenda\n"}};
+#ifdef QTZETTEL_FORMAT_CSV
+              files.append(
+                  {u"Projects/Budget.csv"_s, "month,amount\nMay,12\n"});
+#endif
+#ifdef QTZETTEL_FORMAT_IMAGE
+              files.append({u"Projects/photo.png"_s, pngOf({64, 48}, Qt::red)});
+              files.append({u"Projects/shape.svg"_s, shapeSvg.toByteArray()});
+              files.append({u"Projects/dots.gif"_s, dotsGif.toByteArray()});
+#endif
+              return showNewFiles(screen, fixture, u"Projects"_s, files);
+            }},
     ScreenSpec{.name = "list-long-name",
                .dialog = nullptr,
                .remote = Remote::None,
                .show =
                    [](Screen screen, const Fixture &fixture) {
-                     return showNewFiles(
-                         screen, fixture, {},
-                         {{u"Quarterly figures of the northern region with "
-                           u"each month of the year and the notes of the "
-                           u"review.csv"_s,
-                           "a,b\n"},
-                          {u"Minutes_of_the_meeting_of_the_board_of_"
-                           u"directors_2026-03-05_final_version_3.pdf"_s,
-                           "%PDF"}});
+                     // A build without a format does not list its files.
+                     QList<std::pair<QString, QByteArray>> files{
+                         {u"Notes of the meeting about the budget of the "
+                          u"northern region for each month of the next "
+                          u"year.md"_s,
+                          "# Notes\n"}};
+#ifdef QTZETTEL_FORMAT_CSV
+                     files.append({u"Quarterly figures of the northern region "
+                                   u"with each month of the year and the "
+                                   u"notes of the review.csv"_s,
+                                   "a,b\n"});
+#endif
+#ifdef QTZETTEL_FORMAT_PDF
+                     files.append(
+                         {u"Minutes_of_the_meeting_of_the_board_of_"
+                          u"directors_2026-03-05_final_version_3.pdf"_s,
+                          "%PDF"});
+#endif
+                     return showNewFiles(screen, fixture, {}, files);
                    }},
     ScreenSpec{.name = "row-menu",
                .dialog = nullptr,
@@ -1124,13 +1149,24 @@ constexpr std::array screens{
                      importOutside(screen, fixture, u"Holiday photos"_s) &&
                      waitOpened(named<QObject>(screen, u"toast"_s));
             }},
+#if defined(QTZETTEL_FORMAT_CSV) || defined(QTZETTEL_FORMAT_PDF) ||            \
+    defined(QTZETTEL_FORMAT_IMAGE)
+    // A link to a missing file of a format of the build. Without one, the
+    // link is to a note, and the dialog that creates it shows.
     ScreenSpec{.name = "missing-file-link",
                .dialog = nullptr,
                .remote = Remote::None,
                .show =
                    [](Screen screen, const Fixture &) {
+#ifdef QTZETTEL_FORMAT_CSV
                      return followMissingLink(screen, u"Archive/data.csv"_s);
+#elifdef QTZETTEL_FORMAT_PDF
+                     return followMissingLink(screen, u"Archive/report.pdf"_s);
+#else
+                     return followMissingLink(screen, u"Archive/photo.png"_s);
+#endif
                    }},
+#endif
 #ifdef QTZETTEL_FORMAT_IMAGE
     ScreenSpec{.name = "image",
                .dialog = nullptr,
@@ -1633,6 +1669,9 @@ void tst_Screens::eachScreenLoadsWithNoWarning() {
   QFETCH(int, screen);
   QFETCH(int, look);
   const ScreenSpec &spec = screens.at(static_cast<size_t>(screen));
+  if (lacksSshd(spec.remote)) {
+    QSKIP("No sshd");
+  }
   const Fixture fixture(spec.remote);
   QVERIFY(fixture.isValid());
   App app(fixture.data());
@@ -1646,6 +1685,9 @@ void tst_Screens::noItemIsWiderThanTheWindowAt360_data() {
 void tst_Screens::noItemIsWiderThanTheWindowAt360() {
   QFETCH(int, screen);
   const ScreenSpec &spec = screens.at(static_cast<size_t>(screen));
+  if (lacksSshd(spec.remote)) {
+    QSKIP("No sshd");
+  }
   const Fixture fixture(spec.remote);
   QVERIFY(fixture.isValid());
   App app(fixture.data());
@@ -1663,6 +1705,9 @@ void tst_Screens::dialogsAreSheetsUnder600_data() { addScreenRows(true); }
 void tst_Screens::dialogsAreSheetsUnder600() {
   QFETCH(int, screen);
   const ScreenSpec &spec = screens.at(static_cast<size_t>(screen));
+  if (lacksSshd(spec.remote)) {
+    QSKIP("No sshd");
+  }
   const Fixture fixture(spec.remote);
   QVERIFY(fixture.isValid());
   App app(fixture.data());
@@ -1706,6 +1751,9 @@ void tst_Screens::documentBarFitsAtEachLook() {
   QFETCH(int, screen);
   QFETCH(int, look);
   const ScreenSpec &spec = screens.at(static_cast<size_t>(screen));
+  if (lacksSshd(spec.remote)) {
+    QSKIP("No sshd");
+  }
   const Fixture fixture(spec.remote);
   QVERIFY(fixture.isValid());
   App app(fixture.data());
@@ -1784,6 +1832,9 @@ void tst_Screens::syncStatusStaysBesideTheSyncButton() {
       std::ranges::find_if(screens, [](const ScreenSpec &spec) {
         return qstrcmp(spec.name, "sync-refused") == 0;
       });
+  if (lacksSshd(Remote::Declining)) {
+    QSKIP("No sshd");
+  }
   const Fixture fixture(Remote::Declining);
   QVERIFY(fixture.isValid());
   App app(fixture.data());
@@ -1829,6 +1880,9 @@ void tst_Screens::saveShots() {
     QSKIP("QTZETTEL_SHOTS names no folder");
   }
   const ScreenSpec &spec = screens.at(static_cast<size_t>(screen));
+  if (lacksSshd(spec.remote)) {
+    QSKIP("No sshd");
+  }
   const Fixture fixture(spec.remote);
   QVERIFY(fixture.isValid());
   App app(fixture.data());
