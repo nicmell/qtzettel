@@ -39,6 +39,8 @@ AdaptiveDialog {
     }
 
     GridLayout {
+        id: rows
+
         columns: 2
         columnSpacing: dialog.maps.spacing.margin.marginBase
         rowSpacing: dialog.maps.spacing.margin.marginXS
@@ -112,9 +114,18 @@ AdaptiveDialog {
         }
     }
 
+    // The rows of the format move into the grid, so that the labels of the
+    // file and of the format share one column.
     Loader {
+        id: formatRows
+
+        visible: false
         sourceComponent: dialog.information
-        Layout.fillWidth: true
+        onLoaded: {
+            const grid = formatRows.item as Item;
+            while (grid && grid.children.length > 0) // qmllint disable compiler
+                grid.children[0].parent = rows; // qmllint disable compiler
+        }
     }
 
     // NOTE-17: no share in version 1.

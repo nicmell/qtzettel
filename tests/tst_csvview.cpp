@@ -7,8 +7,10 @@
 
 #include <QByteArray>
 #include <QFont>
+#include <QFontDatabase>
 #include <QFontMetricsF>
 #include <QFuture>
+#include <QGuiApplication>
 #include <QList>
 #include <QMetaObject>
 #include <QObject>
@@ -17,8 +19,11 @@
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QScopeGuard>
+#include <QSet>
 #include <QSize>
 #include <QString>
+#include <QStringList>
 #include <QTest>
 #include <QUuid>
 #include <QVariant>
@@ -101,6 +106,7 @@ private Q_SLOTS:
   void altDownMovesTheRow();
   void informationShowsCountsAndFormat();
   void errorLeavesTheBarActive();
+  void informationRowsShareOneColumn();
 };
 
 void tst_CsvView::initTestCase() { QQuickStyle::setStyle(u"QtUiLib"_s); }
@@ -316,6 +322,40 @@ void tst_CsvView::informationShowsCountsAndFormat() {
   QVERIFY(format);
   QVERIFY2(format->property("text").toString().contains(u";"_s),
            qPrintable(format->property("text").toString()));
+}
+
+void tst_CsvView::informationRowsShareOneColumn() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"table.csv"_s, "a;b\n1;2\n"));
+  App app(data);
+  QQuickWindow *window = openTable(app, u"table.csv"_s);
+  QVERIFY(window);
+  QQuickItem *infoButton = shownItem(window->contentItem(), u"infoButton"_s);
+  QVERIFY(infoButton);
+
+  click(window, infoButton);
+
+  QQuickItem *counts = nullptr;
+  QVERIFY(QTest::qWaitFor([window, &counts] {
+    counts = shownItem(window->contentItem(), u"infoCsvCounts"_s);
+    return counts != nullptr;
+  }));
+  const QQuickItem *name = shownItem(window->contentItem(), u"infoName"_s);
+  QVERIFY(name);
+  QTRY_COMPARE(qRound(counts->mapToScene({0, 0}).x()),
+               qRound(name->mapToScene({0, 0}).x()));
+  // The labels of the first column.
+  QStringList labels;
+  const QList<QQuickItem *> cells = name->parentItem()->childItems();
+  for (const QQuickItem *cell : cells) {
+    if (cell->isVisible() && cell->x() < name->x()) {
+      labels.append(cell->property("text").toString());
+    }
+  }
+  QCOMPARE(QSet<QString>(labels.cbegin(), labels.cend()).size(), labels.size());
 }
 
 QTEST_MAIN(tst_CsvView)

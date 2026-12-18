@@ -128,7 +128,7 @@ DocumentView {
             rowSpacing: view.maps.spacing.margin.marginXS
 
             Label {
-                text: qsTr("Size")
+                text: qsTr("Dimensions")
                 color: view.maps.colors.text.colorTextSecondary
             }
 
