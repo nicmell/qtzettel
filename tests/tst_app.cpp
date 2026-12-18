@@ -523,6 +523,7 @@ private Q_SLOTS:
   void hostKeyDialogShowsTheFingerprint();
   void sshKeyChangesOnTheSyncPage();
   void switchToAManagedKeyRemovesThePastedKey();
+  void failedSaveOfAKeySwitchKeepsThePastedKey();
   void secondHostKeyQuestionWaitsForItsAnswer();
   void importDialogForgetsTheKey();
   void removeTakesTheKeyThatTheDialogNamed();
@@ -3367,6 +3368,45 @@ void tst_App::switchToAManagedKeyRemovesThePastedKey() {
       app.secrets().read(privateKeyKey(repository->id)).result()->isEmpty());
   QVERIFY(
       app.secrets().read(passphraseKey(repository->id)).result()->isEmpty());
+}
+
+// A switch to a managed key whose save failed removed the pasted key that the
+// repository still names.
+void tst_App::failedSaveOfAKeySwitchKeepsThePastedKey() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const AppPaths paths(data.path());
+  const auto managed = KeyManager::generate(u"A"_s, thursdayMorning());
+  QVERIFY2(managed, errorOf(managed).constData());
+  QVERIFY(KeyManager::add(paths, managed->key));
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  SyncSettings sync;
+  sync.remoteUrl = u"git@example.com:notes.git"_s;
+  sync.credential = CredentialKind::Ssh;
+  sync.sshKey = repository->id;
+  auto registry = RepositoryRegistry::load(paths, noteFormats());
+  QVERIFY2(registry, errorOf(registry).constData());
+  QVERIFY(registry->setSync(repository->id, sync));
+  App app(data);
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+  std::ignore = app.secrets().write(privateKeyKey(repository->id), u"key"_s);
+  std::ignore =
+      app.secrets().write(passphraseKey(repository->id), u"passphrase"_s);
+  const PermissionChange readOnly(data.path(), QFileDevice::ReadOwner |
+                                                   QFileDevice::ExeOwner);
+  QVERIFY(readOnly.isSet());
+  QSignalSpy failed(&app.sync(), &SyncController::failed);
+
+  app.sync().changeKey({{u"sshKey"_s, managed->key.id.toString()}});
+
+  QVERIFY(failed.wait());
+  QCOMPARE(app.workspace().repositories().constFirst().sync.sshKey,
+           repository->id);
+  QCOMPARE(*app.secrets().read(privateKeyKey(repository->id)).result(),
+           u"key"_s);
+  QCOMPARE(*app.secrets().read(passphraseKey(repository->id)).result(),
+           u"passphrase"_s);
 }
 
 void tst_App::secondHostKeyQuestionWaitsForItsAnswer() {

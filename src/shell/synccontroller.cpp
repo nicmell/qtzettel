@@ -226,16 +226,23 @@ void SyncController::changeKey(const QVariantMap &setup) {
           Q_EMIT failed(stored.error());
           return;
         }
-        saveSettings(sync);
         Q_EMIT keyChanged();
-        if (sync.sshKey != id) {
-          // The pasted key of the repository, which no setting names now.
-          KeyManager::removeSecrets(*m_secrets, id)
-              .then(this, [this](const std::expected<void, QString> &removed) {
-                if (!removed) {
-                  Q_EMIT failed(removed.error());
-                }
-              });
+        m_workspace->saveSync(id, sync).then(
+            this, [this, id, sync](const std::expected<void, QString> &saved) {
+              if (!saved) {
+                Q_EMIT failed(saved.error());
+              } else if (sync.sshKey != id) {
+                removePastedKey(id);
+              }
+            });
+      });
+}
+
+void SyncController::removePastedKey(QUuid id) {
+  KeyManager::removeSecrets(*m_secrets, id)
+      .then(this, [this](const std::expected<void, QString> &removed) {
+        if (!removed) {
+          Q_EMIT failed(removed.error());
         }
       });
 }
