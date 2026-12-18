@@ -4,6 +4,8 @@
 #ifdef QTZETTEL_FORMAT_CSV
 #include "csvsession.h"
 #endif
+#include "documentformat.h"
+#include "formatregistry.h"
 #include "gitlibrary.h"
 #include "gitrepository.h"
 #include "gittesting.h"
@@ -65,10 +67,13 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <chrono>
 #include <expected>
 #include <memory>
 #include <optional>
 #include <semaphore>
+#include <thread>
 #include <tuple>
 #include <utility>
 
@@ -137,11 +142,48 @@ enum class Remote {
   Declining,
 };
 
+// The default of App.
+QUrl noGitHub() { return QUrl(u"http://127.0.0.1:1"_s); }
+
 // The rows of a refused push need the sshd of the system, which a phone and
 // some machines do not have.
 bool lacksSshd(Remote remote) {
   return remote == Remote::Declining &&
          !QFile::exists(QString::fromLatin1(sshd));
+}
+
+// The reads of HeldFormat wait while this is true.
+std::atomic_bool &readsHeld() {
+  static std::atomic_bool held{false};
+  return held;
+}
+
+// The files *.held, whose second pass waits while readsHeld(): the sidebar
+// counts them as files that it reads.
+class HeldFormat final : public DocumentFormat {
+public:
+  [[nodiscard]] QString id() const override { return u"held"_s; }
+  [[nodiscard]] QStringList extensions() const override { return {u"held"_s}; }
+  [[nodiscard]] qint64 factsLimit() const override { return 1024; }
+  [[nodiscard]] QByteArray factsVersion(const FactsContext &) const override {
+    return "1"_ba;
+  }
+  [[nodiscard]] bool readsFactsLater() const override { return true; }
+  [[nodiscard]] DocumentFacts readFacts(const FactsSource &source,
+                                        const FactsContext &) const override {
+    while (readsHeld().load() && !source.cancelled->load()) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    DocumentFacts facts;
+    facts.title = source.fileName;
+    return facts;
+  }
+};
+
+// The formats of the app, and HeldFormat.
+std::expected<void, QString> addHeldFormat(FormatRegistry &formats,
+                                           FormatViews &) {
+  return formats.add(std::make_unique<HeldFormat>());
 }
 
 class Fixture {
@@ -967,6 +1009,30 @@ constexpr std::array screens{
                      return screen.window->width() >= 900 ||
                             openSidebar(screen);
                    }},
+    ScreenSpec{.name = "sidebar-reading",
+               .dialog = nullptr,
+               .remote = Remote::None,
+               .show =
+                   [](Screen screen, const Fixture &fixture) {
+                     readsHeld().store(true);
+                     for (int number = 1; number <= 12; ++number) {
+                       if (!fixture.data().put(
+                               fixture.repository(),
+                               u"Scans/scan %1.held"_s.arg(number), "scan")) {
+                         return false;
+                       }
+                     }
+                     Workspace &workspace = screen.app->workspace();
+                     workspace.refresh();
+                     // The files of the fixture can still wait for a
+                     // thread behind the held reads.
+                     return QTest::qWaitFor([&workspace] {
+                              return workspace.pendingFiles() >= 12;
+                            }) &&
+                            (screen.window->width() >= 900 ||
+                             openSidebar(screen)) &&
+                            shows(screen, u"readingLine"_s);
+                   }},
     ScreenSpec{.name = "viewer",
                .dialog = nullptr,
                .remote = Remote::None,
@@ -1648,6 +1714,7 @@ void tst_Screens::init() { failOnUnexpectedWarnings(); }
 
 void tst_Screens::cleanup() const {
   QImageReader::setAllocationLimit(m_imageLimit);
+  readsHeld().store(false);
 #ifdef QTZETTEL_FORMAT_PDF
   releaseEngine();
 #endif
@@ -1675,7 +1742,7 @@ void tst_Screens::eachScreenLoadsWithNoWarning() {
   }
   const Fixture fixture(spec.remote);
   QVERIFY(fixture.isValid());
-  App app(fixture.data());
+  App app(fixture.data(), noGitHub(), addHeldFormat);
   QVERIFY(showScreen(app, fixture, spec, lookAt(look)));
 }
 
@@ -1691,7 +1758,7 @@ void tst_Screens::noItemIsWiderThanTheWindowAt360() {
   }
   const Fixture fixture(spec.remote);
   QVERIFY(fixture.isValid());
-  App app(fixture.data());
+  App app(fixture.data(), noGitHub(), addHeldFormat);
   QQuickWindow *window = showScreen(app, fixture, spec, looks.front());
   QVERIFY(window);
   QCOMPARE(window->size(), phone);
@@ -1711,7 +1778,7 @@ void tst_Screens::dialogsAreSheetsUnder600() {
   }
   const Fixture fixture(spec.remote);
   QVERIFY(fixture.isValid());
-  App app(fixture.data());
+  App app(fixture.data(), noGitHub(), addHeldFormat);
   QQuickWindow *window = showScreen(app, fixture, spec, looks.front());
   QVERIFY(window);
   const auto *dialog =
@@ -1757,7 +1824,7 @@ void tst_Screens::documentBarFitsAtEachLook() {
   }
   const Fixture fixture(spec.remote);
   QVERIFY(fixture.isValid());
-  App app(fixture.data());
+  App app(fixture.data(), noGitHub(), addHeldFormat);
   QQuickWindow *window = showScreen(app, fixture, spec, lookAt(look));
   QVERIFY(window);
   const auto *title = window->findChild<QQuickItem *>(u"documentTitle"_s);
@@ -1797,7 +1864,7 @@ void tst_Screens::taskBoxStaysBetweenTheColumnAndItsText() {
       });
   const Fixture fixture(Remote::None);
   QVERIFY(fixture.isValid());
-  App app(fixture.data());
+  App app(fixture.data(), noGitHub(), addHeldFormat);
   QQuickWindow *window = showScreen(app, fixture, *viewer, looks.front());
   QVERIFY(window);
   QList<QQuickItem *> texts = visibleTree(window->contentItem());
@@ -1838,7 +1905,7 @@ void tst_Screens::syncStatusStaysBesideTheSyncButton() {
   }
   const Fixture fixture(Remote::Declining);
   QVERIFY(fixture.isValid());
-  App app(fixture.data());
+  App app(fixture.data(), noGitHub(), addHeldFormat);
   // 1280-light: the sidebar is a column.
   QQuickWindow *window = showScreen(app, fixture, *refused, looks.at(3));
   QVERIFY(window);
@@ -1886,7 +1953,7 @@ void tst_Screens::saveShots() {
   }
   const Fixture fixture(spec.remote);
   QVERIFY(fixture.isValid());
-  App app(fixture.data());
+  App app(fixture.data(), noGitHub(), addHeldFormat);
   QQuickWindow *window =
       showScreen(app, fixture, spec, looks.at(static_cast<size_t>(look)));
   QVERIFY(window);
