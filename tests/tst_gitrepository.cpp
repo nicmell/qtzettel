@@ -336,6 +336,7 @@ private Q_SLOTS:
   void conflictCopyArrivesOnBothDevices_data();
   void conflictCopyArrivesOnBothDevices();
   void sameNameOnTwoDevicesKeepsBoth();
+  void renameOntoANewFileKeepsBoth();
   void pdfOfTheSameNameOnTwoDevicesKeepsBoth();
   void notesMergeByLines();
 
@@ -836,6 +837,39 @@ void tst_GitRepository::conflictCopyArrivesOnBothDevices() {
              (QStringList{u"a.md"_s, copy, u"data.csv"_s}));
     QCOMPARE(contentOf(remote.device(folder + u"/data.csv"_s)), second);
     QCOMPARE(contentOf(remote.device(folder + u'/' + copy)), first);
+  }
+}
+
+// One device renamed old.csv to data.csv, and the other one added a new
+// data.csv: the file of the other device stayed only in the history.
+void tst_GitRepository::renameOntoANewFileKeepsBoth() {
+  if (syncFormats().format(u"csv") == nullptr) {
+    QSKIP("This build has no CSV format");
+  }
+  const Remote remote;
+  QVERIFY(remote.isValid() && remote.make());
+  const QByteArray renamed = "name,qty\napple,1\npear,2\nplum,3\n";
+  const QByteArray added = "town,people\nBern,140000\n";
+  auto devices = remote.twoDevices(u"old.csv"_s, renamed);
+  QVERIFY2(devices, errorOf(devices).constData());
+  QVERIFY(QFile::rename(remote.device(u"a/old.csv"_s),
+                        remote.device(u"a/data.csv"_s)));
+  auto synced = devices->first.sync(syncOptions(), {});
+  QVERIFY2(synced, errorOf(synced).constData());
+  QVERIFY(writeFile(remote.device(u"b/data.csv"_s), added));
+
+  synced = devices->second.sync(syncOptions(), {});
+  QVERIFY2(synced, errorOf(synced).constData());
+  synced = devices->first.sync(syncOptions(), {});
+  QVERIFY2(synced, errorOf(synced).constData());
+
+  const QString copy = u"data (conflict 2026-03-05 091500).csv"_s;
+  const QStringList folders{u"a"_s, u"b"_s};
+  for (const QString &folder : folders) {
+    QCOMPARE(filesIn(remote.device(folder)),
+             (QStringList{u"a.md"_s, copy, u"data.csv"_s}));
+    QCOMPARE(contentOf(remote.device(folder + u"/data.csv"_s)), added);
+    QCOMPARE(contentOf(remote.device(folder + u'/' + copy)), renamed);
   }
 }
 

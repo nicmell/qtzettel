@@ -41,6 +41,7 @@
 #include <git2/tree.h>
 
 #include <QHash>
+#include <QSet>
 
 #include <algorithm>
 #include <array>
@@ -826,6 +827,9 @@ struct BothChanged {
   git_oid theirs{};
   // Of the local file.
   uint32_t mode = 0;
+  // The path in the base that the remote side renamed to `path`, and that the
+  // local side left as it was. The merge removes it.
+  QByteArray renamedAway;
 };
 
 bool changesContent(const git_diff_delta *delta) {
@@ -853,7 +857,8 @@ std::optional<BothChanged> bothModified(const git_diff_delta *ours,
       .ancestor = ours->old_file.id,
       .ours = ours->new_file.id,
       .theirs = theirs->new_file.id,
-      .mode = ours->new_file.mode};
+      .mode = ours->new_file.mode,
+      .renamedAway = {}};
 }
 
 std::optional<BothChanged> bothAdded(const git_diff_delta *ours,
@@ -866,20 +871,64 @@ std::optional<BothChanged> bothAdded(const git_diff_delta *ours,
                      .ancestor = std::nullopt,
                      .ours = ours->new_file.id,
                      .theirs = theirs->new_file.id,
-                     .mode = ours->new_file.mode};
+                     .mode = ours->new_file.mode,
+                     .renamedAway = {}};
 }
 
-QList<BothChanged> bothChanged(const git_diff *ours, const git_diff *theirs) {
-  QHash<QByteArray, const git_diff_delta *> changedByBase;
+// The deltas of one side, by the paths that the other side looks them up by.
+struct SideDeltas {
+  // By the path in the base.
+  QHash<QByteArray, const git_diff_delta *> changed;
+  // By the new path.
   QHash<QByteArray, const git_diff_delta *> added;
-  for (size_t number = 0; number < git_diff_num_deltas(theirs); ++number) {
-    const git_diff_delta *delta = git_diff_get_delta(theirs, number);
+  // By the new path.
+  QHash<QByteArray, const git_diff_delta *> renamed;
+  // The paths in the base of the deltas that did not add a file.
+  QSet<QByteArray> touched;
+};
+
+SideDeltas sideDeltasOf(const git_diff *side) {
+  SideDeltas deltas;
+  for (size_t number = 0; number < git_diff_num_deltas(side); ++number) {
+    const git_diff_delta *delta = git_diff_get_delta(side, number);
     if (delta->status == GIT_DELTA_ADDED) {
-      added.insert(delta->new_file.path, delta);
-    } else if (changesContent(delta)) {
-      changedByBase.insert(delta->old_file.path, delta);
+      deltas.added.insert(delta->new_file.path, delta);
+      continue;
+    }
+    deltas.touched.insert(delta->old_file.path);
+    if (delta->status == GIT_DELTA_RENAMED) {
+      deltas.renamed.insert(delta->new_file.path, delta);
+    }
+    if (changesContent(delta)) {
+      deltas.changed.insert(delta->old_file.path, delta);
     }
   }
+  return deltas;
+}
+
+// The file that the local `delta` added, when the remote side added a file at
+// its path or renamed one to it. `touched` holds the paths in the base that the
+// local side changed, removed or renamed.
+std::optional<BothChanged> addedOnBothSides(const git_diff_delta *delta,
+                                            const SideDeltas &other,
+                                            const QSet<QByteArray> &touched) {
+  const QByteArray path(delta->new_file.path);
+  if (const git_diff_delta *added = other.added.value(path)) {
+    return bothAdded(delta, added);
+  }
+  const git_diff_delta *renamed = other.renamed.value(path);
+  std::optional<BothChanged> file = bothAdded(delta, renamed);
+  if (file && !touched.contains(renamed->old_file.path)) {
+    file->renamedAway = renamed->old_file.path;
+  }
+  return file;
+}
+
+// A file that one side added and the other one renamed to the same path
+// merges as a file that both sides added.
+QList<BothChanged> bothChanged(const git_diff *ours, const git_diff *theirs) {
+  const SideDeltas local = sideDeltasOf(ours);
+  const SideDeltas other = sideDeltasOf(theirs);
   QList<BothChanged> files;
   files.reserve(static_cast<qsizetype>(
       std::min(git_diff_num_deltas(ours), git_diff_num_deltas(theirs))));
@@ -887,9 +936,12 @@ QList<BothChanged> bothChanged(const git_diff *ours, const git_diff *theirs) {
     const git_diff_delta *delta = git_diff_get_delta(ours, number);
     std::optional<BothChanged> file;
     if (delta->status == GIT_DELTA_ADDED) {
-      file = bothAdded(delta, added.value(delta->new_file.path));
+      file = addedOnBothSides(delta, other, local.touched);
     } else if (changesContent(delta)) {
-      file = bothModified(delta, changedByBase.value(delta->old_file.path));
+      file = bothModified(delta, other.changed.value(delta->old_file.path));
+    }
+    if (!file && delta->status == GIT_DELTA_RENAMED) {
+      file = bothAdded(delta, other.added.value(delta->new_file.path));
     }
     if (file) {
       files.append(*std::move(file));
@@ -1021,8 +1073,14 @@ mergeByFormats(const CommitMerge &merge, const GitSyncOptions &options) {
     if (!done) {
       return std::unexpected(done.error());
     }
-    if (*done) {
-      merged.append(QString::fromUtf8(file.path));
+    if (!*done) {
+      continue;
+    }
+    merged.append(QString::fromUtf8(file.path));
+    if (!file.renamedAway.isEmpty() &&
+        git_index_remove_bypath(merge.index, file.renamedAway.constData()) !=
+            0) {
+      return failure();
     }
   }
   return merged;
