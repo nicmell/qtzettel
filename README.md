@@ -325,12 +325,11 @@ in three runs, against the 3.6 s of version 1.
 | Go to the last page of a PDF file of 500 pages | none | 20 ms |
 | Find through each page of a PDF file of 500 pages | none | 1.4 s. The find starts at the current page |
 
-In a release build, the app for macOS is 26.4 MB with the option `QTZETTEL_FORMAT_PDF` off, and
-28.1 MB with it on. A deploy also adds `QtPdf.framework`: 7.2 MB for arm64 and 9.1 MB for x86_64.
-Again on 2026-12-18, in MiB of the binary: 28.3 with each format, 26.9 without CSV, 28.0 without
-images and 26.6 without PDF. The APK for arm64-v8a is 142.6 MB in the Debug build and 109.9 MB in
-a Release build, unsigned. The library of the app is 41.5 MB of the first and 26.6 MB of the
-second.
+In a release build on 2026-12-18, the binary of the app for macOS is 28.3 MiB with each format,
+26.9 MiB without CSV, 28.0 MiB without images and 26.6 MiB without PDF. A deploy also adds
+`QtPdf.framework`: 7.2 MB for arm64 and 9.1 MB for x86_64. The APK for arm64-v8a is 142.6 MB in
+the Debug build and 109.9 MB in a Release build, unsigned. The library of the app is 41.5 MB of
+the first and 26.6 MB of the second.
 
 The gate from an empty folder took 462 s on 2026-12-18: 10 s for the configure, 228 s for the
 build at 2.36 GB of peak memory for one process, and 224 s for the tests. After a change of
