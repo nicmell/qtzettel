@@ -273,7 +273,7 @@ if(ANDROID)
     if(TARGET qtzettel_image)
         add_test(NAME app-apk-has-image-plugins COMMAND ${CMAKE_COMMAND}
             -DAPK=${app_apk}
-            -DFILES=${abi_libs}/libplugins_imageformats_qwebp_${CMAKE_ANDROID_ARCH_ABI}.so,${abi_libs}/libplugins_imageformats_qtiff_${CMAKE_ANDROID_ARCH_ABI}.so
+            -DFILES=${abi_libs}/libplugins_imageformats_qwebp_${CMAKE_ANDROID_ARCH_ABI}.so,${abi_libs}/libplugins_imageformats_qtiff_${CMAKE_ANDROID_ARCH_ABI}.so,${abi_libs}/libplugins_imageformats_qjpeg_${CMAKE_ANDROID_ARCH_ABI}.so,${abi_libs}/libplugins_imageformats_qgif_${CMAKE_ANDROID_ARCH_ABI}.so,${abi_libs}/libplugins_imageformats_qsvg_${CMAKE_ANDROID_ARCH_ABI}.so
             -P ${PROJECT_SOURCE_DIR}/cmake/ApkContentsCheck.cmake)
     endif()
     if(TARGET qtzettel_pdf)
