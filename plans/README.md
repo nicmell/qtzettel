@@ -303,8 +303,9 @@ temporary folder.
 | md4c | v0.6.0 | `external/md4c` | Markdown parser | MIT |
 | QtKeychain | 0.18.0 | `external/qtkeychain` | Tokens, private keys, passphrases | BSD-3-Clause |
 | OpenSSL | 3.x from Homebrew. On Android, 3.1.8 of android_openssl | installed | Crypto of libssh2, HTTPS of libgit2 on Android, key generation | Apache-2.0 |
-| Qt PDF | 6.12.0, with the Qt install | installed | PDF files, from phase 16 | LGPL-3.0-only, with PDFium. Phase 17 reads the details from the SBOM |
-| Qt Image Formats | 6.12.0, with the Qt install | installed | WebP, TIFF and HEIC, from phase 14 | LGPL-3.0-only, with the licenses of its libraries |
+| Qt PDF | 6.12.0, with the Qt install | installed | PDF files, from phase 16 | LGPL-3.0-only. PDFium: BSD-3-Clause, with Abseil (Apache-2.0), FreeType, ICU, libjpeg-turbo, libpng, zlib and fast_float. SBOM: `qtpdf-6.140.0.spdx.json` and `qtwebengine-chromium-pdf-6.140.0.spdx.json` |
+| Qt Image Formats | 6.12.0, with the Qt install | installed | WebP, TIFF and HEIC, from phase 14 | LGPL-3.0-only, with libwebp (BSD-3-Clause) and libtiff (libtiff license). SBOM: `qtimageformats-6.12.0.spdx.json` |
+| qpdf-reader | the logic of four QML files | `src/formats/pdf/` | The view of a PDF file, from phase 16 | GPL-2.0-or-later. Its one author is the owner, who allowed the use on 2026-12-16 |
 | Phosphor icons | the version in the lock file of QtUiLib | `external/qtuilib/node_modules`, through `qtuilib_phosphor_icons()` | Icons | MIT |
 
 Never add a library version that is less than 7 days old.

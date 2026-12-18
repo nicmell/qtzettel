@@ -93,5 +93,5 @@ starts.
 - [ ] Phase 17: closing of version 2 (`plans/phase-17-closing-2.md`)
   - [x] Step 53: small screens
   - [x] Step 54: Android
-  - [ ] Step 55: measures, licenses and documentation
+  - [x] Step 55: measures, licenses and documentation
   - [ ] Step 56: the list of the tests by hand of the owner, with a real GitHub account
