@@ -847,6 +847,8 @@ struct BothChanged {
   // The path in the base that the remote side renamed to `path`, and that the
   // local side left as it was. The merge removes it.
   QByteArray renamedAway;
+  // Another file merges at `path`: the local file goes to a conflict copy.
+  bool copiesOurs = false;
 };
 
 bool changesContent(const git_diff_delta *delta) {
@@ -875,7 +877,8 @@ std::optional<BothChanged> bothModified(const git_diff_delta *ours,
       .ours = ours->new_file.id,
       .theirs = theirs->new_file.id,
       .mode = ours->new_file.mode,
-      .renamedAway = {}};
+      .renamedAway = {},
+      .copiesOurs = false};
 }
 
 std::optional<BothChanged> bothAdded(const git_diff_delta *ours,
@@ -889,7 +892,8 @@ std::optional<BothChanged> bothAdded(const git_diff_delta *ours,
                      .ours = ours->new_file.id,
                      .theirs = theirs->new_file.id,
                      .mode = ours->new_file.mode,
-                     .renamedAway = {}};
+                     .renamedAway = {},
+                     .copiesOurs = false};
 }
 
 // The deltas of one side, by the paths that the other side looks them up by.
@@ -942,7 +946,8 @@ std::optional<BothChanged> addedOnBothSides(const git_diff_delta *delta,
 }
 
 // A file that one side added and the other one renamed to the same path
-// merges as a file that both sides added.
+// merges as a file that both sides added. If another merge has that path too,
+// the local added file goes to a conflict copy.
 QList<BothChanged> bothChanged(const git_diff *ours, const git_diff *theirs) {
   const SideDeltas local = sideDeltasOf(ours);
   const SideDeltas other = sideDeltasOf(theirs);
@@ -963,6 +968,13 @@ QList<BothChanged> bothChanged(const git_diff *ours, const git_diff *theirs) {
     if (file) {
       files.append(*std::move(file));
     }
+  }
+  QHash<QByteArray, int> merges;
+  for (const BothChanged &file : std::as_const(files)) {
+    ++merges[file.path];
+  }
+  for (BothChanged &file : files) {
+    file.copiesOurs = !file.ancestor && merges.value(file.path) > 1;
   }
   return files;
 }
@@ -1038,6 +1050,16 @@ std::expected<bool, QString> mergeFile(const CommitMerge &merge,
       QStringView(path).sliced(path.lastIndexOf(u'/') + 1));
   if (format == nullptr) {
     return false;
+  }
+  if (file.copiesOurs) {
+    const auto copy = putEntry(
+        merge.index, {.path = freeCopyPath(merge.index, file.path, options.now),
+                      .id = file.ours,
+                      .mode = file.mode});
+    if (!copy) {
+      return std::unexpected(copy.error());
+    }
+    return true;
   }
   const auto versions = versionsOf(merge.repository, file);
   if (!versions) {

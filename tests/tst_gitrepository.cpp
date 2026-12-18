@@ -340,6 +340,7 @@ private Q_SLOTS:
   void conflictCopyArrivesOnBothDevices();
   void sameNameOnTwoDevicesKeepsBoth();
   void renameOntoANewFileKeepsBoth();
+  void renameOntoAFileAddedBesideAnEditKeepsAll();
   void pdfOfTheSameNameOnTwoDevicesKeepsBoth();
   void notesMergeByLines();
   void tokenGoesToNoOtherHost();
@@ -874,6 +875,45 @@ void tst_GitRepository::renameOntoANewFileKeepsBoth() {
              (QStringList{u"a.md"_s, copy, u"data.csv"_s}));
     QCOMPARE(contentOf(remote.device(folder + u"/data.csv"_s)), added);
     QCOMPARE(contentOf(remote.device(folder + u'/' + copy)), renamed);
+  }
+}
+
+// One device renamed and changed old.csv to data.csv. The other one changed
+// old.csv and added a new data.csv: two merges wrote data.csv, and the new
+// file stayed only in the history.
+void tst_GitRepository::renameOntoAFileAddedBesideAnEditKeepsAll() {
+  if (syncFormats().format(u"csv") == nullptr) {
+    QSKIP("This build has no CSV format");
+  }
+  const Remote remote;
+  QVERIFY(remote.isValid() && remote.make());
+  auto devices =
+      remote.twoDevices(u"old.csv"_s, "name,qty\napple,1\npear,2\nplum,3\n");
+  QVERIFY2(devices, errorOf(devices).constData());
+  QVERIFY(QFile::rename(remote.device(u"a/old.csv"_s),
+                        remote.device(u"a/data.csv"_s)));
+  QVERIFY(writeFile(remote.device(u"a/data.csv"_s),
+                    "name,qty\napple,5\npear,2\nplum,3\n"));
+  auto synced = devices->first.sync(syncOptions(), {});
+  QVERIFY2(synced, errorOf(synced).constData());
+  QVERIFY(writeFile(remote.device(u"b/old.csv"_s),
+                    "name,qty\napple,1\npear,2\nplum,9\n"));
+  const QByteArray added = "town,people\nBern,140000\n";
+  QVERIFY(writeFile(remote.device(u"b/data.csv"_s), added));
+
+  synced = devices->second.sync(syncOptions(), {});
+  QVERIFY2(synced, errorOf(synced).constData());
+  synced = devices->first.sync(syncOptions(), {});
+  QVERIFY2(synced, errorOf(synced).constData());
+
+  const QString copy = u"data (conflict 2026-03-05 091500).csv"_s;
+  const QStringList folders{u"a"_s, u"b"_s};
+  for (const QString &folder : folders) {
+    QCOMPARE(filesIn(remote.device(folder)),
+             (QStringList{u"a.md"_s, copy, u"data.csv"_s, u"old.csv"_s}));
+    QCOMPARE(contentOf(remote.device(folder + u"/data.csv"_s)),
+             QByteArray("name,qty\napple,5\npear,2\nplum,9\n"));
+    QCOMPARE(contentOf(remote.device(folder + u'/' + copy)), added);
   }
 }
 
