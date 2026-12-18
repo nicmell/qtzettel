@@ -1,5 +1,6 @@
 #include "backkey.h"
 
+#include <QCoreApplication>
 #include <QEvent>
 #include <QKeyEvent>
 #include <QList>
@@ -74,7 +75,7 @@ bool BackKey::takePress() {
   if (again) {
     return m_pressTaken;
   }
-  m_pressTaken = closeTopPopup();
+  m_pressTaken = closeTopPopup() || sendEscape();
   if (!m_pressTaken && m_active) {
     m_pressTaken = true;
     Q_EMIT activated();
@@ -91,6 +92,17 @@ bool BackKey::takeRelease() {
     m_pressTaken = false;
   }
   return taken;
+}
+
+bool BackKey::sendEscape() {
+  if (m_window == nullptr || m_window->activeFocusItem() == nullptr) {
+    return false;
+  }
+  QKeyEvent press(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+  QCoreApplication::sendEvent(m_window, &press);
+  QKeyEvent release(QEvent::KeyRelease, Qt::Key_Escape, Qt::NoModifier);
+  QCoreApplication::sendEvent(m_window, &release);
+  return press.isAccepted();
 }
 
 bool BackKey::closeTopPopup() {

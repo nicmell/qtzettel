@@ -9,8 +9,9 @@
 class QEvent;
 
 // NFR-11: the Back key of Android in the window of `overlay`. It closes the
-// top popup that closes on Escape. Else, while `active`, it emits
-// activated(). Else the key stays unaccepted, and Android leaves the app.
+// top popup that closes on Escape. Else it sends Escape to the item with the
+// focus. Else, while `active`, it emits activated(). Else the key stays
+// unaccepted, and Android leaves the app.
 class BackKey : public QObject {
   Q_OBJECT
   QML_ELEMENT
@@ -39,6 +40,8 @@ private:
   bool takePress();
   bool takeRelease();
   bool closeTopPopup();
+  // True when an item took the Escape key.
+  bool sendEscape();
 
   QPointer<QQuickItem> m_overlay;
   QPointer<QQuickWindow> m_window;

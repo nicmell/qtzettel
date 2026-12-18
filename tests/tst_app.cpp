@@ -539,6 +539,8 @@ private Q_SLOTS:
   void backKeyGoesBackOneStepAt360();
   void returnOnAFileOfAnotherTypeKeepsTheKeysInTheList();
   void listTakesTheKeysBackWhenTheNoteClosesAt360();
+  void backKeyClosesTheLinkPicker();
+  void backKeyLeavesFocusMode();
   void backKeyPressedTwiceBeforeItsReleaseTakesOneStep();
   void backKeyActsAfterTheWindowLostARelease();
   void heldBackKeyTakesOneStepAndKeepsTheApp();
@@ -4029,6 +4031,57 @@ void tst_App::backKeyActsAfterTheWindowLostARelease() {
   QVERIFY(pressBack(window));
 
   QTRY_COMPARE(pages->property("depth").toInt(), 1);
+}
+
+// NFR-11
+void tst_App::backKeyClosesTheLinkPicker() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "Text\n"));
+  QVERIFY(data.put(*repository, u"plan.md"_s, "# Plan\n"));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QQuickItem *text = editorOfNote(app, window, u"note.md"_s);
+  QVERIFY(text);
+  QTRY_COMPARE(text->property("text").toString(), u"Text\n"_s);
+  QVERIFY(text->setProperty("cursorPosition", 4));
+  for (const char key : {'[', '[', 'P', 'l', 'a'}) {
+    QTest::keyClick(window, key);
+  }
+  auto *picker = window->findChild<QObject *>(u"picker"_s);
+  QVERIFY(picker);
+  QTRY_VERIFY(picker->property("opened").toBool());
+
+  QVERIFY(pressBack(window));
+
+  QTRY_VERIFY(!picker->property("opened").toBool());
+  QCOMPARE(app.workspace().documentPath(), u"note.md"_s);
+}
+
+// NFR-11
+void tst_App::backKeyLeavesFocusMode() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"note.md"_s, "Text\n"));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QVERIFY(editorOfNote(app, window, u"note.md"_s));
+  auto *editor = window->findChild<QQuickItem *>(u"noteEditor"_s);
+  QVERIFY(editor);
+  QVERIFY(editor->setProperty("focusMode", true));
+
+  QVERIFY(pressBack(window));
+
+  QVERIFY(!editor->property("focusMode").toBool());
+  QCOMPARE(app.workspace().documentPath(), u"note.md"_s);
 }
 
 QTEST_MAIN(tst_App)
