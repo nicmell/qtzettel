@@ -85,6 +85,19 @@ logLinesOf(const QDateTime &time,
          QStringList{logLine(time, u"synced"_s, {})};
 }
 
+// One line for each path of a reset, or one line with no path.
+QStringList resetLines(const QDateTime &time, const QStringList &paths) {
+  if (paths.isEmpty()) {
+    return {logLine(time, u"reset"_s, {})};
+  }
+  QStringList lines;
+  lines.reserve(paths.size());
+  for (const QString &path : paths) {
+    lines.append(logLine(time, u"reset"_s, path));
+  }
+  return lines;
+}
+
 // Appends `lines` to the log at `current`. A log of maxLogSize or more
 // becomes `previous` first, in place of the one there.
 void appendLog(const QString &current, const QString &previous,
@@ -533,15 +546,23 @@ SyncService::reset(QUuid repository, const GitResetPlan &plan) {
     return QtFuture::makeReadyValueFuture(
         std::expected<void, QString>(std::unexpected(slot.error())));
   }
-  return QtConcurrent::run(&m_pool,
-                           [folder = folderOf(repository),
-                            plan]() -> std::expected<void, QString> {
-                             auto git = GitRepository::open(folder);
-                             if (!git) {
-                               return std::unexpected(git.error());
-                             }
-                             return git->reset(plan);
-                           })
+  const QDir data(m_context.dataFolder);
+  return QtConcurrent::run(
+             &m_pool,
+             [folder = folderOf(repository), plan,
+              log = data.filePath(AppPaths::log(repository)),
+              oldLog = data.filePath(AppPaths::oldLog(repository)),
+              now = m_context.clock()]() -> std::expected<void, QString> {
+               auto git = GitRepository::open(folder);
+               if (!git) {
+                 return std::unexpected(git.error());
+               }
+               auto done = git->reset(plan);
+               if (done) {
+                 appendLog(log, oldLog, resetLines(now, plan.paths));
+               }
+               return done;
+             })
       .then(this, [this, repository,
                    paths = plan.paths](std::expected<void, QString> done) {
         if (done && !paths.isEmpty()) {

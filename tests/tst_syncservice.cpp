@@ -450,6 +450,7 @@ private Q_SLOTS:
   void blockedRepositoryWaitsForTheUser();
   void logHasOneLineForEachChangedPath();
   void failedPushKeepsTheReceivedNotes();
+  void resetWritesEachPathInTheLog();
   void failedPushAfterAMergeLogsTheMerge();
   void logKeepsEachLineOfAFailure();
   void quitDuringASyncStopsItCleanly();
@@ -774,6 +775,33 @@ void tst_SyncService::failedPushAfterAMergeLogsTheMerge() {
   QCOMPARE(service->state(id), SyncState::Failed);
   const QString log = service->logLines(id).join(u'\n');
   QVERIFY2(log.contains(u"\tmerge\tdata.txt"_s), qPrintable(log));
+}
+
+// A reset to the remote branch wrote nothing in the log.
+void tst_SyncService::resetWritesEachPathInTheLog() {
+  Remote remote;
+  QVERIFY(remote.isValid());
+  const auto made = remote.make({u"a.md"_s, u"b.md"_s});
+  QVERIFY2(made, errorOf(made).constData());
+  QVERIFY(remote.data().put(remote.repository(), u"a.md"_s, "# Local\n"));
+  CountingHost host;
+  const Service service(remote, host);
+  const QUuid id = remote.repository().id;
+  const auto plan = service->resetPlan(id);
+  QTRY_VERIFY(plan.isFinished());
+  QVERIFY2(plan.result(), errorOf(plan.result()).constData());
+  QCOMPARE(plan.result()->paths, QStringList{u"a.md"_s});
+
+  const auto reset = service->reset(id, *plan.result());
+
+  QTRY_VERIFY(reset.isFinished());
+  QVERIFY2(reset.result(), errorOf(reset.result()).constData());
+  const QStringList lines = service->logLines(id);
+  QVERIFY2(std::ranges::any_of(lines,
+                               [](const QString &line) {
+                                 return line.endsWith(u"\treset\ta.md"_s);
+                               }),
+           qPrintable(lines.join(u'\n')));
 }
 
 void tst_SyncService::quitDuringASyncStopsItCleanly() {
