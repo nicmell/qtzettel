@@ -327,6 +327,7 @@ private Q_SLOTS:
   void reopenedFindKeepsItsTerm();
   void linkFromAnotherPdfShowsItsPage();
   void linkToABrokenPdfLeavesTheNextOne();
+  void failedReadClosesTheDocument();
   void scrolledPagesGetTheirImagesFirst();
   void pageThatLeftDropsItsLinksAndMarks();
   void equalKeyZoomsIn();
@@ -800,6 +801,38 @@ void tst_PdfView::linkToABrokenPdfLeavesTheNextOne() {
   QTRY_VERIFY(view->property("restored").toBool());
   QVERIFY(settled(window));
   QCOMPARE(currentPageOf(window), 0);
+}
+
+// After a failed read of the open file, the engine kept the document of the
+// load before.
+void tst_PdfView::failedReadClosesTheDocument() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Papers"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"book.pdf"_s, filledPdf(3, Qt::gray)));
+  App app(data);
+  QQuickWindow *window = openPdf(app, u"book.pdf"_s);
+  QVERIFY(window);
+  QVERIFY(settled(window));
+  const auto *file = window->findChild<PdfFile *>();
+  QVERIFY(file);
+  const QString path = data.filePath(*repository, u"book.pdf"_s);
+  QVERIFY(data.put(*repository, u"book.pdf"_s, filledPdf(4, Qt::gray)));
+  QVERIFY(QFile::setPermissions(path, {}));
+  const auto readable = qScopeGuard([&path] {
+    std::ignore = QFile::setPermissions(path, QFileDevice::ReadOwner |
+                                                  QFileDevice::WriteOwner);
+  });
+
+  app.workspace().refresh();
+
+  QTRY_COMPARE(file->state(), PdfFile::State::Broken);
+  const auto held = PdfEngine::instance()->run<bool>(
+      file->number(), PdfEngine::Lane::Visible,
+      [](PdfEngine::Document *document) { return document != nullptr; });
+  QTRY_VERIFY(held.isFinished());
+  QVERIFY(!held.result());
 }
 
 void tst_PdfView::scrolledPagesGetTheirImagesFirst() {
