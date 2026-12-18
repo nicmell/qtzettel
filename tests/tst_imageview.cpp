@@ -14,6 +14,7 @@
 #include <QMetaObject>
 #include <QObject>
 #include <QPointF>
+#include <QPointer>
 #include <QPointingDevice>
 #include <QQuickItem>
 #include <QQuickStyle>
@@ -25,6 +26,8 @@
 #include <QTest>
 #include <QUrl>
 #include <QWheelEvent>
+
+#include <optional>
 
 using namespace Qt::StringLiterals;
 
@@ -96,6 +99,7 @@ private Q_SLOTS:
   void zoomKeepsThePointUnderThePointer();
   void changedImageShowsAgain();
   void nextImageDropsTheOldOneAtOnce();
+  void informationShowsNoSizeBeforeItIsKnown();
   void smallImageFitsAtMost800Percent();
   void deepImageOverTheLimitSaysSo();
   void refreshKeepsTheTurnOfTheImage();
@@ -301,6 +305,46 @@ void tst_ImageView::nextImageDropsTheOldOneAtOnce() {
   QCOMPARE(urlAtTheChange, QUrl());
   QCOMPARE(sizeAtTheChange, QSize());
   QTRY_COMPARE(file->size(), QSize(20, 10));
+}
+
+// While the next image read, the information showed "-1 × -1 pixels".
+void tst_ImageView::informationShowsNoSizeBeforeItIsKnown() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(
+      filled({40, 40}, Qt::red).save(data.filePath(*repository, u"a.png"_s)));
+  QVERIFY(
+      filled({20, 10}, Qt::blue).save(data.filePath(*repository, u"b.png"_s)));
+  App app(data);
+  QQuickWindow *window = openImage(app, u"a.png"_s);
+  QVERIFY(window);
+  QVERIFY(readyImage(window));
+  const auto *infoButton = window->findChild<QQuickItem *>(u"infoButton"_s);
+  QVERIFY(infoButton);
+  click(window, infoButton);
+  QPointer<QQuickItem> sizeLabel;
+  QVERIFY(QTest::qWaitFor([window, &sizeLabel] {
+    sizeLabel = window->findChild<QQuickItem *>(u"infoImageSize"_s);
+    return sizeLabel != nullptr && sizeLabel->isVisible();
+  }));
+  QTRY_COMPARE(sizeLabel->property("text").toString(), u"40 × 40 pixels"_s);
+  std::optional<QString> textAtTheChange;
+  const QObject receiver;
+  // After the connection of the image file, so it runs after its read().
+  QObject::connect(&app.workspace(), &Workspace::documentChanged, &receiver,
+                   [&sizeLabel, &textAtTheChange] {
+                     if (sizeLabel) {
+                       textAtTheChange = sizeLabel->property("text").toString();
+                     }
+                   });
+
+  app.workspace().setDocumentPath(u"b.png"_s);
+
+  QTRY_COMPARE(app.workspace().documentPath(), u"b.png"_s);
+  QVERIFY(textAtTheChange);
+  QCOMPARE(*textAtTheChange, QString());
 }
 
 void tst_ImageView::smallImageFitsAtMost800Percent() {

@@ -134,7 +134,8 @@ DocumentView {
 
             Label {
                 objectName: "infoImageSize"
-                text: qsTr("%1 × %2 pixels").arg(file.size.width).arg(file.size.height)
+                // An image that still reads has the size -1 × -1.
+                text: file.size.width < 0 ? "" : qsTr("%1 × %2 pixels").arg(file.size.width).arg(file.size.height)
             }
         }
     }
