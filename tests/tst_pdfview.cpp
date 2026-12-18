@@ -331,6 +331,7 @@ private Q_SLOTS:
   void pageThatLeftDropsItsLinksAndMarks();
   void equalKeyZoomsIn();
   void goToPageShowsThatPageInTheCounter();
+  void scrollAfterAJumpShowsThePageInTheMiddle();
 };
 
 void tst_PdfView::initTestCase() { QQuickStyle::setStyle(u"QtUiLib"_s); }
@@ -945,6 +946,34 @@ void tst_PdfView::goToPageShowsThatPageInTheCounter() {
 
   QVERIFY(settled(window));
   QCOMPARE(currentPageOf(window), 1);
+}
+
+// A drag of the scroll bar moves the column with no movementStarted().
+void tst_PdfView::scrollAfterAJumpShowsThePageInTheMiddle() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Papers"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"outline.pdf"_s, resource(u"outline.pdf"_s)));
+  App app(data);
+  QQuickWindow *window = openPdf(app, u"outline.pdf"_s, QSize(1280, 800));
+  QVERIFY(window);
+  auto *view = window->findChild<QQuickItem *>(u"pdfView"_s);
+  auto *list = window->findChild<QQuickItem *>(u"pdfPageList"_s);
+  QVERIFY(view);
+  QVERIFY(list);
+  QVERIFY(QMetaObject::invokeMethod(view, "goToPage", Q_ARG(int, 1)));
+  QVERIFY(settled(window));
+  QCOMPARE(currentPageOf(window), 1);
+  const QQuickItem *last = pageAt(window, 2);
+  QVERIFY(last);
+
+  // The middle of the view 20 px into the last page, with page 1 above it.
+  QVERIFY(list->setProperty("contentY", last->y() - (list->height() / 2) + 20));
+
+  QVERIFY(settled(window));
+  QVERIFY(pageAt(window, 1) != nullptr);
+  QCOMPARE(currentPageOf(window), 2);
 }
 
 int main(int argc, char *argv[]) {

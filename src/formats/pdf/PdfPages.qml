@@ -251,7 +251,12 @@ ListView {
     cacheBuffer: Math.max(0, list.height)
     onWidthChanged: list.fitToSize()
     onHeightChanged: list.fitToSize()
-    onContentYChanged: list.updateCurrentPage()
+    // A jump sets jumpedPage after its scroll. A drag of the scroll bar moves
+    // the column with no movementStarted().
+    onContentYChanged: {
+        list.jumpedPage = -1;
+        list.updateCurrentPage();
+    }
     onMovementStarted: list.jumpedPage = -1
     onCountChanged: list.updateCurrentPage()
     Component.onCompleted: list.fitToSize()
