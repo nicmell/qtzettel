@@ -40,6 +40,14 @@ ApplicationWindow {
         pages.push(page);
     }
 
+    // NFR-11: the Back key of Android, after the popups.
+    function goBack() {
+        if (pages.depth > 1)
+            pages.pop();
+        else if (window.compact)
+            window.workspace.documentPath = "";
+    }
+
     // A page of a format.
     function pushFormatPage(source: url) {
         pages.push(formatPage, {
@@ -70,6 +78,12 @@ ApplicationWindow {
     ShellState {
         id: shell
         objectName: "shell"
+    }
+
+    BackKey {
+        overlay: window.Overlay.overlay
+        active: pages.depth > 1 || (window.compact && window.workspace.documentPath !== "")
+        onActivated: window.goBack()
     }
 
     Connections {

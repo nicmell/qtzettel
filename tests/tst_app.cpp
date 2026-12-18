@@ -33,6 +33,7 @@
 #include "workspace.h"
 
 #include <QBuffer>
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
@@ -44,6 +45,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QKeyEvent>
 #include <QKeySequence>
 #include <QList>
 #include <QMetaMethod>
@@ -87,6 +89,29 @@
 using namespace Qt::StringLiterals;
 
 namespace {
+
+// Sends the Back key of Android to `window`. True when the app took it; else
+// Android leaves the app.
+bool pressBack(QQuickWindow *window) {
+  QKeyEvent press(QEvent::KeyPress, Qt::Key_Back, Qt::NoModifier);
+  QCoreApplication::sendEvent(window, &press);
+  QKeyEvent release(QEvent::KeyRelease, Qt::Key_Back, Qt::NoModifier);
+  QCoreApplication::sendEvent(window, &release);
+  return press.isAccepted();
+}
+
+// True while a popup of `window` shows, also during its transition.
+bool popupShows(const QQuickWindow *window) {
+  const QList<QQuickItem *> layers = window->contentItem()->childItems();
+  for (const QQuickItem *layer : layers) {
+    if (qstrcmp(layer->metaObject()->className(), "QQuickOverlay") == 0) {
+      const QList<QQuickItem *> items = layer->childItems();
+      return std::ranges::any_of(
+          items, [](const QQuickItem *item) { return item->isVisible(); });
+    }
+  }
+  return false;
+}
 
 // The objectName of the item with the active focus of `window`, or of the
 // nearest named item above it.
@@ -511,6 +536,7 @@ private Q_SLOTS:
   void tabReachesTheSidebarAndTheNoteList();
   void tapOnARowAt360GivesTheViewTheKeys();
   void equalKeyZoomsTheNoteIn();
+  void backKeyGoesBackOneStepAt360();
 
 private:
   GitLibrary m_gitLibrary;
@@ -3784,6 +3810,57 @@ void tst_App::equalKeyZoomsTheNoteIn() {
   QTest::keyClick(window, Qt::Key_Equal, Qt::ControlModifier);
 
   QTRY_VERIFY(view->property("zoom").toReal() > zoom);
+}
+
+// NFR-11
+void tst_App::backKeyGoesBackOneStepAt360() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "# A\n", thursdayMorning()));
+  App app(data);
+  QQuickWindow *window = app.load({360, 640});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *shell = window->findChild<QObject *>(u"shell"_s);
+  const auto *drawer = window->findChild<QObject *>(u"sidebarDrawer"_s);
+  auto *sidebar = window->findChild<QQuickItem *>(u"sidebar"_s);
+  const auto *pages = window->findChild<QQuickItem *>(u"pages"_s);
+  auto *info = window->findChild<QObject *>(u"noteInfoDialog"_s);
+  QVERIFY(shell);
+  QVERIFY(drawer);
+  QVERIFY(sidebar);
+  QVERIFY(pages);
+  QVERIFY(info);
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+  app.workspace().setDocumentPath(u"a.md"_s);
+  QTRY_VERIFY(window->findChild<QQuickItem *>(u"documentPane"_s)->isVisible());
+  QVERIFY(QMetaObject::invokeMethod(info, "open"));
+  QTRY_VERIFY(info->property("opened").toBool());
+
+  // A dialog, then the note.
+  QVERIFY(pressBack(window));
+  QTRY_VERIFY(!popupShows(window));
+  QCOMPARE(app.workspace().documentPath(), u"a.md"_s);
+  QVERIFY(pressBack(window));
+  QTRY_COMPARE(app.workspace().documentPath(), QString());
+
+  // The drawer, then a page.
+  QVERIFY(QMetaObject::invokeMethod(sidebar, "settingsRequested"));
+  QTRY_COMPARE(pages->property("depth").toInt(), 2);
+  QTRY_VERIFY(!pages->property("busy").toBool());
+  QVERIFY(shell->setProperty("sidebarOpen", true));
+  QTRY_VERIFY(drawer->property("opened").toBool());
+  QVERIFY(pressBack(window));
+  QTRY_VERIFY(!popupShows(window));
+  QCOMPARE(pages->property("depth").toInt(), 2);
+  QVERIFY(pressBack(window));
+  QTRY_COMPARE(pages->property("depth").toInt(), 1);
+
+  // The root lets Android leave.
+  QTRY_VERIFY(!pages->property("busy").toBool());
+  QVERIFY(!pressBack(window));
 }
 
 QTEST_MAIN(tst_App)
