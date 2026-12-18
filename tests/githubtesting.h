@@ -6,6 +6,7 @@
 #include <QHostAddress>
 #include <QList>
 #include <QObject>
+#include <QPointer>
 #include <QString>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -69,6 +70,17 @@ public:
   [[nodiscard]] const QList<HttpRequest> &requests() const {
     return m_requests;
   }
+  // Keeps the answers until release().
+  void hold() { m_held = true; }
+  void release() {
+    m_held = false;
+    for (const auto &[socket, answer] : std::as_const(m_waiting)) {
+      if (socket) {
+        write(*socket, answer);
+      }
+    }
+    m_waiting.clear();
+  }
 
 private:
   void accept() {
@@ -97,10 +109,15 @@ private:
       std::ignore = socket.read(headEnd + 4);
       request.body = socket.read(bodySize);
       m_requests.append(request);
-      write(socket, m_answers.value(request.method + ' ' + request.target,
-                                    HttpAnswer{.status = 404,
-                                               .headers = {},
-                                               .body = R"({"message":"x"})"}));
+      HttpAnswer answer = m_answers.value(
+          request.method + ' ' + request.target,
+          HttpAnswer{
+              .status = 404, .headers = {}, .body = R"({"message":"x"})"});
+      if (m_held) {
+        m_waiting.append({&socket, std::move(answer)});
+      } else {
+        write(socket, answer);
+      }
     }
   }
 
@@ -131,4 +148,6 @@ private:
   QTcpServer m_server;
   QHash<QByteArray, HttpAnswer> m_answers;
   QList<HttpRequest> m_requests;
+  bool m_held = false;
+  QList<std::pair<QPointer<QTcpSocket>, HttpAnswer>> m_waiting;
 };

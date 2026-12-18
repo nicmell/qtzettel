@@ -58,10 +58,19 @@ void GitHubController::signIn(const QString &token) {
     return;
   }
   setBusy(true);
+  const int signIn = ++m_signIn;
   signInToGitHub(m_client, *m_secrets, trimmed)
       .then(this,
-            [this](const std::expected<GitHubAccount, GitHubError> &account) {
+            [this,
+             signIn](const std::expected<GitHubAccount, GitHubError> &account) {
               setBusy(false);
+              if (signIn != m_signIn) {
+                // A sign-out came after the write of the token.
+                if (account) {
+                  std::ignore = signOutOfGitHub(*m_secrets);
+                }
+                return;
+              }
               if (!account) {
                 fail(account.error().message);
                 return;
@@ -72,6 +81,7 @@ void GitHubController::signIn(const QString &token) {
 }
 
 void GitHubController::signOut() {
+  ++m_signIn;
   signOutOfGitHub(*m_secrets)
       .then(this, [this](const std::expected<void, QString> &removed) {
         if (!removed) {

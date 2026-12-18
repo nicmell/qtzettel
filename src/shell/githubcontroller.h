@@ -103,6 +103,9 @@ private:
   GitHubClient m_client;
   GitHubRepositoryModel m_repositories;
   bool m_busy = false;
+  // The number of the last sign-in or sign-out. The answer of an older
+  // sign-in is dropped.
+  int m_signIn = 0;
   QMetaObject::Connection m_firstSync;
 };
 

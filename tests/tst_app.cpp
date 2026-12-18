@@ -514,6 +514,7 @@ private Q_SLOTS:
   void publishSetsTheRemoteAndPushes();
   void failedPublishLeavesNoRemote();
   void syncAfterSignOutAsksForAToken();
+  void signOutDuringASignInWins();
   void lostTokenSignsOut();
   void titleOfACloneIsFree();
   void cancelledCreateLeavesNoRepository();
@@ -3089,6 +3090,32 @@ void tst_App::lostTokenSignsOut() {
 
   QTRY_VERIFY(!app.github().isSignedIn());
   QVERIFY(app.configuration().gitHubAccount().login.isEmpty());
+}
+
+// A sign-out while the sign-in waited for GitHub: the late answer signed the
+// account in again, with its token.
+void tst_App::signOutDuringASignInWins() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  GitHubServer server;
+  QVERIFY(server.isListening());
+  server.on("GET", "/user",
+            {.status = 200,
+             .headers = {},
+             .body = R"({"login":"octocat","name":"The Octocat",)"
+                     R"("email":"octocat@example.com"})"});
+  server.hold();
+  App app(data, server.url());
+  app.github().signIn(u"ghp_t0kenOfTheTest"_s);
+  QTRY_COMPARE(server.requests().size(), 1);
+
+  app.github().signOut();
+  QCoreApplication::processEvents();
+  server.release();
+
+  QTRY_VERIFY(!app.github().isBusy());
+  QVERIFY(!app.github().isSignedIn());
+  QTRY_VERIFY(app.secrets().read(gitHubTokenKey()).result()->isEmpty());
 }
 
 void tst_App::syncAfterSignOutAsksForAToken() {
