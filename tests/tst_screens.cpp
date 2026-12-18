@@ -561,7 +561,6 @@ bool openImage(Screen screen, const QString &path = u"photo.png"_s) {
 }
 #endif
 
-#ifdef QTZETTEL_FORMAT_CSV
 // A visible item `name`, also a delegate, which has no QObject parent.
 bool shows(Screen screen, const QString &name) {
   return std::ranges::any_of(
@@ -569,6 +568,7 @@ bool shows(Screen screen, const QString &name) {
       [&name](const QQuickItem *item) { return item->objectName() == name; });
 }
 
+#ifdef QTZETTEL_FORMAT_CSV
 // The table `path` in its grid, or in the panel of a file over the limit.
 bool openTable(Screen screen, const QString &path) {
   Workspace &workspace = screen.app->workspace();
