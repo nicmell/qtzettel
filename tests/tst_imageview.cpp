@@ -1,5 +1,6 @@
 #include "appdata.h"
 #include "appwindow.h"
+#include "imagefile.h"
 #include "testhelpers.h"
 #include "workspace.h"
 
@@ -94,6 +95,7 @@ private Q_SLOTS:
   void vectorIsSharpAfterAZoom();
   void zoomKeepsThePointUnderThePointer();
   void changedImageShowsAgain();
+  void nextImageDropsTheOldOneAtOnce();
   void smallImageFitsAtMost800Percent();
   void deepImageOverTheLimitSaysSo();
   void refreshKeepsTheTurnOfTheImage();
@@ -263,6 +265,42 @@ void tst_ImageView::changedImageShowsAgain() {
   app.workspace().refresh();
 
   QTRY_COMPARE(colorAtCenterOf(window, image), QColor(Qt::blue).toRgb());
+}
+
+// While the next image read its header, the view kept the URL and the size of
+// the image before.
+void tst_ImageView::nextImageDropsTheOldOneAtOnce() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(
+      filled({40, 40}, Qt::red).save(data.filePath(*repository, u"a.png"_s)));
+  QVERIFY(
+      filled({20, 10}, Qt::blue).save(data.filePath(*repository, u"b.png"_s)));
+  App app(data);
+  QQuickWindow *window = openImage(app, u"a.png"_s);
+  QVERIFY(window);
+  QVERIFY(readyImage(window));
+  const auto *file = window->findChild<ImageFile *>();
+  QVERIFY(file);
+  QTRY_COMPARE(file->size(), QSize(40, 40));
+  QUrl urlAtTheChange;
+  QSize sizeAtTheChange;
+  const QObject receiver;
+  // After the connection of the image file, so it runs after its read().
+  QObject::connect(&app.workspace(), &Workspace::documentChanged, &receiver,
+                   [file, &urlAtTheChange, &sizeAtTheChange] {
+                     urlAtTheChange = file->url();
+                     sizeAtTheChange = file->size();
+                   });
+
+  app.workspace().setDocumentPath(u"b.png"_s);
+
+  QTRY_COMPARE(app.workspace().documentPath(), u"b.png"_s);
+  QCOMPARE(urlAtTheChange, QUrl());
+  QCOMPARE(sizeAtTheChange, QSize());
+  QTRY_COMPARE(file->size(), QSize(20, 10));
 }
 
 void tst_ImageView::smallImageFitsAtMost800Percent() {
