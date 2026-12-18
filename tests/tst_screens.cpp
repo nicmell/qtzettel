@@ -1331,7 +1331,8 @@ constexpr std::array screens{
                            screen.window->findChild<CsvSession *>();
                        return session != nullptr &&
                               session->path() == u"empty.csv"_s &&
-                              shows(screen, u"csvFormatBar"_s);
+                              shows(screen, u"csvFormatBar"_s) &&
+                              !shows(screen, u"csvErrorBanner"_s);
                      });
                    }},
     ScreenSpec{.name = "table-info",
