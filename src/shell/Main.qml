@@ -132,6 +132,7 @@ ApplicationWindow {
             Layout.fillWidth: window.compact
             Layout.fillHeight: true
             onMenuRequested: shell.sidebarOpen = true
+            onDocumentEntered: documentPane.takeFocus()
             onFailed: message => window.report(message)
             onNotified: message => window.notify(message)
             onSearchShown: {

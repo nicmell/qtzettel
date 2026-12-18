@@ -9,7 +9,7 @@ import QtZettel.Base
 // The grid of the open table, with the titles of the columns and the numbers
 // of the rows. It tells the view what the user does, and the view calls the
 // session.
-Item {
+FocusScope {
     id: grid
 
     required property CsvSession session

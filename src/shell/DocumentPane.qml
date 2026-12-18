@@ -72,6 +72,12 @@ Page {
         openDocument.leave();
     }
 
+    // NFR-11: the view of the document takes the keys, also the view of a
+    // document that is still to load.
+    function takeFocus() {
+        viewLoader.forceActiveFocus();
+    }
+
     function loadView() {
         if (viewLoader.source === openDocument.view && viewLoader.status === Loader.Ready)
             return;
@@ -80,7 +86,8 @@ Page {
         } else {
             viewLoader.setSource(openDocument.view, {
                 workspace: pane.workspace,
-                configuration: pane.configuration
+                configuration: pane.configuration,
+                focus: true
             });
         }
         pane.panels = viewLoader.status === Loader.Ready ? openDocument.panels : [];

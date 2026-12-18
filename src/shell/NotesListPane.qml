@@ -25,6 +25,8 @@ Page {
     signal notified(message: string)
     // A request of another part shows the search.
     signal searchShown
+    // NFR-11: the keys opened a document of the list. Its view takes the keys.
+    signal documentEntered
 
     // A click opens a row, and toggles it during a selection. The keys of the
     // list then act on that row.
@@ -35,6 +37,14 @@ Page {
             notes.toggleSelected(row);
         else
             notes.open(row);
+    }
+
+    // The Return key on `row`.
+    function enter(row: int) {
+        const opens = !pane.selecting && row >= 0 && !notes.isFolderAt(row);
+        pane.activate(row);
+        if (opens)
+            pane.documentEntered();
     }
 
     function openRowMenu(row: int, isNote: bool, pinned: bool, bookmarked: bool) {
@@ -379,8 +389,8 @@ Page {
             if (list.verticalOvershoot < -pane.pullDistance)
                 notes.refresh();
         }
-        Keys.onReturnPressed: pane.activate(list.currentIndex)
-        Keys.onEnterPressed: pane.activate(list.currentIndex)
+        Keys.onReturnPressed: pane.enter(list.currentIndex)
+        Keys.onEnterPressed: pane.enter(list.currentIndex)
         Keys.onDeletePressed: pane.deleteTargets()
         Keys.onPressed: event => {
             if (event.key === Qt.Key_Backspace) {

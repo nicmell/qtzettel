@@ -3,6 +3,9 @@
 #include "apppaths.h"
 #include "appwindow.h"
 #include "editoractions.h"
+#ifdef QTZETTEL_FORMAT_CSV
+#include "csvsession.h"
+#endif
 #ifdef QTZETTEL_FAKE_FORMAT
 #include "fakeformat.h"
 #endif
@@ -84,6 +87,29 @@
 using namespace Qt::StringLiterals;
 
 namespace {
+
+// The objectName of the item with the active focus of `window`, or of the
+// nearest named item above it.
+QString focusName(const QQuickWindow *window) {
+  for (const QQuickItem *item = window->activeFocusItem(); item != nullptr;
+       item = item->parentItem()) {
+    if (!item->objectName().isEmpty()) {
+      return item->objectName();
+    }
+  }
+  return {};
+}
+
+// True when the active focus of `window` is in the item `name`.
+bool focusIsIn(const QQuickWindow *window, const QString &name) {
+  for (const QQuickItem *item = window->activeFocusItem(); item != nullptr;
+       item = item->parentItem()) {
+    if (item->objectName() == name) {
+      return true;
+    }
+  }
+  return false;
+}
 
 // The delegate of row `index` of the view `list`, once the view made it, or
 // null. A view makes its delegates when it lays out, after a change of its
@@ -481,6 +507,7 @@ private Q_SLOTS:
   void importedPdfIsInTheSearch();
   void linkGoesToItsPage();
   void searchResultOpensAtItsMatch();
+  void returnOnATableGivesItTheKeys();
 
 private:
   GitLibrary m_gitLibrary;
@@ -3640,6 +3667,45 @@ void tst_App::searchResultOpensAtItsMatch() {
   QTRY_VERIFY(findField() != nullptr);
   QTRY_COMPARE(findField()->property("text").toString(), u"bottom"_s);
   QTRY_COMPARE(pdfPageOf(window), 2);
+}
+
+// NFR-11
+void tst_App::returnOnATableGivesItTheKeys() {
+#ifndef QTZETTEL_FORMAT_CSV
+  QSKIP("The option QTZETTEL_FORMAT_CSV is off");
+#else
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "# A\n", thursdayMorning()));
+  QVERIFY(data.put(*repository, u"data.csv"_s, "a,b\n1,2\n3,4\n",
+                   thursdayMorning()));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *list = window->findChild<QQuickItem *>(u"noteList"_s);
+  QVERIFY(list);
+  QTRY_COMPARE(list->property("count").toInt(), 2);
+  const auto *notes = list->property("model").value<NoteListModel *>();
+  QVERIFY(notes);
+  QVERIFY(list->setProperty("currentIndex", notes->rowOf(u"data.csv"_s)));
+  list->forceActiveFocus();
+
+  QTest::keyClick(window, Qt::Key_Return);
+
+  QTRY_COMPARE(app.workspace().documentPath(), u"data.csv"_s);
+  QTRY_VERIFY2(focusIsIn(window, u"csvTable"_s), qPrintable(focusName(window)));
+  const auto *session = window->findChild<CsvSession *>();
+  QVERIFY(session);
+  const auto *table = window->findChild<QQuickItem *>(u"csvTable"_s);
+  QVERIFY(table);
+  QTRY_COMPARE(table->property("rows").toInt(), 2);
+  QTest::keyClick(window, Qt::Key_Down);
+  QTRY_VERIFY(session->hasCurrent());
+  QCOMPARE(app.workspace().documentPath(), u"data.csv"_s);
+#endif
 }
 
 QTEST_MAIN(tst_App)
