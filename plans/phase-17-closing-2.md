@@ -12,8 +12,11 @@ These are steps 53 to 56 of version 2.
 - Phases 11 to 16 are merged. The branch `phase-17-closing-2` starts from `main`, in the lane `lane-b`.
 - Decisions that apply: D16 and D22 to D40.
 - Read the reports of phases 13 to 16 (`gh pr view <n>`). They hold the first measures, the object names
-  and the open points.
+  and the open points. The pull requests are #25 (phase 11), #28 (12), #26 (13), #29 (14), #30 (15) and
+  #31 (16).
 - This phase builds no new function. A defect that needs more than one commit goes to the lead first.
+- The lead corrected this plan against the code at 1560131 and the reports. The sections "At 1560131" hold
+  what the code has now.
 
 ## Requirements
 
@@ -44,6 +47,27 @@ there: 360 × 640 with the touch size in both schemes, 800 × 600, and 1280 × 8
 | `noItemIsWiderThanTheWindowAt360` (more rows) | The format bar or the PDF bar is cut on a phone |
 | `dialogsAreSheetsUnder600` (more rows) | The password or "Convert…" opens as a small window on a phone |
 | `eachScreenLoadsWithNoWarning` (more rows) | A binding fails in one scheme only |
+| `documentBarFitsAtEachLook` (more rows) | The bar of a document leaves less than 96 px for its title, also with the touch size at 800 and 1280 px |
+
+### At 1560131
+
+- The screens of `tst_screens` that the table above names: `list`, `list-compact`, `new-menu`, `sidebar`,
+  `import-question`, `sync`, `sync-log`, `sync-stopped`, `note-info`, `table`, `table-open-cell`, `table-error`,
+  `table-format`, `table-convert`, `table-over-the-limit`, `image`, `image-over-the-limit`, `pdf`, `pdf-find`,
+  `pdf-outline`, `pdf-pages`, `pdf-password`, `pdf-link` and `pdf-broken`.
+- The states of the table that have no screen yet: the list with a file of each format, a long file name, the
+  menu of a row and a drop on a folder; the result of an import and a refused folder; "No file has the name
+  data.csv"; the text of the server after a refused push; the empty table; a PDF page with a rotation in the
+  file, dark pages, 10,000 matches, loading and unsupported; an image that is animated, vector, rotated, zoomed
+  or broken; the information of each format.
+- "Reading 12 files…" is the line `readingLine` of the sidebar, not a part of the list.
+- "Unsupported" is the state `PdfFile.Unsupported`: Qt PDF gives `UnsupportedSecurityScheme`. If no tool on
+  the machine makes such a file, the report says so.
+- `documentBarFitsAtEachLook` has two looks of its own with the touch size, at 800 and 1280 px: Android uses
+  the touch size at each width. Since 3689b6f, the bar folds its actions into "More" when they leave less than
+  96 px for the title (`DocumentPane.folded`).
+- `scrollsSideways` holds `codeFlickable`, `tableFlickable`, `editorToolbar`, `breadcrumb` and `searchChips`.
+  Add a name only for an item that reaches past the window in a test.
 
 Then look at each image by eye, with the save of `QTZETTEL_SHOTS`. The grid, the PDF pages and a zoomed image scroll
 sideways on purpose: add their object names to `scrollsSideways`.
@@ -69,6 +93,19 @@ it.
 
 A defect that needs StorageKit or QtUiLib goes to their repository first, as `CLAUDE.md` says.
 
+### At 1560131
+
+- `cmake/ApkContentsCheck.cmake` reads the APK in the tests `app-apk-has-image-plugins` (`qwebp` and `qtiff`)
+  and `app-apk-has-qt-pdf` (`libQt6Pdf`). The APK of 1560131 also holds `qjpeg`, `qgif` and `qsvg`, which no
+  check names: add them to `app-apk-has-image-plugins`.
+- The APK holds `libQt6Pdf` also with the PDF format off, because the image plugin `qpdf` of Qt links it. So
+  `app-apk-has-qt-pdf` cannot fail while that plugin is in the APK. The image format takes only its own list
+  of file types, so it does not open PDF files.
+- The device tests of phase 16 pass 56 of 56 on the emulator `Pixel_8a`, which starts with `-memory 2048`.
+- The lead does the checks by hand of item 3 with `adb`, because the emulator serves one lane at a time. The
+  coder makes the files that they need: a PDF of 100 MB, a JPEG of 100 megapixels, a WebP and a TIFF file,
+  with the tools of the repository (`tests/data/pdf/make-pdfs.py`, Qt), not with a new package.
+
 ## Step 55: measures, licenses and documentation
 
 Measures with `bench_core` in `build-release/`, in the section "Measures" of README.md:
@@ -86,6 +123,28 @@ Measures with `bench_core` in `build-release/`, in the section "Measures" of REA
 
 If a measure misses its target, find the cause with a profile. Then report the cost of the fix before
 you do it.
+
+### At 1560131
+
+- `bench_core` measures with the arguments `large`, `import`, `csv` and `pdf`, and with no argument the
+  notes of version 1. It has no measure of an image, no merge of CSV files, and no repository with notes,
+  tables and PDF files together. Add these three to `bench_core`, in the form of the others.
+- Phase 13 measured the merge of 100,000 rows with one change on each side outside `bench_core`: 175 ms
+  median and 200 MB peak, with `-O2` (PR #26).
+- Phase 15 measured the CSV table: open to the first cells 120 to 145 ms, an edit with its save 17 to 22 ms,
+  the memory of the model with the table 25 MB. After 20 added columns the memory is 426 MB, over the 200 MB
+  of plan 15. The cause: the large-block cache of the macOS allocator keeps the freed text of each column
+  command, and with `MallocLargeCache=0` the same run holds 64.5 MB. The report gives this miss and its cost.
+- Phase 16 measured, with nothing else on the machine: the first page of a PDF of 500 pages 31 to 32 ms, the
+  find 1.40 to 1.42 s, the text for the index 1.41 s, 100 PDF files of 100 pages 28.1 to 28.2 s.
+- The size of the app on macOS, Release: 26.4 MB with the PDF format off, 28.1 MB with it on, and
+  `QtPdf.framework` adds 7.2 MB at a deploy. The workflow `android` makes a Debug APK of 137 MB. Measure a
+  Release APK if a configure of `build-android` with `CMAKE_BUILD_TYPE=Release` in another folder makes one;
+  else give the Debug size and say so.
+- The SBOM files are `qtpdf-6.140.0.spdx.json` (the file name says 6.140.0, not 6.12.0),
+  `qtwebengine-chromium-pdf-6.140.0.spdx.json` and `qtimageformats-6.12.0.spdx.json`.
+- README.md already names `qpdf-reader`, its license and its files, in the section "PDF". The tables of
+  licenses of README.md and of `plans/README.md` need the rows of Qt PDF and Qt Image Formats.
 
 Licenses, in the table of `plans/README.md` and in README.md:
 
@@ -152,7 +211,11 @@ The tests, at least:
 | 15 | Phase 16 | A PDF is open on one device, and the other one replaces it. After the sync, the page stays |
 
 Add the items under "By hand" in the reports of phases 11 to 16 (`gh pr view <n>`), and the ones of
-`notes-for-later-phases.md` that name the real GitHub.
+`notes-for-later-phases.md` that name the real GitHub. The lead adds these from its notes of phase 14:
+
+- A drag of a photo from Photos into the app, and a drop of a file from Finder, which must copy the file and
+  not move it. They need a session with a window, not a GitHub account.
+- The checklist of PR #19 of version 1, with a real token.
 
 Then compare each step with the app, up to the point that needs the account: the labels, the buttons and the order. A
 step that names a button that does not exist costs the owner more than a missing test.
@@ -161,7 +224,9 @@ step that names a button that does not exist costs the owner more than a missing
 
 Read the list in the project memory `notes-for-later-phases.md` and in the reports of phases 11 to 16. For
 each item, do one of these in the report: fixed here with its commit, or open with its reason. Do not
-fix an item that needs more than one hour.
+fix an item that needs more than one hour. The file is
+`/Users/nick/.claude/projects/-Users-nick-Projects-QtZettel/memory/notes-for-later-phases.md`. Read it, and do
+not write it: the lead keeps it.
 
 ## Report back
 
