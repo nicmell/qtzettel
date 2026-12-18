@@ -678,10 +678,15 @@ bool findInLetters(Screen screen, const Fixture &fixture) {
   const auto *finder = named<QObject>(screen, u"pdfFinder"_s);
   return view != nullptr && field != nullptr && finder != nullptr &&
          QMetaObject::invokeMethod(view, "openFind") &&
-         field->setProperty("text", u"a"_s) && QTest::qWaitFor([finder] {
-           return finder->property("count").toInt() > 0 &&
-                  !finder->property("running").toBool();
-         });
+         field->setProperty("text", u"a"_s) &&
+         // In the gate, under the load of the other tests, this find took
+         // more than the 5 s of qWaitFor.
+         QTest::qWaitFor(
+             [finder] {
+               return finder->property("count").toInt() > 0 &&
+                      !finder->property("running").toBool();
+             },
+             30'000);
 }
 
 // The state of the open PDF file, as PdfFile::State.

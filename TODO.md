@@ -91,7 +91,7 @@ starts.
   - [x] Step 51: find, panels and last position
   - [x] Step 52: text in the search, and links to a page
 - [ ] Phase 17: closing of version 2 (`plans/phase-17-closing-2.md`)
-  - [ ] Step 53: small screens
+  - [x] Step 53: small screens
   - [ ] Step 54: Android
   - [ ] Step 55: measures, licenses and documentation
   - [ ] Step 56: the list of the tests by hand of the owner, with a real GitHub account
