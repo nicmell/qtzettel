@@ -7,7 +7,9 @@ expect. If it gives another result, write down what the test names under "Write 
 The tests of version 1 come first. The tests of version 2 need a sync that works, so do them only after tests 1 and 3
 pass. A test that needs the one before it says so. Each test names the phase that built the function.
 
-The steps use the labels that the app shows at the commit of step 56 of phase 17.
+The steps use the labels that the app shows at the commit of step 56 of phase 17. The button "New" of the list opens
+the dialog of a new note. To open its menu, with "New note", "New table", "New folder" and "Import files…", press and
+hold "New", or click it with the right button. The steps call this "the menu of "New"".
 
 ## Preparation
 
@@ -34,9 +36,9 @@ Test 16 needs one more private repository, such as `qtzettel-large`. Its sync st
 
 ### The tokens
 
-The app uses a personal access token of GitHub. It has no other sign-in. Settings, "GitHub", "Account and personal
-access token" opens the page of the token. Its button "Open the token page of GitHub" opens
-`https://github.com/settings/tokens`.
+The app uses a personal access token of GitHub. It has no other sign-in. In "Settings", the button "Open" beside
+"Account and personal access token" opens the page "GitHub" of the app. Its button "Open the token page of GitHub"
+opens `https://github.com/settings/tokens`.
 
 Make these tokens. Give each one an end date of 7 days, so that a token that you forget ends soon.
 
@@ -50,7 +52,7 @@ Make these tokens. Give each one an end date of 7 days, so that a token that you
 
 ### The second device
 
-Tests 13 to 17 need two devices that sync with one remote. Use one of these:
+Tests 13, 14, 15 and 17 need two devices that sync with one remote. Use one of these:
 
 - A second repository in the same app: "Repositories", "New repository", "Kind" "Git clone", then "Choose from
   GitHub", and clone the test repository again. The clone gets the next free title, such as `qtzettel-test 2`. Switch
@@ -65,8 +67,8 @@ sure that the device that you choose syncs against a local remote:
 1. Make a local bare repository: `git init --bare /tmp/qtzettel-remote.git`.
 2. On the Mac, make a repository in the app. Open "Sync", and type `file:///tmp/qtzettel-remote.git` in "Remote URL".
    Press "Connect to a Git remote".
-3. Clone the same URL on the second device: "Repositories", "New repository", "Kind" "Git clone", "Save", and the URL in
-   "Clone a Git repository".
+3. Clone the same URL on the second device: "Repositories", "New repository", "Kind" "Git clone", a title, "Save", and
+   the URL in "Clone a Git repository". "Save" stays off until the title has text.
 4. Change a note on each device, and press "Sync now" on each one, twice. Both devices show both changes.
 
 ### If a test fails
@@ -80,7 +82,7 @@ the function. Write down both results. The tests of version 2 that use a table, 
 1. Revoke tokens A, B and C on `https://github.com/settings/tokens`.
 2. Delete the test repositories on github.com: `qtzettel-test`, `qtzettel-large`, and each repository that the tests
    made, such as the ones of tests 4 and 6.
-3. In the app, sign out: Settings, "GitHub", "Sign out".
+3. In the app, sign out: "Settings", "Open" beside "Account and personal access token", "Sign out".
 4. Remove the test repositories from the app, or remove the data folder of the app.
 
 ## Version 1
@@ -111,8 +113,8 @@ the function. Write down both results. The tests of version 2 that use a table, 
   Write down: each sync that fails with that message, with the step of the test.
 
 - [ ] 3. Phase 8: sign in, list, clone and sync.
-  1. Settings, "GitHub", "Account and personal access token". Press "Open the token page of GitHub": the browser shows
-     the token page.
+  1. In "Settings", press "Open" beside "Account and personal access token". Press "Open the token page of GitHub":
+     the browser shows the token page.
   2. Paste token A, and press "Sign in".
   3. "Repositories", "New repository", "Kind" "Git clone", "Choose from GitHub".
   4. Type a part of the name of `qtzettel-test` in "Filter".
@@ -140,7 +142,7 @@ the function. Write down both results. The tests of version 2 that use a table, 
   Write down: the message of a failed step, and whether the repository on github.com is private.
 
 - [ ] 5. Phase 8: sign out. Needs test 3.
-  1. Settings, "GitHub", "Account and personal access token", "Sign out".
+  1. In "Settings", press "Open" beside "Account and personal access token", then "Sign out".
   2. Open the repository of test 3, and press "Sync now".
 
   Expect: the sync fails, and the "Sync" page shows the button "Sign in to GitHub".
@@ -182,8 +184,10 @@ the function. Write down both results. The tests of version 2 that use a table, 
   Write down: the text after "Sync failed:", if any. Rename the repository back after the test.
 
 - [ ] 9. Phase 9: SSH with a key of the key manager.
-  1. Settings, "SSH", "Keys and known hosts". Press "Generate a key", type a name, and press "Generate".
-  2. Press "Copy" on the new key, and add the public key to your account on github.com, in "SSH and GPG keys".
+  1. In "Settings", press "Open" beside "Keys and known hosts". Press "Generate a key", type a name, and press
+     "Generate".
+  2. Click the row of the new key: a dialog shows its public key. Press "Copy", and add the public key to your account
+     on github.com, in "SSH and GPG keys".
   3. Make a repository with "Kind" "Private". Open "Sync", and type the SSH URL of `qtzettel-test`, such as
      `git@github.com:<login>/qtzettel-test.git`, in "Remote URL".
   4. In "SSH key", choose the key of step 1, and press "Connect to a Git remote".
@@ -218,7 +222,7 @@ the function. Write down both results. The tests of version 2 that use a table, 
 ## Version 2
 
 - [ ] 13. Phase 13: two rows next to each other in a CSV file. Needs the second device.
-  1. On the first device, make a table: "New", "New table". Add three rows, and sync both devices.
+  1. On the first device, make a table: the menu of "New", "New table". Add three rows, and sync both devices.
   2. Turn off the network of both devices, or do not sync.
   3. On the first device, change row 2. On the second device, change row 3.
   4. Sync the first device, then the second one, then the first one again.
@@ -232,23 +236,26 @@ the function. Write down both results. The tests of version 2 that use a table, 
      device.
   2. Sync the first device, then the second one, then the first one again.
 
-  Expect: each device keeps its table with the local value, and has a copy of the other table with a name such as
-  `data (conflict 2026-12-18 101500).csv`. The copy is on both devices.
+  Expect: the merge runs on the second device, which keeps its own table under the name. The table of the first
+  device goes to a copy with a name such as `data (conflict 2026-12-18 101500).csv`. The last sync brings both files
+  to the first device. So both devices have the table of the second device under the name, and the table of the first
+  device in the copy.
 
   Write down: the files of the folder on each device.
 
 - [ ] 15. Phase 14: two images with one name. Needs the second device.
-  1. On the first device, import an image with "New", "Import files…". On the second device, import another image
-     with the same file name.
+  1. On the first device, import an image with the menu of "New", "Import files…". On the second device, import
+     another image with the same file name.
   2. Sync the first device, then the second one, then the first one again.
 
-  Expect: both images are on both devices. Each device keeps its own image under the name, and has the other image
-  under a name such as `photo (conflict 2026-12-18 101500).jpg`.
+  Expect: the merge runs on the second device, which keeps its own image under the name. The image of the first device
+  goes to a copy with a name such as `photo (conflict 2026-12-18 101500).jpg`. So both devices have the image of the
+  second device under the name, and the image of the first device in the copy.
 
   Write down: the files of the folder on each device.
 
 - [ ] 16. Phase 14: large files. Use `qtzettel-large` and its own clone. Do this test last: its sync stops for good.
-  1. Import a file of 60 MB with "New", "Import files…", and press "Sync now".
+  1. Import a file of 60 MB with the menu of "New", "Import files…", and press "Sync now".
   2. Import a file over 100 MiB. The app asks "Import large files?". Press "Import all".
   3. Press "Sync now", one time.
 
@@ -286,7 +293,7 @@ the function. Write down both results. The tests of version 2 that use a table, 
   Write down: the phone, the Android version, and how each image looks.
 
 - [ ] 20. Phase 14: import from a cloud provider on Android.
-  1. In the list, press "New", "Import files…".
+  1. In the list, open the menu of "New", and press "Import files…".
   2. In the picker of Android, choose a file of a cloud provider, such as Google Drive.
 
   Expect: the app shows "Imported <name>.", and the file opens.
@@ -299,7 +306,7 @@ the function. Write down both results. The tests of version 2 that use a table, 
   2. Open "Settings", and press Back: the page before shows.
   3. Open a folder, and press Back: the folder above shows.
   4. Open the sidebar, and press Back: it closes.
-  5. Open a dialog, such as "New folder", and press Back: it closes.
+  5. Open a dialog, such as "New folder" of the menu of "New", and press Back: it closes.
   6. In a note, type `[[` to open the link picker, and press Back: it closes.
   7. Turn on "Focus mode" in the editor, and press Back.
   8. Hold Back.
@@ -333,7 +340,7 @@ the function. Write down both results. The tests of version 2 that use a table, 
   Write down: whether the original stays, and the name of the copy.
 
 - [ ] 24. Phase 14: a HEIC photo of an iPhone.
-  1. Import a HEIC photo with "New", "Import files…", on macOS and on Android.
+  1. Import a HEIC photo with the menu of "New", "Import files…", on macOS and on Android.
 
   Expect: on macOS, the photo opens. On Android, the image readers have no HEIC, so the file has no format. The
   import says "A file of a type with no format shows in the list only with the switch "Files of other types" of the
