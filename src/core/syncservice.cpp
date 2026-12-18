@@ -4,6 +4,7 @@
 #include "githubclient.h"
 #include "keymanager.h"
 
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -107,6 +108,23 @@ QStringList linesOf(const QString &path) {
     return {};
   }
   return QString::fromUtf8(file.readAll()).split(u'\n', Qt::SkipEmptyParts);
+}
+
+// The entries of the log in `lines`. A line that starts with no time goes on
+// the entry before it: the text of a server after a failure.
+QStringList entriesOf(const QStringList &lines) {
+  QStringList entries;
+  entries.reserve(lines.size());
+  for (const QString &line : lines) {
+    if (entries.isEmpty() ||
+        QDateTime::fromString(line.section(u'\t', 0, 0), Qt::ISODate)
+            .isValid()) {
+      entries.append(line);
+    } else {
+      entries.last() += u'\n' + line;
+    }
+  }
+  return entries;
 }
 
 // What a sync thread does.
@@ -267,10 +285,11 @@ QString SyncService::error(QUuid repository) const {
 
 QStringList SyncService::logLines(QUuid repository) const {
   const QDir data(m_context.dataFolder);
-  QStringList lines = linesOf(data.filePath(AppPaths::oldLog(repository))) +
-                      linesOf(data.filePath(AppPaths::log(repository)));
-  std::ranges::reverse(lines);
-  return lines;
+  QStringList entries =
+      entriesOf(linesOf(data.filePath(AppPaths::oldLog(repository))) +
+                linesOf(data.filePath(AppPaths::log(repository))));
+  std::ranges::reverse(entries);
+  return entries;
 }
 
 bool SyncService::allows(const Slot &slot, SyncTrigger trigger) {

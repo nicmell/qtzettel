@@ -99,6 +99,9 @@ public:
   [[nodiscard]] const QList<HostKey> &questions() const { return m_questions; }
   [[nodiscard]] SyncState state() const { return m_service.state(m_id); }
   [[nodiscard]] QString syncError() const { return m_service.error(m_id); }
+  [[nodiscard]] QStringList logLines() const {
+    return m_service.logLines(m_id);
+  }
   [[nodiscard]] QString repositoryPath() const {
     return QDir(m_data.path()).filePath(AppPaths::repository(m_id));
   }
@@ -534,6 +537,11 @@ void tst_SshTransport::refusedPushShowsTheTextOfTheServer() {
                "size limit"_s),
            qPrintable(sync.syncError()));
   QCOMPARE(contentOf(runs), "run\n");
+  // The log has the text of the server in the entry of the failure, in its
+  // order.
+  QVERIFY2(
+      sync.logLines().constFirst().endsWith(u"\tfailed\t"_s + sync.syncError()),
+      qPrintable(sync.logLines().join(u'\n')));
 }
 
 QTEST_GUILESS_MAIN(tst_SshTransport)
