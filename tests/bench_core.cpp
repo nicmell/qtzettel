@@ -498,7 +498,7 @@ std::optional<task_vm_info_data_t> vmInfo() {
 #endif
 
 // The memory of the process that the system counts, in bytes, or 0.
-double footprint() {
+[[maybe_unused]] double footprint() {
 #ifdef Q_OS_MACOS
   const auto info = vmInfo();
   return info ? static_cast<double>(info->phys_footprint) : 0;
@@ -508,7 +508,7 @@ double footprint() {
 }
 
 // The largest footprint() since the start of the process, or 0.
-double peakFootprint() {
+[[maybe_unused]] double peakFootprint() {
 #ifdef Q_OS_MACOS
   const auto info = vmInfo();
   return info ? static_cast<double>(info->ledger_phys_footprint_peak) : 0;
@@ -517,7 +517,7 @@ double peakFootprint() {
 #endif
 }
 
-QString mebibytes(double bytes) {
+[[maybe_unused]] QString mebibytes(double bytes) {
   return u"%1 MB"_s.arg(bytes / mebibyte, 0, 'f', 1);
 }
 
@@ -1023,10 +1023,10 @@ bool measurePdf(BenchWords &words) {
                    lastWord, papers) &&
          measurePdfView(book, lastWord);
 }
-#endif
 
 constexpr int mixedPapers = 100;
 constexpr auto mixedLastWord = "quokkaend";
+#endif
 
 // 10,000 notes, 500 tables of 200 rows × 8 columns and 100 PDF files of 100
 // pages, with `mixedLastWord` on the last page of each PDF file.

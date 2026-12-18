@@ -853,7 +853,7 @@ bool importOutside(Screen screen, const Fixture &fixture, const QString &name) {
 
 // Activates a link of the open note to the table `target`, which is not
 // there.
-bool followMissingLink(Screen screen, const QString &target) {
+[[maybe_unused]] bool followMissingLink(Screen screen, const QString &target) {
   if (!openDialect(screen)) {
     return false;
   }
