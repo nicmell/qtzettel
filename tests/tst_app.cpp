@@ -537,6 +537,7 @@ private Q_SLOTS:
   void tapOnARowAt360GivesTheViewTheKeys();
   void equalKeyZoomsTheNoteIn();
   void backKeyGoesBackOneStepAt360();
+  void returnOnAFileOfAnotherTypeKeepsTheKeysInTheList();
 
 private:
   GitLibrary m_gitLibrary;
@@ -3861,6 +3862,37 @@ void tst_App::backKeyGoesBackOneStepAt360() {
   // The root lets Android leave.
   QTRY_VERIFY(!pages->property("busy").toBool());
   QVERIFY(!pressBack(window));
+}
+
+// NFR-11
+void tst_App::returnOnAFileOfAnotherTypeKeepsTheKeysInTheList() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "# A\n", thursdayMorning()));
+  QVERIFY(data.put(*repository, u"data.xyz"_s, "x", thursdayMorning()));
+  UrlCatcher catcher;
+  QDesktopServices::setUrlHandler(u"file"_s, &catcher, "open");
+  const auto unset =
+      qScopeGuard([] { QDesktopServices::unsetUrlHandler(u"file"_s); });
+  App app(data);
+  app.configuration().setShowsOtherFiles(true);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *list = window->findChild<QQuickItem *>(u"noteList"_s);
+  QVERIFY(list);
+  QTRY_COMPARE(list->property("count").toInt(), 2);
+  const auto *notes = list->property("model").value<NoteListModel *>();
+  QVERIFY(notes);
+  QVERIFY(list->setProperty("currentIndex", notes->rowOf(u"data.xyz"_s)));
+  list->forceActiveFocus();
+
+  QTest::keyClick(window, Qt::Key_Return);
+
+  QTRY_COMPARE(catcher.urls().size(), 1);
+  QVERIFY2(focusIsIn(window, u"noteList"_s), qPrintable(focusName(window)));
 }
 
 QTEST_MAIN(tst_App)

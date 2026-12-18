@@ -16,6 +16,9 @@ Page {
     required property bool showsMenuButton
     readonly property bool narrow: pane.Window.width < 600
     readonly property bool selecting: notes.selectionCount > 0
+    // The row that Return opened, until the next document opens. A file of
+    // another type opens in another app, and leaves the keys in the list.
+    property string enteredPath
     readonly property MapTokens maps: Theme.maps as MapTokens
     // The drag past the top of the list that refreshes it.
     readonly property real pullDistance: pane.maps.size.control.controlHeightXL
@@ -41,10 +44,12 @@ Page {
 
     // The Return key on `row`.
     function enter(row: int) {
-        const opens = !pane.selecting && row >= 0 && !notes.isFolderAt(row);
+        const path = !pane.selecting && row >= 0 && !notes.isFolderAt(row) ? notes.pathAt(row) : "";
         pane.activate(row);
-        if (opens)
+        if (path !== "" && pane.workspace.documentPath === path)
             pane.documentEntered();
+        else
+            pane.enteredPath = path;
     }
 
     function openRowMenu(row: int, isNote: bool, pinned: bool, bookmarked: bool) {
@@ -330,6 +335,17 @@ Page {
                 onSearchButtonPressed: search.start()
                 Keys.onEscapePressed: search.close()
             }
+        }
+    }
+
+    Connections {
+        target: pane.workspace
+
+        function onDocumentPathChanged() {
+            if (pane.enteredPath !== "" && pane.workspace.documentPath === pane.enteredPath)
+                pane.documentEntered();
+            if (pane.workspace.documentPath !== "")
+                pane.enteredPath = "";
         }
     }
 
