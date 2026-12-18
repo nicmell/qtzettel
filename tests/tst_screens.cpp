@@ -786,6 +786,7 @@ bool showNewFiles(Screen screen, const Fixture &fixture, const QString &folder,
       Q_ARG(int, notes->rowOf(files.constLast().first)), Q_ARG(int, 4));
 }
 
+#ifdef QTZETTEL_FORMAT_IMAGE
 QByteArray pngOf(QSize size, const QColor &color) {
   QImage image(size, QImage::Format_RGB32);
   image.fill(color);
@@ -810,6 +811,7 @@ constexpr QByteArrayView dotsGif(
     "\x21\xf9\x04\x00\x0a\x00\x00\x00\x2c\x00\x00\x00\x00\x02\x00\x02\x00\x00"
     "\x02\x04\x0c\xc3\x30\x05\x00\x3b",
     89);
+#endif
 
 // The list under a drag of a file of the user over its first folder row.
 bool dragOverFolder(Screen screen, const Fixture &fixture) {
