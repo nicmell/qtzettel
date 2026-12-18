@@ -54,6 +54,7 @@
 #include <QQuickWindow>
 #include <QRegularExpression>
 #include <QSize>
+#include <QSizeF>
 #include <QString>
 #include <QStringList>
 #include <QTemporaryDir>
@@ -1581,6 +1582,7 @@ private Q_SLOTS:
   void dialogsAreSheetsUnder600_data();
   void dialogsAreSheetsUnder600();
   void taskBoxStaysBetweenTheColumnAndItsText();
+  void syncStatusStaysBesideTheSyncButton();
   void documentBarFitsAtEachLook_data();
   void documentBarFitsAtEachLook();
   void saveShots_data();
@@ -1766,6 +1768,35 @@ void tst_Screens::taskBoxStaysBetweenTheColumnAndItsText() {
     QCOMPARE_GE(sceneRect(box).left(), column);
     QCOMPARE_LE(sceneRect(box).right(), sceneRect(text).left());
   }
+}
+
+// After a refused push, the status of the sidebar, with the text of the
+// server, stays out of the button "Sync now".
+void tst_Screens::syncStatusStaysBesideTheSyncButton() {
+  const auto *const refused =
+      std::ranges::find_if(screens, [](const ScreenSpec &spec) {
+        return qstrcmp(spec.name, "sync-refused") == 0;
+      });
+  const Fixture fixture(Remote::Declining);
+  QVERIFY(fixture.isValid());
+  App app(fixture.data());
+  // 1280-light: the sidebar is a column.
+  QQuickWindow *window = showScreen(app, fixture, *refused, looks.at(3));
+  QVERIFY(window);
+  const auto *status = window->findChild<QQuickItem *>(u"syncStatusLine"_s);
+  const auto *button = window->findChild<QQuickItem *>(u"syncButton"_s);
+  QVERIFY(status);
+  QVERIFY(button);
+
+  const QRectF text(sceneRect(status).topLeft(),
+                    QSizeF(status->property("contentWidth").toReal(),
+                           status->property("contentHeight").toReal()));
+
+  QVERIFY2(!text.intersects(sceneRect(button)),
+           qPrintable(u"text %1 %2 %3 %4"_s.arg(text.left())
+                          .arg(text.top())
+                          .arg(text.right())
+                          .arg(text.bottom())));
 }
 
 void tst_Screens::saveShots_data() {

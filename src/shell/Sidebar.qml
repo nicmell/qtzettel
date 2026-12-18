@@ -293,6 +293,7 @@ Item {
                 variant: Label.BodySmall
                 text: sidebar.sync.status
                 textFormat: Text.PlainText
+                maximumLineCount: 1
                 elide: Text.ElideRight
                 color: sidebar.maps.colors.text.colorTextSecondary
                 Layout.fillWidth: true
