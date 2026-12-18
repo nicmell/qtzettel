@@ -19,6 +19,7 @@
 #include <QDirIterator>
 #include <QFile>
 #include <QFileDevice>
+#include <QFileInfo>
 #include <QFuture>
 #include <QMetaObject>
 #include <QPromise>
@@ -423,6 +424,7 @@ private Q_SLOTS:
   void blockedRepositoryWaitsForTheUser();
   void logHasOneLineForEachChangedPath();
   void failedPushKeepsTheReceivedNotes();
+  void logKeepsEachLineOfAFailure();
   void quitDuringASyncStopsItCleanly();
   void quitDuringACloneLeavesNoRepository();
   void timerStartedByItsActionFiresAgain();
@@ -692,6 +694,30 @@ void tst_SyncService::failedPushKeepsTheReceivedNotes() {
   const QString log = service->logLines(id).join(u'\n');
   QVERIFY(log.contains(u"receive modified\tnote.md"_s));
   QVERIFY(log.contains(u"commit added\tb.md"_s));
+}
+
+// A blank line of the text of a server left the log, and a line of that text
+// with only a date started an entry of its own.
+void tst_SyncService::logKeepsEachLineOfAFailure() {
+  Remote remote;
+  QVERIFY(remote.isValid());
+  const auto made = remote.make({u"a.md"_s});
+  QVERIFY2(made, errorOf(made).constData());
+  CountingHost host;
+  const Service service(remote, host);
+  const QUuid id = remote.repository().id;
+  const QString log = QDir(remote.data().path()).filePath(AppPaths::log(id));
+  QVERIFY(QDir().mkpath(QFileInfo(log).absolutePath()));
+  QVERIFY(writeFile(log, "2026-03-05T09:15:00\tfailed\tThe server said:\n"
+                         "first\n\n2026-03-05\nlast\n"
+                         "2026-03-05T09:20:00\tsynced\t\n"));
+
+  const QStringList entries = service->logLines(id);
+
+  QCOMPARE(entries,
+           (QStringList{u"2026-03-05T09:20:00\tsynced\t"_s,
+                        u"2026-03-05T09:15:00\tfailed\tThe server said:\n"
+                        u"first\n\n2026-03-05\nlast"_s}));
 }
 
 void tst_SyncService::quitDuringASyncStopsItCleanly() {

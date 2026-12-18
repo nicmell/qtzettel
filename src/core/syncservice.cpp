@@ -107,18 +107,27 @@ QStringList linesOf(const QString &path) {
   if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
     return {};
   }
-  return QString::fromUtf8(file.readAll()).split(u'\n', Qt::SkipEmptyParts);
+  QStringList lines = QString::fromUtf8(file.readAll()).split(u'\n');
+  if (!lines.isEmpty() && lines.constLast().isEmpty()) {
+    lines.removeLast();
+  }
+  return lines;
 }
 
-// The entries of the log in `lines`. A line that starts with no time goes on
-// the entry before it: the text of a server after a failure.
+// A line of logLine(): a time, then a tab.
+bool startsAnEntry(const QString &line) {
+  const qsizetype tab = line.indexOf(u'\t');
+  return tab > 0 &&
+         QDateTime::fromString(line.first(tab), Qt::ISODate).isValid();
+}
+
+// The entries of the log in `lines`. Any other line goes on the entry before
+// it: the text of a server after a failure.
 QStringList entriesOf(const QStringList &lines) {
   QStringList entries;
   entries.reserve(lines.size());
   for (const QString &line : lines) {
-    if (entries.isEmpty() ||
-        QDateTime::fromString(line.section(u'\t', 0, 0), Qt::ISODate)
-            .isValid()) {
+    if (entries.isEmpty() || startsAnEntry(line)) {
       entries.append(line);
     } else {
       entries.last() += u'\n' + line;
