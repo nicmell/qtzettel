@@ -461,6 +461,8 @@ private:
   int m_documentRequest = 0;
   // The number of the open or the close that m_documentPath comes from.
   int m_documentLoad = 0;
+  // The last open waits for the worker.
+  bool m_documentOpening = false;
   // The document before the last open, for cancelOpen().
   QString m_pathBeforeOpen;
   int m_loadBeforeOpen = 0;

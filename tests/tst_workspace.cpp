@@ -209,6 +209,7 @@ private Q_SLOTS:
   void saveListsNoFolders();
   void saveKeepsTheLinkLists();
   void fragmentOfTheOpenDocumentNotifies();
+  void linkToTheOpenDocumentWinsOverAnOpenThatRuns();
   void listShowsBeforeTheTextOfThePdfs();
   void saveDoesNotWaitForAPdf();
   void syncDoesNotStopThePass();
@@ -973,6 +974,32 @@ void tst_Workspace::fragmentOfTheOpenDocumentNotifies() {
 
   QCOMPARE(workspace.documentFragment(), u"Part"_s);
   QCOMPARE(notified.count(), 1);
+}
+
+// A link to a heading of the open note, followed while another note opens,
+// was dropped: the other note opened.
+void tst_Workspace::linkToTheOpenDocumentWinsOverAnOpenThatRuns() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "# A\n\n## Part\n"));
+  QVERIFY(data.put(*repository, u"b.md"_s, "# B\n"));
+  Session session(data);
+  Workspace &workspace = session.workspace();
+  QTRY_COMPARE(session.notes().rowCount(), 2);
+  workspace.setDocumentPath(u"a.md"_s);
+  QTRY_COMPARE(workspace.documentPath(), u"a.md"_s);
+
+  workspace.openDocument(u"b.md"_s, {});
+  workspace.openDocument(u"a.md"_s, u"Part"_s);
+
+  // The worker runs its tasks in order: both opens answer before this one.
+  const auto later = workspace.binItems();
+  QTRY_VERIFY(later.isFinished());
+  QCoreApplication::processEvents();
+  QCOMPARE(workspace.documentPath(), u"a.md"_s);
+  QCOMPARE(workspace.documentFragment(), u"Part"_s);
 }
 
 void tst_Workspace::listShowsBeforeTheTextOfThePdfs() {

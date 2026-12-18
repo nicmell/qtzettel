@@ -1124,7 +1124,7 @@ QString Workspace::documentPath() const { return m_documentPath; }
 void Workspace::setDocumentPath(const QString &path) { open(path, {}); }
 
 void Workspace::openDocument(const QString &path, const QString &fragment) {
-  if (path.isEmpty() || path != m_documentPath) {
+  if (path.isEmpty() || path != m_documentPath || m_documentOpening) {
     open(path, fragment);
     return;
   }
@@ -1173,6 +1173,7 @@ void Workspace::open(const QString &path, const QString &fragment) {
     return;
   }
   const int request = ++m_documentRequest;
+  m_documentOpening = true;
   onWorker(m_pool, *m_state,
            [path](WorkerState &state) -> std::expected<DocumentRow, QString> {
              if (!state.open) {
@@ -1194,6 +1195,7 @@ void Workspace::open(const QString &path, const QString &fragment) {
         if (request != m_documentRequest) {
           return;
         }
+        m_documentOpening = false;
         if (!row) {
           Q_EMIT failed(row.error());
           return;
@@ -1563,6 +1565,7 @@ void Workspace::start() {
 
 void Workspace::closeDocument() {
   ++m_documentRequest;
+  m_documentOpening = false;
   if (!m_documentPath.isEmpty()) {
     m_documentLoad = m_documentRequest;
     m_documentPath.clear();
