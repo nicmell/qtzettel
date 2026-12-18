@@ -561,7 +561,9 @@ bool openPdf(Screen screen, const QString &path, Shown shown) {
     return false;
   }
   workspace.setDocumentPath(path);
-  return QTest::qWaitFor(shown);
+  // In the gate, under the load of the other tests, the first page of
+  // letters.pdf took more than the 5 s of qWaitFor.
+  return QTest::qWaitFor(shown, 30'000);
 }
 
 // The image of page `index` of the column. A page of the column is not a
