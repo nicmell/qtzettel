@@ -27,14 +27,24 @@ inline quint16 freePort() {
 
 // An sshd of the current user on a free port of 127.0.0.1, with a host key of
 // its own, which accepts the keys of `authorizedLines` and runs the Git tools
-// of the PATH of the test. It stops at its end.
+// of the PATH of the test. It stops at its end. A key runs only git-shell, so
+// an sshd that a crashed test leaves gives no shell.
 class SshServer {
 public:
   explicit SshServer(const QStringList &authorizedLines) {
     const QString git = QStandardPaths::findExecutable(QStringLiteral("git"));
-    if (!m_folder.isValid() || git.isEmpty() ||
+    const QString gitShell =
+        QStandardPaths::findExecutable(QStringLiteral("git-shell"));
+    QStringList restricted;
+    restricted.reserve(authorizedLines.size());
+    for (const QString &line : authorizedLines) {
+      restricted.append(QStringLiteral("restrict,command=\"%1 -c "
+                                       "\\\"$SSH_ORIGINAL_COMMAND\\\"\" %2")
+                            .arg(gitShell, line));
+    }
+    if (!m_folder.isValid() || git.isEmpty() || gitShell.isEmpty() ||
         !writeFile(m_folder.filePath(QStringLiteral("authorized_keys")),
-                   (authorizedLines.join(u'\n') + u'\n').toUtf8()) ||
+                   (restricted.join(u'\n') + u'\n').toUtf8()) ||
         !makeHostKey(QStringLiteral("ed25519")) ||
         !makeHostKey(QStringLiteral("ecdsa"))) {
       return;
