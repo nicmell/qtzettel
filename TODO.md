@@ -94,4 +94,4 @@ starts.
   - [x] Step 53: small screens
   - [x] Step 54: Android
   - [x] Step 55: measures, licenses and documentation
-  - [ ] Step 56: the list of the tests by hand of the owner, with a real GitHub account
+  - [x] Step 56: the list of the tests by hand of the owner, with a real GitHub account (`plans/tests-by-hand.md`)
