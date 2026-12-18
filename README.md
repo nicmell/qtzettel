@@ -195,7 +195,9 @@ the app keeps that format for the file. "Convert…" writes a copy in another fo
 stays as it is.
 
 Known limits: the view does not read a file over 50 MiB. The undo history keeps 100 commands, and
-fewer when their changes hold over 64 MiB.
+fewer when their changes hold over 64 MiB. A sync merges the changes of two devices to a table of up
+to 16 MiB. With a larger version, it keeps both files: the merge holds about 12 times the file in
+memory.
 
 ## PDF
 
