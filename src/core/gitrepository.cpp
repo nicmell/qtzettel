@@ -1357,8 +1357,10 @@ GitRepository::sync(const GitSyncOptions &options,
   git_repository *repository = m_repository.get();
   const auto guard = guardOf(repository, m_folder);
   if (!guard) {
-    return std::unexpected(GitSyncError{
-        .message = guard.error(), .committed = {}, .received = {}});
+    return std::unexpected(GitSyncError{.message = guard.error(),
+                                        .committed = {},
+                                        .merged = {},
+                                        .received = {}});
   }
   GitSyncResult result{.blocked = blocks(*guard),
                        .guard = *guard,
@@ -1370,14 +1372,17 @@ GitRepository::sync(const GitSyncOptions &options,
   }
   auto committed = commitChanges(repository, options);
   if (!committed) {
-    return std::unexpected(GitSyncError{
-        .message = committed.error(), .committed = {}, .received = {}});
+    return std::unexpected(GitSyncError{.message = committed.error(),
+                                        .committed = {},
+                                        .merged = {},
+                                        .received = {}});
   }
   result.committed = *std::move(committed);
   Exchange exchange;
   const auto failed = [&result, &exchange](const QString &message) {
     return std::unexpected(GitSyncError{.message = message,
                                         .committed = result.committed,
+                                        .merged = exchange.merged,
                                         .received = exchange.received});
   };
   for (int retry = 0; retry <= maxPushRetries; ++retry) {

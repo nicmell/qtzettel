@@ -70,7 +70,7 @@ QStringList
 logLinesOf(const QDateTime &time,
            const std::expected<GitSyncResult, GitSyncError> &result) {
   if (!result) {
-    return changeLines(time, result.error().committed, {},
+    return changeLines(time, result.error().committed, result.error().merged,
                        result.error().received) +
            QStringList{logLine(time, u"failed"_s, result.error().message)};
   }
@@ -158,6 +158,7 @@ std::expected<GitSyncResult, GitSyncError> run(const SyncJob &job) {
       repository ? repository->sync(job.options, transfer)
                  : std::unexpected(GitSyncError{.message = repository.error(),
                                                 .committed = {},
+                                                .merged = {},
                                                 .received = {}});
   if (!job.cancel->load()) {
     appendLog(job.log, job.oldLog, logLinesOf(job.options.now, result));
@@ -353,6 +354,7 @@ void SyncService::start(QUuid repository) {
       finish(repository, std::unexpected(GitSyncError{
                              .message = tr("The repository is gone"),
                              .committed = {},
+                             .merged = {},
                              .received = {}}));
       return;
     }
@@ -363,6 +365,7 @@ void SyncService::start(QUuid repository) {
             finish(repository,
                    std::unexpected(GitSyncError{.message = login.error(),
                                                 .committed = {},
+                                                .merged = {},
                                                 .received = {}}));
             return;
           }
