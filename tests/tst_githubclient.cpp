@@ -102,6 +102,8 @@ private Q_SLOTS:
   static void allPagesOfRepositoriesAreListed();
   static void refusedTokenGivesATokenMessage();
   static void spentLimitGivesTheResetTime();
+  static void secondaryLimitGivesTheRetryTime_data();
+  static void secondaryLimitGivesTheRetryTime();
   static void createWithoutPermissionSaysSo_data();
   static void createWithoutPermissionSaysSo();
   static void existingNameSaysSo();
@@ -184,6 +186,37 @@ void TestGitHubClient::spentLimitGivesTheResetTime() {
   QCOMPARE(account->error().kind, GitHubError::Kind::Limit);
   QCOMPARE(account->error().resetTime,
            QDateTime::fromSecsSinceEpoch(reset, QTimeZone::UTC));
+}
+
+void TestGitHubClient::secondaryLimitGivesTheRetryTime_data() {
+  QTest::addColumn<int>("status");
+  QTest::newRow("forbidden") << 403;
+  QTest::newRow("too many requests") << 429;
+}
+
+// The secondary limit of GitHub showed as a token that cannot create
+// repositories.
+void TestGitHubClient::secondaryLimitGivesTheRetryTime() {
+  QFETCH(const int, status);
+  GitHubServer server;
+  QVERIFY(server.isListening());
+  server.on(
+      "POST", "/user/repos",
+      {.status = status,
+       .headers = {{"x-ratelimit-remaining", "4999"}, {"retry-after", "60"}},
+       .body = R"({"message":"You have exceeded a secondary rate limit"})"});
+  QNetworkAccessManager network;
+  const GitHubClient client(&network, server.url());
+  const QDateTime before = QDateTime::currentDateTimeUtc();
+
+  const auto created = resultOf(client.create(token(), u"notes"_s));
+
+  QVERIFY(created);
+  QVERIFY(!created->has_value());
+  QCOMPARE(created->error().kind, GitHubError::Kind::Limit);
+  QCOMPARE_GE(created->error().resetTime, before.addSecs(59));
+  QCOMPARE_LE(created->error().resetTime,
+              QDateTime::currentDateTimeUtc().addSecs(61));
 }
 
 void TestGitHubClient::createWithoutPermissionSaysSo_data() {
