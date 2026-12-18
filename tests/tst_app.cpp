@@ -539,6 +539,9 @@ private Q_SLOTS:
   void backKeyGoesBackOneStepAt360();
   void returnOnAFileOfAnotherTypeKeepsTheKeysInTheList();
   void listTakesTheKeysBackWhenTheNoteClosesAt360();
+  void backKeyPressedTwiceBeforeItsReleaseTakesOneStep();
+  void backKeyActsAfterTheWindowLostARelease();
+  void heldBackKeyTakesOneStepAndKeepsTheApp();
 
 private:
   GitLibrary m_gitLibrary;
@@ -3923,6 +3926,109 @@ void tst_App::listTakesTheKeysBackWhenTheNoteClosesAt360() {
   QTest::keyClick(window, Qt::Key_Down);
 
   QCOMPARE(list->property("currentIndex").toInt(), 1);
+}
+
+// NFR-11: Android repeats the press of a held key.
+void tst_App::heldBackKeyTakesOneStepAndKeepsTheApp() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *sidebar = window->findChild<QQuickItem *>(u"sidebar"_s);
+  const auto *pages = window->findChild<QQuickItem *>(u"pages"_s);
+  QVERIFY(sidebar);
+  QVERIFY(pages);
+  QVERIFY(QMetaObject::invokeMethod(sidebar, "settingsRequested"));
+  QTRY_COMPARE(pages->property("depth").toInt(), 2);
+  QTRY_VERIFY(!pages->property("busy").toBool());
+
+  QKeyEvent press(QEvent::KeyPress, Qt::Key_Back, Qt::NoModifier);
+  QCoreApplication::sendEvent(window, &press);
+  QVERIFY(press.isAccepted());
+  QTRY_COMPARE(pages->property("depth").toInt(), 1);
+  QTRY_VERIFY(!pages->property("busy").toBool());
+  for (int repeat = 0; repeat < 3; ++repeat) {
+    QKeyEvent release(QEvent::KeyRelease, Qt::Key_Back, Qt::NoModifier,
+                      QString(), true);
+    QCoreApplication::sendEvent(window, &release);
+    QKeyEvent again(QEvent::KeyPress, Qt::Key_Back, Qt::NoModifier, QString(),
+                    true);
+    QCoreApplication::sendEvent(window, &again);
+    QVERIFY(again.isAccepted());
+  }
+  QKeyEvent release(QEvent::KeyRelease, Qt::Key_Back, Qt::NoModifier);
+  QCoreApplication::sendEvent(window, &release);
+
+  QCOMPARE(pages->property("depth").toInt(), 1);
+  QVERIFY(!pressBack(window));
+}
+
+// NFR-11: on Android 15 one press of the Back key of the emulator comes as
+// press, press, release, release (measured on a Pixel 8a image).
+void tst_App::backKeyPressedTwiceBeforeItsReleaseTakesOneStep() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "# A\n", thursdayMorning()));
+  App app(data);
+  QQuickWindow *window = app.load({360, 640});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *sidebar = window->findChild<QQuickItem *>(u"sidebar"_s);
+  const auto *pages = window->findChild<QQuickItem *>(u"pages"_s);
+  QVERIFY(sidebar);
+  QVERIFY(pages);
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+  app.workspace().setDocumentPath(u"a.md"_s);
+  QTRY_COMPARE(app.workspace().documentPath(), u"a.md"_s);
+  QVERIFY(QMetaObject::invokeMethod(sidebar, "settingsRequested"));
+  QTRY_COMPARE(pages->property("depth").toInt(), 2);
+  QTRY_VERIFY(!pages->property("busy").toBool());
+
+  QList<bool> accepted;
+  accepted.reserve(4);
+  for (const QEvent::Type type : {QEvent::KeyPress, QEvent::KeyPress,
+                                  QEvent::KeyRelease, QEvent::KeyRelease}) {
+    QKeyEvent event(type, Qt::Key_Back, Qt::NoModifier);
+    QCoreApplication::sendEvent(window, &event);
+    accepted.append(event.isAccepted());
+  }
+
+  QCOMPARE(accepted, QList<bool>({true, true, true, true}));
+  QTRY_COMPARE(pages->property("depth").toInt(), 1);
+  QCOMPARE(app.workspace().documentPath(), u"a.md"_s);
+}
+
+// NFR-11: a release that went to another window.
+void tst_App::backKeyActsAfterTheWindowLostARelease() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *sidebar = window->findChild<QQuickItem *>(u"sidebar"_s);
+  const auto *pages = window->findChild<QQuickItem *>(u"pages"_s);
+  QVERIFY(sidebar);
+  QVERIFY(pages);
+  QKeyEvent press(QEvent::KeyPress, Qt::Key_Back, Qt::NoModifier);
+  QCoreApplication::sendEvent(window, &press);
+  QEvent deactivate(QEvent::WindowDeactivate);
+  QCoreApplication::sendEvent(window, &deactivate);
+  QVERIFY(QMetaObject::invokeMethod(sidebar, "settingsRequested"));
+  QTRY_COMPARE(pages->property("depth").toInt(), 2);
+  QTRY_VERIFY(!pages->property("busy").toBool());
+
+  QVERIFY(pressBack(window));
+
+  QTRY_COMPARE(pages->property("depth").toInt(), 1);
 }
 
 QTEST_MAIN(tst_App)

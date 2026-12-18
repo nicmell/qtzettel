@@ -36,6 +36,8 @@ Q_SIGNALS:
   void activated();
 
 private:
+  bool takePress();
+  bool takeRelease();
   bool closeTopPopup();
 
   QPointer<QQuickItem> m_overlay;
@@ -43,4 +45,7 @@ private:
   bool m_active = false;
   // The press of the key was taken, so its release is too.
   bool m_pressTaken = false;
+  // The presses of the key with no release yet, until the window goes to the
+  // back.
+  int m_pressesHeld = 0;
 };

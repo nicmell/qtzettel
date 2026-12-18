@@ -45,6 +45,10 @@ void BackKey::setActive(bool active) {
 }
 
 bool BackKey::eventFilter(QObject *watched, QEvent *event) {
+  if (event->type() == QEvent::WindowDeactivate) {
+    m_pressesHeld = 0;
+    m_pressTaken = false;
+  }
   const bool press = event->type() == QEvent::KeyPress;
   const auto *key = press || event->type() == QEvent::KeyRelease
                         ? dynamic_cast<const QKeyEvent *>(event)
@@ -52,19 +56,39 @@ bool BackKey::eventFilter(QObject *watched, QEvent *event) {
   if (key == nullptr || key->key() != Qt::Key_Back) {
     return QObject::eventFilter(watched, event);
   }
-  if (press) {
-    m_pressTaken = closeTopPopup();
-    if (!m_pressTaken && m_active) {
-      m_pressTaken = true;
-      Q_EMIT activated();
-    }
-  }
-  const bool taken = m_pressTaken;
-  if (!press) {
-    m_pressTaken = false;
+  bool taken = m_pressTaken;
+  // A held key repeats its press and release: the first press did the step.
+  if (!key->isAutoRepeat()) {
+    taken = press ? takePress() : takeRelease();
   }
   if (taken) {
     event->accept();
+  }
+  return taken;
+}
+
+bool BackKey::takePress() {
+  const bool again = m_pressesHeld > 0;
+  ++m_pressesHeld;
+  // On Android 15 one press can come twice before its release.
+  if (again) {
+    return m_pressTaken;
+  }
+  m_pressTaken = closeTopPopup();
+  if (!m_pressTaken && m_active) {
+    m_pressTaken = true;
+    Q_EMIT activated();
+  }
+  return m_pressTaken;
+}
+
+bool BackKey::takeRelease() {
+  const bool taken = m_pressTaken;
+  if (m_pressesHeld > 0) {
+    --m_pressesHeld;
+  }
+  if (m_pressesHeld == 0) {
+    m_pressTaken = false;
   }
   return taken;
 }
