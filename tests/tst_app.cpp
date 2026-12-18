@@ -522,6 +522,7 @@ private Q_SLOTS:
   void setupFormFollowsTheUrlKind();
   void hostKeyDialogShowsTheFingerprint();
   void sshKeyChangesOnTheSyncPage();
+  void switchToAManagedKeyRemovesThePastedKey();
   void secondHostKeyQuestionWaitsForItsAnswer();
   void importDialogForgetsTheKey();
   void removeTakesTheKeyThatTheDialogNamed();
@@ -3332,6 +3333,40 @@ void tst_App::sshKeyChangesOnTheSyncPage() {
 
   QTRY_COMPARE(app.workspace().repositories().constFirst().sync.sshKey,
                second->key.id);
+}
+
+// The secrets of a pasted SSH key stayed in the store after a switch to a key
+// of the key manager.
+void tst_App::switchToAManagedKeyRemovesThePastedKey() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const AppPaths paths(data.path());
+  const auto managed = KeyManager::generate(u"A"_s, thursdayMorning());
+  QVERIFY2(managed, errorOf(managed).constData());
+  QVERIFY(KeyManager::add(paths, managed->key));
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  SyncSettings sync;
+  sync.remoteUrl = u"git@example.com:notes.git"_s;
+  sync.credential = CredentialKind::Ssh;
+  sync.sshKey = repository->id;
+  auto registry = RepositoryRegistry::load(paths, noteFormats());
+  QVERIFY2(registry, errorOf(registry).constData());
+  QVERIFY(registry->setSync(repository->id, sync));
+  App app(data);
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+  std::ignore = app.secrets().write(privateKeyKey(repository->id), u"key"_s);
+  std::ignore =
+      app.secrets().write(passphraseKey(repository->id), u"passphrase"_s);
+
+  app.sync().changeKey({{u"sshKey"_s, managed->key.id.toString()}});
+
+  QTRY_COMPARE(app.workspace().repositories().constFirst().sync.sshKey,
+               managed->key.id);
+  QTRY_VERIFY(
+      app.secrets().read(privateKeyKey(repository->id)).result()->isEmpty());
+  QVERIFY(
+      app.secrets().read(passphraseKey(repository->id)).result()->isEmpty());
 }
 
 void tst_App::secondHostKeyQuestionWaitsForItsAnswer() {
