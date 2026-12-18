@@ -26,6 +26,33 @@ Page {
     readonly property bool coversWindow: pane.view?.coversWindow ?? false
     readonly property MapTokens maps: Theme.maps as MapTokens
     readonly property bool narrow: pane.Window.width < 600
+    // The width of the bar with each action and button that it shows from 600
+    // px on, without the title.
+    readonly property real wideBarWidth: {
+        let width = 0;
+        let items = 4;
+        for (let index = 0; index < actionRow.children.length; ++index) {
+            const button = actionRow.children[index] as ActionButton;
+            if (button)
+                width += button.wideWidth;
+        }
+        if (backButton.visible) {
+            width += backButton.implicitWidth;
+            ++items;
+        }
+        if (saveState.visible) {
+            width += saveState.implicitWidth;
+            ++items;
+        }
+        if (rightPanelButton.visible) {
+            width += rightPanelButton.implicitWidth;
+            ++items;
+        }
+        return width + infoButton.implicitWidth + noteMenuButton.implicitWidth + (items - 1) * barRow.spacing;
+    }
+    // The menu holds the actions that do not stay on the bar: under 600 px, or
+    // when the bar has no room for them next to a title of 96 px.
+    readonly property bool folded: pane.narrow || pane.wideBarWidth + 96 > barRow.width
 
     signal backRequested
     signal rightPanelRequested
@@ -83,6 +110,8 @@ Page {
         contentHeight: backButton.implicitHeight
 
         RowLayout {
+            id: barRow
+
             anchors.fill: parent
 
             ToolButton {
@@ -105,6 +134,8 @@ Page {
             }
 
             Label {
+                id: saveState
+
                 objectName: "saveState"
                 visible: text !== ""
                 variant: Label.BodySmall
@@ -121,8 +152,10 @@ Page {
             }
 
             BarButton {
+                id: infoButton
+
                 objectName: "infoButton"
-                visible: !pane.narrow
+                visible: !pane.folded
                 enabled: pane.workspace.documentPath !== ""
                 text: qsTr("Information")
                 icon.source: "icons/info.svg"
@@ -130,6 +163,8 @@ Page {
             }
 
             BarButton {
+                id: rightPanelButton
+
                 objectName: "rightPanelButton"
                 visible: pane.showsRightPanelButton && pane.panels.length > 0
                 text: qsTr("Right panel")
@@ -138,6 +173,8 @@ Page {
             }
 
             BarButton {
+                id: noteMenuButton
+
                 objectName: "noteMenuButton"
                 enabled: pane.workspace.documentPath !== ""
                 text: qsTr("More")
@@ -149,7 +186,7 @@ Page {
 
                     y: parent.height
 
-                    // Under 600 px, the actions that leave the bar, and the
+                    // When the bar folds, the actions that leave the bar, and the
                     // actions that stay in the menu.
                     Instantiator {
                         model: pane.view?.actions ?? []
@@ -158,10 +195,13 @@ Page {
 
                         MenuItem {
                             required property DocumentAction modelData
+                            readonly property bool shown: modelData?.shown ?? false
+                            readonly property bool staysInMenu: modelData?.staysInMenu ?? false
+                            readonly property bool staysOnBar: modelData?.staysOnBar ?? false
 
                             // The view and its actions go before their items.
                             objectName: (modelData?.name ?? "") + "MenuItem"
-                            visible: (modelData?.shown ?? false) && (modelData.staysInMenu || (pane.narrow && !modelData.staysOnBar))
+                            visible: shown && (staysInMenu || (pane.folded && !staysOnBar))
                             height: visible ? implicitHeight : 0
                             action: modelData
                         }
@@ -169,7 +209,7 @@ Page {
 
                     MenuItem {
                         objectName: "infoMenuItem"
-                        visible: pane.narrow
+                        visible: pane.folded
                         height: visible ? implicitHeight : 0
                         text: qsTr("Information")
                         onTriggered: infoDialog.open()
@@ -280,15 +320,24 @@ Page {
     Component {
         id: actionButton
 
-        BarButton {
-            required property DocumentAction documentAction
+        ActionButton {}
+    }
 
-            // The view and its actions go before their buttons.
-            objectName: documentAction?.name ?? ""
-            visible: (documentAction?.shown ?? false) && !documentAction.staysInMenu && (documentAction.staysOnBar || !pane.narrow)
-            display: (documentAction?.showsText ?? false) ? AbstractButton.TextOnly : AbstractButton.IconOnly
-            action: documentAction
-        }
+    // The button of an action of the view on the bar.
+    component ActionButton: BarButton {
+        id: button
+
+        required property DocumentAction documentAction
+        readonly property bool onWideBar: (button.documentAction?.shown ?? false) && !(button.documentAction?.staysInMenu ?? false)
+        // Its width on the bar from 600 px on.
+        final readonly property real wideWidth: button.onWideBar ? button.implicitWidth : 0
+        readonly property bool staysOnBar: button.documentAction?.staysOnBar ?? false
+
+        // The view and its actions go before their buttons.
+        objectName: button.documentAction?.name ?? ""
+        visible: button.onWideBar && (button.staysOnBar || !pane.folded)
+        display: (button.documentAction?.showsText ?? false) ? AbstractButton.TextOnly : AbstractButton.IconOnly
+        action: button.documentAction
     }
 
     component BarButton: ToolButton {

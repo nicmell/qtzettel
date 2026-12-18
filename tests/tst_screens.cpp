@@ -79,6 +79,22 @@ constexpr std::array looks{
         .name = "1280-dark", .size = {1280, 800}, .touch = false, .dark = true},
 };
 
+// The looks of a device with a touch screen, as on Android, wider than a phone.
+constexpr std::array wideTouchLooks{
+    Look{.name = "800-touch", .size = {800, 600}, .touch = true, .dark = false},
+    Look{.name = "1280-touch",
+         .size = {1280, 800},
+         .touch = true,
+         .dark = false},
+};
+
+// The look `index` of looks, then of wideTouchLooks.
+const Look &lookAt(int index) {
+  const auto place = static_cast<size_t>(index);
+  return place < looks.size() ? looks.at(place)
+                              : wideTouchLooks.at(place - looks.size());
+}
+
 // A data folder with one repository: folders, 30 notes with tags and links,
 // and the note `Viewer/dialect.md` with each element of the dialect.
 #ifdef QTZETTEL_FORMAT_PDF
@@ -1080,8 +1096,9 @@ void tst_Screens::documentBarFitsAtEachLook_data() {
         name != "pdf" && name != "pdf-find" && name != "pdf-link") {
       continue;
     }
-    for (size_t look = 0; look < looks.size(); ++look) {
-      const QByteArray row = name + '-' + QByteArray(looks.at(look).name);
+    for (size_t look = 0; look < looks.size() + wideTouchLooks.size(); ++look) {
+      const QByteArray row =
+          name + '-' + QByteArray(lookAt(static_cast<int>(look)).name);
       QTest::newRow(row.constData())
           << static_cast<int>(index) << static_cast<int>(look);
     }
@@ -1097,8 +1114,7 @@ void tst_Screens::documentBarFitsAtEachLook() {
   const Fixture fixture(spec.synced);
   QVERIFY(fixture.isValid());
   App app(fixture.data());
-  QQuickWindow *window =
-      showScreen(app, fixture, spec, looks.at(static_cast<size_t>(look)));
+  QQuickWindow *window = showScreen(app, fixture, spec, lookAt(look));
   QVERIFY(window);
   const auto *title = window->findChild<QQuickItem *>(u"documentTitle"_s);
   QVERIFY(title);

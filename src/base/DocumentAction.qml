@@ -1,7 +1,8 @@
 import QtUiLib
 
-// An action of the bar of a document. Under 600 px, the bar shows only the
-// actions that stay on it, and its menu holds the others.
+// An action of the bar of a document. Under 600 px, and when the bar has no
+// room for each action next to the title, the bar shows only the actions that
+// stay on it, and its menu holds the others.
 Action {
     // The object name of its button on the bar. Its item in the menu has the
     // object name `<name>MenuItem`.
