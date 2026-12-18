@@ -126,7 +126,7 @@ void SearchController::begin() { setActive(true); }
 void SearchController::start() {
   m_query = m_text;
   setActive(true);
-  m_results.setSearch(search());
+  m_results.setSearch(hasNoTerm() ? std::nullopt : search());
 }
 
 void SearchController::close() {
@@ -206,9 +206,12 @@ void SearchController::refine() {
   if (!m_active || m_results.state() == SearchResultModel::State::Idle) {
     return;
   }
-  const bool empty = m_query.trimmed().isEmpty() && m_tags.isEmpty() &&
-                     m_author.isEmpty() && !m_attribute;
-  m_results.setSearch(empty ? std::nullopt : search());
+  m_results.setSearch(hasNoTerm() ? std::nullopt : search());
+}
+
+bool SearchController::hasNoTerm() const {
+  return m_query.trimmed().isEmpty() && m_tags.isEmpty() &&
+         m_author.isEmpty() && !m_attribute;
 }
 
 std::optional<NoteSearch> SearchController::search() const {
