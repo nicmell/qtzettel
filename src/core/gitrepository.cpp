@@ -14,6 +14,7 @@
 #include <QStringList>
 #include <QStringTokenizer>
 #include <QStringView>
+#include <QUrl>
 
 #include <git2/blob.h>
 #include <git2/branch.h>
@@ -142,7 +143,19 @@ struct Connection {
   // Why the check of the host key refused the remote. libgit2 replaces the
   // error of the check with one of its own.
   QString hostKeyError;
+  // The host of an HTTP or HTTPS remote, the only one that gets the
+  // credentials. libgit2 follows the redirect of the first request to any
+  // host. Empty for another remote.
+  QString webHost;
 };
+
+// The host of `url` with the scheme HTTP or HTTPS, or an empty text.
+QString webHostOf(const char *url) {
+  const QUrl parsed(QString::fromUtf8(url));
+  const QString scheme = parsed.scheme().toLower();
+  return scheme == u"http"_s || scheme == u"https"_s ? parsed.host().toLower()
+                                                     : QString();
+}
 
 Connection connectionFor(const GitTransfer &transfer, const char *url) {
   const auto remote = RemoteUrl::parse(QString::fromUtf8(url));
@@ -151,7 +164,8 @@ Connection connectionFor(const GitTransfer &transfer, const char *url) {
           .refusal = {},
           .serverText = {},
           .knownHost = remote ? remote->knownHost() : QString(),
-          .hostKeyError = {}};
+          .hostKeyError = {},
+          .webHost = webHostOf(url)};
 }
 
 QString failureOf(const Connection &connection) {
@@ -194,11 +208,14 @@ int onCertificate(git_cert *cert, int, const char *, void *payload) {
 }
 
 // The parameters are the ones of git_credential_acquire_cb.
-// NOLINTNEXTLINE(readability-function-size)
-int onCredential(git_credential **out, const char *, const char *userName,
+// NOLINTNEXTLINE(readability-function-size,bugprone-easily-swappable-parameters)
+int onCredential(git_credential **out, const char *url, const char *userName,
                  unsigned int allowedTypes, void *payload) {
-  return static_cast<Connection *>(payload)->credentials.answer(out, userName,
-                                                                allowedTypes);
+  auto &connection = *static_cast<Connection *>(payload);
+  if (!connection.webHost.isEmpty() && webHostOf(url) != connection.webHost) {
+    return GIT_PASSTHROUGH;
+  }
+  return connection.credentials.answer(out, userName, allowedTypes);
 }
 
 int onFetchProgress(const git_indexer_progress *stats, void *payload) {

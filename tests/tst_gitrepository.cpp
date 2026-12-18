@@ -1,4 +1,5 @@
 #include "formatregistry.h"
+#include "githubtesting.h"
 #include "gitlibrary.h"
 #include "gitrepository.h"
 #include "gittesting.h"
@@ -21,6 +22,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QList>
+#include <QScopeGuard>
 #include <QString>
 #include <QStringList>
 #include <QTemporaryDir>
@@ -38,6 +40,7 @@
 #include <expected>
 #include <memory>
 #include <optional>
+#include <thread>
 #include <tuple>
 #include <utility>
 
@@ -339,6 +342,7 @@ private Q_SLOTS:
   void renameOntoANewFileKeepsBoth();
   void pdfOfTheSameNameOnTwoDevicesKeepsBoth();
   void notesMergeByLines();
+  void tokenGoesToNoOtherHost();
 
 private:
   GitLibrary m_gitLibrary;
@@ -944,6 +948,46 @@ void tst_GitRepository::notesMergeByLines() {
              (QStringList{u"a.md"_s, u"x.md"_s}));
     QCOMPARE(contentOf(remote.device(folder + u"/x.md"_s)),
              "ONE\ntwo\nthree\nfour\nFIVE\n");
+  }
+}
+
+// A redirect of an HTTP remote to another host got the token of the remote.
+void tst_GitRepository::tokenGoesToNoOtherHost() {
+  GitHubServer origin;
+  GitHubServer other;
+  QVERIFY(origin.isListening() && other.isListening());
+  const QByteArray refs = "/notes.git/info/refs?service=git-upload-pack";
+  // Another name of the loopback host.
+  const QByteArray otherBase =
+      "http://localhost:" + QByteArray::number(other.url().port());
+  origin.on(
+      "GET", refs,
+      {.status = 302, .headers = {{"Location", otherBase + refs}}, .body = {}});
+  other.on("GET", refs,
+           {.status = 401,
+            .headers = {{"WWW-Authenticate", R"(Basic realm="git")"}},
+            .body = {}});
+  const QTemporaryDir folder;
+  QVERIFY(folder.isValid());
+  const GitTransfer transfer{
+      .progress = {},
+      .cancel = nullptr,
+      .login = {.userName = u"octocat"_s, .password = u"ghp_t0kenOfTheTest"_s},
+      .hostKey = nullptr};
+  std::atomic_bool done = false;
+  std::thread clone([&] {
+    std::ignore = GitRepository::clone(
+        {.url = origin.url().toString() + u"/notes.git"_s, .branch = {}},
+        folder.filePath(u"clone"_s), transfer);
+    done = true;
+  });
+  const auto join = qScopeGuard([&clone] { clone.join(); });
+
+  QTRY_VERIFY(done.load());
+
+  QVERIFY(!other.requests().isEmpty());
+  for (const HttpRequest &request : other.requests()) {
+    QCOMPARE(headerOf(request, "authorization"), QByteArray());
   }
 }
 

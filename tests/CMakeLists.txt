@@ -56,7 +56,7 @@ qtzettel_checks(tst_libraries)
 qtzettel_add_test(tst_libraries)
 
 qt_add_executable(tst_gitrepository tst_gitrepository.cpp)
-target_link_libraries(tst_gitrepository PRIVATE qtzettel_core qtzettel_markdown git2 Qt6::Test)
+target_link_libraries(tst_gitrepository PRIVATE qtzettel_core qtzettel_markdown git2 Qt6::Network Qt6::Test)
 qtzettel_checks(tst_gitrepository)
 qtzettel_add_test(tst_gitrepository)
 
