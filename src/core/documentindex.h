@@ -16,11 +16,13 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QList>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
 #include <Qt>
 
+#include <atomic>
 #include <expected>
 #include <optional>
 
@@ -83,6 +85,23 @@ struct SearchResult {
   friend bool operator==(const SearchResult &, const SearchResult &) = default;
 };
 
+// PDF-11: a document of a format that reads its facts later, whose facts the
+// index does not hold yet, with what a read of them needs.
+struct PendingDocument {
+  QUrl root;
+  QString path;
+  const DocumentFormat *format = nullptr;
+  TitleSource titleSource = TitleSource::Default;
+};
+
+// The facts of a pending document, and the stamp of its file before the read.
+struct PendingFacts {
+  QString path;
+  qint64 size = 0;
+  QDateTime modified;
+  DocumentFacts facts;
+};
+
 // D5: the SQLite index of the documents of a repository, in AppPaths::index()
 // of the data folder. The files are the source of truth (GEN-09), so a delete
 // of the index loses nothing. The index works on the thread that opens it.
@@ -139,6 +158,22 @@ public:
   // A resolver for the documents of the index. LINK-11 and REPO-18: an
   // excluded document is not in the index, so a link to it is invalid.
   [[nodiscard]] std::expected<LinkResolver, QString> linkResolver() const;
+
+  // PDF-11: a scan or an update stores a document of a format that reads its
+  // facts later with its name only, as pending. README.md, "Second pass".
+  [[nodiscard]] std::expected<int, QString> pendingCount() const;
+  // The first pending document in the order of the paths that is not in
+  // `skipped`, or none.
+  [[nodiscard]] std::expected<std::optional<PendingDocument>, QString>
+  nextPending(const QSet<QString> &skipped) const;
+  // Reads the facts of `document` on the calling thread, which can be any
+  // thread. Fails once `cancelled` is true.
+  static std::expected<PendingFacts, QString>
+  readPending(const PendingDocument &document,
+              const std::atomic_bool &cancelled);
+  // Writes `facts` while their document is pending and its file has the stamp
+  // of the read. False: the document stays pending.
+  std::expected<bool, QString> writePending(const PendingFacts &facts);
 
 private:
   DocumentIndex(SqlConnection connection, FileStore store, QUrl root,

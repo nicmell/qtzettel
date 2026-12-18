@@ -1,5 +1,8 @@
 #include "searchcontroller.h"
 
+#include "documentformat.h"
+#include "fileoperations.h"
+#include "searchquery.h"
 #include "textkey.h"
 
 #include <algorithm>
@@ -13,6 +16,31 @@ bool hasTag(const QStringList &tags, const QString &tag) {
   return std::ranges::any_of(tags, [&key](const QString &other) {
     return comparisonKey(other) == key;
   });
+}
+
+// pdfFormatId of pdfformat.h: the view of the format finds the term of the
+// fragment `search=<term>`.
+constexpr QStringView pdfFormatId = u"pdf";
+
+// The first word or prefix of `query` in a clause that is not excluded, or an
+// empty text.
+QString findTermOf(const QString &query) {
+  const auto parsed = SearchQuery::parse(query);
+  if (!parsed) {
+    return {};
+  }
+  for (const SearchClause &clause : parsed->clauses()) {
+    if (clause.excluded) {
+      continue;
+    }
+    for (const SearchTerm &term : clause.terms) {
+      if (term.kind == SearchTerm::Kind::Word ||
+          term.kind == SearchTerm::Kind::Prefix) {
+        return term.text;
+      }
+    }
+  }
+  return {};
 }
 
 } // namespace
@@ -135,9 +163,19 @@ void SearchController::removeAttribute() {
 
 void SearchController::openResult(int row) {
   const QString path = m_results.pathAt(row);
-  if (workspace() != nullptr && !path.isEmpty()) {
-    workspace()->setDocumentPath(path);
+  if (workspace() == nullptr || path.isEmpty()) {
+    return;
   }
+  const DocumentFormat *format = workspace()->formats().formatOf(nameOf(path));
+  const QString term = format != nullptr && format->id() == pdfFormatId
+                           ? findTermOf(m_query)
+                           : QString();
+  if (term.isEmpty()) {
+    workspace()->setDocumentPath(path);
+    return;
+  }
+  // PDF-11: the view finds the term.
+  workspace()->openDocument(path, u"search="_s + term);
 }
 
 void SearchController::answer(const QString &attribute, const QString &value) {

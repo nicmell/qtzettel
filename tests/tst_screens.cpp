@@ -39,6 +39,7 @@
 #include <QStringList>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QUrl>
 #include <QVariant>
 #include <QtQuickTest/quicktest.h>
 
@@ -78,8 +79,32 @@ constexpr std::array looks{
         .name = "1280-dark", .size = {1280, 800}, .touch = false, .dark = true},
 };
 
+// The looks of a device with a touch screen, as on Android, wider than a phone.
+constexpr std::array wideTouchLooks{
+    Look{.name = "800-touch", .size = {800, 600}, .touch = true, .dark = false},
+    Look{.name = "1280-touch",
+         .size = {1280, 800},
+         .touch = true,
+         .dark = false},
+};
+
+// The look `index` of looks, then of wideTouchLooks.
+const Look &lookAt(int index) {
+  const auto place = static_cast<size_t>(index);
+  return place < looks.size() ? looks.at(place)
+                              : wideTouchLooks.at(place - looks.size());
+}
+
 // A data folder with one repository: folders, 30 notes with tags and links,
 // and the note `Viewer/dialect.md` with each element of the dialect.
+#ifdef QTZETTEL_FORMAT_PDF
+// The bytes of the file of the resources at `path`.
+QByteArray resourceBytes(const QString &path) {
+  QFile file(path);
+  return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+#endif
+
 class Fixture {
 public:
   // With `synced`, the repository syncs with a bare remote.
@@ -120,6 +145,18 @@ private:
         return false;
       }
     }
+#ifdef QTZETTEL_FORMAT_PDF
+    // A PDF with an outline, one with a password and a broken one. In the
+    // root folder, they push its last row out of the buffer of the list.
+    if (!m_data.put(repository, u"Projects/outline.pdf"_s,
+                    resourceBytes(u":/data/pdf/outline.pdf"_s)) ||
+        !m_data.put(repository, u"Projects/locked.pdf"_s,
+                    resourceBytes(u":/data/pdf/locked.pdf"_s)) ||
+        !m_data.put(repository, u"Projects/broken.pdf"_s,
+                    "%PDF-1.7\nThe rest of the file is missing.\n")) {
+      return false;
+    }
+#endif
     // A table and an image next to the notes. The image is over a limit of
     // 1 MB.
     QImage photo(640, 480, QImage::Format_RGB32);
@@ -214,11 +251,8 @@ bool openSidebar(Screen screen) {
          waitOpened(named<QObject>(screen, u"sidebarDrawer"_s));
 }
 
-// Shows tab `tab` of the right panel of the note at `path`.
-bool openRightPanelOf(Screen screen, const QString &path, int tab) {
-  if (!openNote(screen, path)) {
-    return false;
-  }
+// Shows tab `tab` of the right panel of the open document.
+bool showRightPanelTab(Screen screen, int tab) {
   if (screen.window->width() < 1200) {
     auto *shell = named<QObject>(screen, u"shell"_s);
     if (shell == nullptr || !shell->setProperty("rightPanelOpen", true) ||
@@ -228,6 +262,11 @@ bool openRightPanelOf(Screen screen, const QString &path, int tab) {
   }
   auto *tabs = named(screen, u"rightPanelTabs"_s);
   return tabs != nullptr && tabs->setProperty("currentIndex", tab);
+}
+
+// Shows tab `tab` of the right panel of the note at `path`.
+bool openRightPanelOf(Screen screen, const QString &path, int tab) {
+  return openNote(screen, path) && showRightPanelTab(screen, tab);
 }
 
 bool openRightPanel(Screen screen, int tab) {
@@ -414,6 +453,78 @@ bool writeLargeTable(const Fixture &fixture) {
 
 bool openTableDialog(Screen screen, const QString &name) {
   return openTable(screen, u"data.csv"_s) && openDialog(screen, name);
+}
+#endif
+
+#ifdef QTZETTEL_FORMAT_PDF
+// Opens the PDF file at `path`, and waits until `shown` gives true.
+template <typename Shown>
+bool openPdf(Screen screen, const QString &path, Shown shown) {
+  Workspace &workspace = screen.app->workspace();
+  if (!QTest::qWaitFor(
+          [&workspace] { return !workspace.repositoryId().isEmpty(); })) {
+    return false;
+  }
+  workspace.setDocumentPath(path);
+  return QTest::qWaitFor(shown);
+}
+
+// Opens outline.pdf, and waits until its first page shows. A page of the
+// column is not a child of the window.
+bool openOutlinePdf(Screen screen) {
+  return openPdf(screen, u"Projects/outline.pdf"_s, [screen] {
+    auto *list = named(screen, u"pdfPageList"_s);
+    QQuickItem *page = nullptr;
+    if (list == nullptr ||
+        !QMetaObject::invokeMethod(list, "itemAtIndex",
+                                   Q_RETURN_ARG(QQuickItem *, page),
+                                   Q_ARG(int, 0)) ||
+        page == nullptr) {
+      return false;
+    }
+    const auto *image = page->findChild<QQuickItem *>(u"pdfPageImage"_s);
+    // Image.Ready
+    return image != nullptr && image->property("status").toInt() == 1;
+  });
+}
+
+// The list `name` shows, with rows.
+bool listShows(Screen screen, const QString &name) {
+  return QTest::qWaitFor([screen, &name] {
+    const auto *list = named(screen, name);
+    return list != nullptr && list->isVisible() &&
+           list->property("count").toInt() > 0;
+  });
+}
+
+// Finds a word of outline.pdf, and waits for its matches.
+bool findInPdf(Screen screen) {
+  if (!openOutlinePdf(screen)) {
+    return false;
+  }
+  auto *view = named(screen, u"pdfView"_s);
+  auto *field = named(screen, u"pdfFindField"_s);
+  const auto *finder = named<QObject>(screen, u"pdfFinder"_s);
+  return view != nullptr && field != nullptr && finder != nullptr &&
+         QMetaObject::invokeMethod(view, "openFind") &&
+         field->setProperty("text", u"Bottom"_s) && QTest::qWaitFor([finder] {
+           return finder->property("count").toInt() > 0;
+         });
+}
+
+// Asks whether to open a web link of outline.pdf.
+bool askPdfLink(Screen screen) {
+  if (!openOutlinePdf(screen)) {
+    return false;
+  }
+  auto *dialog = named<QObject>(screen, u"pdfLinkDialog"_s);
+  return dialog != nullptr &&
+         QMetaObject::invokeMethod(
+             dialog, "ask",
+             Q_ARG(QUrl,
+                   QUrl(u"https://example.com/reports/2026/"
+                        u"the-report-of-the-year-with-a-long-name.html"_s))) &&
+         waitOpened(dialog);
 }
 #endif
 
@@ -697,6 +808,63 @@ constexpr std::array screens{
                             shows(screen, u"csvTooLarge"_s);
                    }},
 #endif
+#ifdef QTZETTEL_FORMAT_PDF
+    ScreenSpec{.name = "pdf",
+               .dialog = nullptr,
+               .synced = false,
+               .show = [](Screen screen,
+                          const Fixture &) { return openOutlinePdf(screen); }},
+    ScreenSpec{.name = "pdf-find",
+               .dialog = nullptr,
+               .synced = false,
+               .show = [](Screen screen,
+                          const Fixture &) { return findInPdf(screen); }},
+    ScreenSpec{.name = "pdf-outline",
+               .dialog = nullptr,
+               .synced = false,
+               .show =
+                   [](Screen screen, const Fixture &) {
+                     return openOutlinePdf(screen) &&
+                            showRightPanelTab(screen, 0) &&
+                            listShows(screen, u"pdfOutlineList"_s);
+                   }},
+    ScreenSpec{.name = "pdf-pages",
+               .dialog = nullptr,
+               .synced = false,
+               .show =
+                   [](Screen screen, const Fixture &) {
+                     return openOutlinePdf(screen) &&
+                            showRightPanelTab(screen, 1) &&
+                            listShows(screen, u"pdfPagesList"_s);
+                   }},
+    ScreenSpec{.name = "pdf-password",
+               .dialog = "pdfPasswordDialog",
+               .synced = false,
+               .show =
+                   [](Screen screen, const Fixture &) {
+                     return openPdf(screen, u"Projects/locked.pdf"_s, [screen] {
+                       const auto *dialog =
+                           named<QObject>(screen, u"pdfPasswordDialog"_s);
+                       return dialog != nullptr &&
+                              dialog->property("opened").toBool();
+                     });
+                   }},
+    ScreenSpec{.name = "pdf-link",
+               .dialog = "pdfLinkDialog",
+               .synced = false,
+               .show = [](Screen screen,
+                          const Fixture &) { return askPdfLink(screen); }},
+    ScreenSpec{.name = "pdf-broken",
+               .dialog = nullptr,
+               .synced = false,
+               .show =
+                   [](Screen screen, const Fixture &) {
+                     return openPdf(screen, u"Projects/broken.pdf"_s, [screen] {
+                       const auto *problem = named(screen, u"pdfProblem"_s);
+                       return problem != nullptr && problem->isVisible();
+                     });
+                   }},
+#endif
     ScreenSpec{.name = "rename",
                .dialog = "noteRenameDialog",
                .synced = false,
@@ -844,6 +1012,8 @@ private Q_SLOTS:
   void dialogsAreSheetsUnder600_data();
   void dialogsAreSheetsUnder600();
   void taskBoxStaysBetweenTheColumnAndItsText();
+  void documentBarFitsAtEachLook_data();
+  void documentBarFitsAtEachLook();
   void saveShots_data();
   void saveShots();
 
@@ -915,6 +1085,63 @@ void tst_Screens::dialogsAreSheetsUnder600() {
   const QRectF rect = sceneRect(popups.constFirst());
   QCOMPARE(rect.left(), 0.0);
   QCOMPARE(rect.right(), static_cast<qreal>(window->width()));
+}
+
+void tst_Screens::documentBarFitsAtEachLook_data() {
+  QTest::addColumn<int>("screen");
+  QTest::addColumn<int>("look");
+  for (size_t index = 0; index < screens.size(); ++index) {
+    const QByteArray name(screens.at(index).name);
+    if (name != "viewer" && name != "image" && name != "table" &&
+        name != "pdf" && name != "pdf-find" && name != "pdf-link") {
+      continue;
+    }
+    for (size_t look = 0; look < looks.size() + wideTouchLooks.size(); ++look) {
+      const QByteArray row =
+          name + '-' + QByteArray(lookAt(static_cast<int>(look)).name);
+      QTest::newRow(row.constData())
+          << static_cast<int>(index) << static_cast<int>(look);
+    }
+  }
+}
+
+// Each control of the bar of a document is in the window, and from 600 px the
+// title has room for a few words.
+void tst_Screens::documentBarFitsAtEachLook() {
+  QFETCH(int, screen);
+  QFETCH(int, look);
+  const ScreenSpec &spec = screens.at(static_cast<size_t>(screen));
+  const Fixture fixture(spec.synced);
+  QVERIFY(fixture.isValid());
+  App app(fixture.data());
+  QQuickWindow *window = showScreen(app, fixture, spec, lookAt(look));
+  QVERIFY(window);
+  const auto *title = window->findChild<QQuickItem *>(u"documentTitle"_s);
+  QVERIFY(title);
+  QList<QQuickItem *> items{title->parentItem()};
+  for (qsizetype next = 0; next < items.size(); ++next) {
+    const QList<QQuickItem *> children = items.at(next)->childItems();
+    for (QQuickItem *child : children) {
+      if (child->isVisible() && child->width() > 0) {
+        items.append(child);
+      }
+    }
+  }
+
+  QStringList outside;
+  outside.reserve(items.size());
+  for (const QQuickItem *item : std::as_const(items)) {
+    const QRectF rect = sceneRect(item);
+    if (rect.left() < -0.5 || rect.right() > window->width() + 0.5) {
+      outside.append(u"%1 %2 from %3 to %4"_s.arg(
+          QString::fromLatin1(item->metaObject()->className()),
+          item->objectName(), QString::number(rect.left()),
+          QString::number(rect.right())));
+    }
+  }
+  QVERIFY2(outside.isEmpty(), qPrintable(outside.join(u"; "_s)));
+  QVERIFY2(window->width() < 600 || title->width() >= 96,
+           qPrintable(QString::number(title->width())));
 }
 
 // The box of a task sits between the left edge of the text column and its

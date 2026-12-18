@@ -11,6 +11,9 @@
 #ifdef QTZETTEL_FORMAT_IMAGE
 #include "imageformat.h"
 #endif
+#ifdef QTZETTEL_FORMAT_PDF
+#include "pdfformat.h"
+#endif
 
 #include <QByteArray>
 #include <QDir>
@@ -61,6 +64,9 @@ const FormatRegistry &syncFormats() {
 #endif
 #ifdef QTZETTEL_FORMAT_IMAGE
     std::ignore = made.add(std::make_unique<ImageFormat>());
+#endif
+#ifdef QTZETTEL_FORMAT_PDF
+    std::ignore = made.add(std::make_unique<PdfFormat>());
 #endif
     return made;
   }();
@@ -330,6 +336,7 @@ private Q_SLOTS:
   void conflictCopyArrivesOnBothDevices_data();
   void conflictCopyArrivesOnBothDevices();
   void sameNameOnTwoDevicesKeepsBoth();
+  void pdfOfTheSameNameOnTwoDevicesKeepsBoth();
   void notesMergeByLines();
 
 private:
@@ -853,6 +860,32 @@ void tst_GitRepository::sameNameOnTwoDevicesKeepsBoth() {
     QCOMPARE(filesIn(remote.device(folder)),
              (QStringList{copy, u"IMG_0001.png"_s, u"a.md"_s}));
     QCOMPARE(contentOf(remote.device(folder + u"/IMG_0001.png"_s)), second);
+    QCOMPARE(contentOf(remote.device(folder + u'/' + copy)), first);
+  }
+}
+
+void tst_GitRepository::pdfOfTheSameNameOnTwoDevicesKeepsBoth() {
+  if (syncFormats().format(u"pdf") == nullptr) {
+    QSKIP("This build has no PDF format");
+  }
+  const Remote remote;
+  QVERIFY(remote.isValid() && remote.make());
+  auto devices = remote.twoDevices(u"paper.pdf"_s, QByteArray());
+  QVERIFY2(devices, errorOf(devices).constData());
+  // Lines that a merge by lines would join into one file.
+  const QByteArray first("%PDF-1.4\nfirst\n%%EOF\n");
+  const QByteArray second("%PDF-1.4\nsecond\n%%EOF\n");
+
+  const auto merged = remote.exchange(
+      *devices, {.path = u"paper.pdf"_s, .first = first, .second = second});
+
+  QVERIFY2(merged, errorOf(merged).constData());
+  const QString copy = u"paper (conflict 2026-03-05 091500).pdf"_s;
+  const QStringList folders{u"a"_s, u"b"_s};
+  for (const QString &folder : folders) {
+    QCOMPARE(filesIn(remote.device(folder)),
+             (QStringList{u"a.md"_s, copy, u"paper.pdf"_s}));
+    QCOMPARE(contentOf(remote.device(folder + u"/paper.pdf"_s)), second);
     QCOMPARE(contentOf(remote.device(folder + u'/' + copy)), first);
   }
 }

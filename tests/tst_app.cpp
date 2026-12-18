@@ -29,6 +29,7 @@
 #include "timer.h"
 #include "workspace.h"
 
+#include <QBuffer>
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
@@ -45,6 +46,9 @@
 #include <QMetaMethod>
 #include <QMetaObject>
 #include <QMimeData>
+#include <QPageSize>
+#include <QPainter>
+#include <QPdfWriter>
 #include <QPointer>
 #include <QPointingDevice>
 #include <QQmlComponent>
@@ -296,6 +300,33 @@ bool clickLink(QQuickWindow *window, QQuickItem *text) {
   return point.has_value();
 }
 
+// A PDF file of `pages` blank pages.
+QByteArray blankPdf(int pages) {
+  QByteArray bytes;
+  QBuffer buffer(&bytes);
+  if (buffer.open(QIODevice::WriteOnly)) {
+    QPdfWriter writer(&buffer);
+    writer.setPageSize(QPageSize(QPageSize::A5));
+    QPainter painter(&writer);
+    for (int page = 1; page < pages; ++page) {
+      writer.newPage();
+    }
+  }
+  return bytes;
+}
+
+// The bytes of the file of the resources at `path`.
+QByteArray resourceBytes(const QString &path) {
+  QFile file(path);
+  return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+
+// The page from 0 that the PDF view of `window` shows, or -1.
+int pdfPageOf(const QQuickWindow *window) {
+  const auto *state = window->findChild<QObject *>(u"pdfViewState"_s);
+  return state != nullptr ? state->property("currentPage").toInt() : -1;
+}
+
 // The results of the search of the notes list of `window`.
 SearchResultModel *searchResultsOf(const QQuickWindow *window) {
   const auto *search = window->findChild<QObject *>(u"search"_s);
@@ -447,6 +478,9 @@ private Q_SLOTS:
   void dropOnAFolderGoesIntoIt();
   void saveRunsDuringAnImport();
   void importedNoteIsInTheSearch();
+  void importedPdfIsInTheSearch();
+  void linkGoesToItsPage();
+  void searchResultOpensAtItsMatch();
 
 private:
   GitLibrary m_gitLibrary;
@@ -3514,6 +3548,98 @@ void tst_App::importedNoteIsInTheSearch() {
   QVERIFY(typeSearch(window, "zebracorn"_L1));
   QTest::keyClick(window, Qt::Key_Return);
   QTRY_COMPARE(results->count(), 1);
+}
+
+void tst_App::importedPdfIsInTheSearch() {
+#ifndef QTZETTEL_FORMAT_PDF
+  QSKIP("The build has no format for PDF files");
+#endif
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  const QTemporaryDir camera;
+  QVERIFY(camera.isValid());
+  QVERIFY(writeFile(camera.filePath(u"outline.pdf"_s),
+                    resourceBytes(u":/data/pdf/outline.pdf"_s)));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *importer = window->findChild<ImportController *>(u"importer"_s);
+  QVERIFY(importer);
+  QTRY_VERIFY(!app.workspace().repositoryId().isEmpty());
+
+  importer->importUrls({QUrl::fromLocalFile(camera.filePath(u"outline.pdf"_s))},
+                       {});
+
+  QTRY_VERIFY(!importer->running());
+  QTRY_COMPARE(hitsOf(app.workspace(), u"quarter"_s), 1);
+}
+
+void tst_App::linkGoesToItsPage() {
+#ifndef QTZETTEL_FORMAT_PDF
+  QSKIP("The build has no format for PDF files");
+#endif
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(
+      data.put(*repository, u"today.md"_s, "[The plan](plan.pdf#page=12)\n"));
+  QVERIFY(data.put(*repository, u"plan.pdf"_s, blankPdf(20)));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  QQuickItem *view = viewOfNote(app, window, u"today.md"_s);
+  QVERIFY(view);
+  QTRY_COMPARE(view->property("count").toInt(), 1);
+  QQuickItem *row = rowAt(view, 0);
+  QVERIFY(row);
+  auto *text = row->findChild<QQuickItem *>(u"rowText"_s);
+  QVERIFY(text);
+
+  QVERIFY(clickLink(window, text));
+
+  QTRY_COMPARE(app.workspace().documentPath(), u"plan.pdf"_s);
+  QTRY_COMPARE(pdfPageOf(window), 11);
+}
+
+void tst_App::searchResultOpensAtItsMatch() {
+#ifndef QTZETTEL_FORMAT_PDF
+  QSKIP("The build has no format for PDF files");
+#endif
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"outline.pdf"_s,
+                   resourceBytes(u":/data/pdf/outline.pdf"_s)));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *search = window->findChild<QObject *>(u"search"_s);
+  SearchResultModel *results = searchResultsOf(window);
+  QVERIFY(search);
+  QVERIFY(results);
+  // The second pass read the text of the file.
+  QTRY_COMPARE(hitsOf(app.workspace(), u"bottom"_s), 1);
+  QVERIFY(typeSearch(window, "bottom"_L1));
+  QTest::keyClick(window, Qt::Key_Return);
+  QTRY_COMPARE(results->count(), 1);
+
+  QVERIFY(QMetaObject::invokeMethod(search, "openResult", Q_ARG(int, 0)));
+
+  QTRY_COMPARE(app.workspace().documentPath(), u"outline.pdf"_s);
+  // The pane loads the view after the change of the document.
+  const auto findField = [window] {
+    return window->findChild<QObject *>(u"pdfFindField"_s);
+  };
+  QTRY_VERIFY(findField() != nullptr);
+  QTRY_COMPARE(findField()->property("text").toString(), u"bottom"_s);
+  QTRY_COMPARE(pdfPageOf(window), 2);
 }
 
 QTEST_MAIN(tst_App)

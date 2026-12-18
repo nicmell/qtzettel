@@ -11,6 +11,10 @@
 #include "imageformat.h"
 #include "imageview.h"
 #endif
+#ifdef QTZETTEL_FORMAT_PDF
+#include "pdfformat.h"
+#include "pdfview.h"
+#endif
 
 #include <memory>
 
@@ -36,6 +40,14 @@ std::expected<void, QString> addFormats(FormatRegistry &registry,
     return added;
   }
   if (auto added = views.add(imageView()); !added) {
+    return added;
+  }
+#endif
+#ifdef QTZETTEL_FORMAT_PDF
+  if (auto added = registry.add(std::make_unique<PdfFormat>()); !added) {
+    return added;
+  }
+  if (auto added = views.add(pdfView()); !added) {
     return added;
   }
 #endif

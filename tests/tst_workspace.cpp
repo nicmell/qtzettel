@@ -21,6 +21,7 @@
 #include <QMetaObject>
 #include <QMetaProperty>
 #include <QObject>
+#include <QScopeGuard>
 #include <QSemaphore>
 #include <QSignalSpy>
 #include <QSqlDatabase>
@@ -31,11 +32,14 @@
 
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <memory>
+#include <thread>
 #include <tuple>
 #include <utility>
 
 using namespace Qt::StringLiterals;
+using namespace std::chrono_literals;
 
 namespace {
 
@@ -59,11 +63,90 @@ private:
           thursdayMorning().toMSecsSinceEpoch());
 };
 
+// The PDF files of the tests of the second pass: the text of a file is its
+// content. While the format is held, each read waits for the end of the hold,
+// or for its cancel if it sees it, until `length` after the hold.
+class LaterFormat final : public DocumentFormat {
+public:
+  [[nodiscard]] QString id() const override { return u"pdf"_s; }
+  [[nodiscard]] QStringList extensions() const override { return {u"pdf"_s}; }
+  [[nodiscard]] qint64 factsLimit() const override {
+    return qint64{1024} * 1024;
+  }
+  [[nodiscard]] QByteArray factsVersion(const FactsContext &) const override {
+    return "1"_ba;
+  }
+  [[nodiscard]] bool readsFactsLater() const override { return true; }
+  [[nodiscard]] DocumentFacts readFacts(const FactsSource &source,
+                                        const FactsContext &) const override {
+    m_started.fetch_add(1);
+    m_running.fetch_add(1);
+    while (m_held.load() &&
+           !(m_seesCancel.load() && source.cancelled->load()) &&
+           QDateTime::currentMSecsSinceEpoch() < m_heldUntil.load()) {
+      std::this_thread::sleep_for(1ms);
+    }
+    if (source.cancelled->load()) {
+      m_cancelled.fetch_add(1);
+    }
+    DocumentFacts facts;
+    facts.title = source.fileName;
+    facts.text = QString::fromUtf8(source.file->readAll());
+    m_running.fetch_sub(1);
+    return facts;
+  }
+
+  void hold(std::chrono::milliseconds length = 10s,
+            bool seesCancel = true) const {
+    m_heldUntil.store(QDateTime::currentMSecsSinceEpoch() + length.count());
+    m_seesCancel.store(seesCancel);
+    m_held.store(true);
+  }
+  void release() const { m_held.store(false); }
+  // Ends the hold, and counts from 0 again.
+  void reset() const {
+    release();
+    m_started.store(0);
+    m_cancelled.store(0);
+  }
+  // The reads that started.
+  [[nodiscard]] int started() const { return m_started.load(); }
+  // The reads that saw their cancel.
+  [[nodiscard]] int cancelled() const { return m_cancelled.load(); }
+  // The reads that did not end.
+  [[nodiscard]] int running() const { return m_running.load(); }
+
+private:
+  mutable std::atomic_bool m_held{false};
+  mutable std::atomic_bool m_seesCancel{true};
+  mutable std::atomic_int m_running{0};
+  mutable std::atomic<qint64> m_heldUntil{0};
+  mutable std::atomic_int m_started{0};
+  mutable std::atomic_int m_cancelled{0};
+};
+
+// Markdown, and LaterFormat for the PDF files.
+const FormatRegistry &laterFormats() {
+  static const FormatRegistry formats = [] {
+    FormatRegistry made;
+    // Two formats with their own IDs and extensions: nothing can refuse them.
+    std::ignore = made.add(std::make_unique<MarkdownFormat>());
+    std::ignore = made.add(std::make_unique<LaterFormat>());
+    return made;
+  }();
+  return formats;
+}
+
+const LaterFormat &laterFormat() {
+  return *dynamic_cast<const LaterFormat *>(laterFormats().format(u"pdf"_s));
+}
+
 // A workspace on a data folder, and the notes list of its current folder.
 class Session {
 public:
-  explicit Session(const AppData &data, Clock clock = thursdayMorning)
-      : m_workspace(data.path(), noteFormats(), std::move(clock)),
+  explicit Session(const AppData &data, Clock clock = thursdayMorning,
+                   const FormatRegistry &formats = noteFormats())
+      : m_workspace(data.path(), formats, std::move(clock)),
         m_configuration(data.configurationPath()) {
     m_notes.setConfiguration(&m_configuration);
     m_notes.setWorkspace(&m_workspace);
@@ -126,6 +209,11 @@ private Q_SLOTS:
   void saveListsNoFolders();
   void saveKeepsTheLinkLists();
   void fragmentOfTheOpenDocumentNotifies();
+  void listShowsBeforeTheTextOfThePdfs();
+  void saveDoesNotWaitForAPdf();
+  void syncDoesNotStopThePass();
+  void pendingFilesGoOnAfterARestart();
+  void endWaitsForTheReadOfTheRepositoryBefore();
 };
 
 namespace {
@@ -885,6 +973,119 @@ void tst_Workspace::fragmentOfTheOpenDocumentNotifies() {
 
   QCOMPARE(workspace.documentFragment(), u"Part"_s);
   QCOMPARE(notified.count(), 1);
+}
+
+void tst_Workspace::listShowsBeforeTheTextOfThePdfs() {
+  const LaterFormat &pdf = laterFormat();
+  pdf.reset();
+  const auto release = qScopeGuard([&pdf] { pdf.reset(); });
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  for (int number = 0; number < 100; ++number) {
+    QVERIFY(data.put(*repository, u"book %1.pdf"_s.arg(number), "zebracorn"));
+  }
+  pdf.hold();
+
+  Session session(data, thursdayMorning, laterFormats());
+
+  QTRY_COMPARE(session.notes().rowCount(), 100);
+  QCOMPARE(hitsOf(session.workspace(), u"zebracorn"_s), 0);
+}
+
+void tst_Workspace::saveDoesNotWaitForAPdf() {
+  const LaterFormat &pdf = laterFormat();
+  pdf.reset();
+  const auto release = qScopeGuard([&pdf] { pdf.reset(); });
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"book.pdf"_s, "zebracorn"));
+  QVERIFY(data.put(*repository, u"note.md"_s, "# Note\n"));
+  pdf.hold();
+  Session session(data, thursdayMorning, laterFormats());
+  QTRY_COMPARE(pdf.started(), 1);
+
+  auto saved =
+      saveDocument(session.workspace(), u"note.md"_s, "# Note\n\nSaved.\n");
+
+  QTRY_VERIFY(saved.isFinished());
+  QVERIFY(saved.result().value_or(false));
+  QCOMPARE(hitsOf(session.workspace(), u"zebracorn"_s), 0);
+}
+
+void tst_Workspace::syncDoesNotStopThePass() {
+  const LaterFormat &pdf = laterFormat();
+  pdf.reset();
+  const auto release = qScopeGuard([&pdf] { pdf.reset(); });
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"book.pdf"_s, "zebracorn"));
+  pdf.hold();
+  Session session(data, thursdayMorning, laterFormats());
+  QTRY_COMPARE(pdf.started(), 1);
+
+  session.workspace().afterSync(repository->id, {u"note.md"_s});
+  QVERIFY(workerIsIdle(session.workspace()));
+  pdf.release();
+
+  QTRY_COMPARE(hitsOf(session.workspace(), u"zebracorn"_s), 1);
+  QCOMPARE(pdf.cancelled(), 0);
+}
+
+void tst_Workspace::pendingFilesGoOnAfterARestart() {
+  const LaterFormat &pdf = laterFormat();
+  pdf.reset();
+  const auto release = qScopeGuard([&pdf] { pdf.reset(); });
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  for (int number = 1; number <= 3; ++number) {
+    QVERIFY(data.put(*repository, u"book %1.pdf"_s.arg(number), "zebracorn"));
+  }
+  pdf.hold();
+  {
+    const Session first(data, thursdayMorning, laterFormats());
+    QTRY_COMPARE(pdf.started(), 1);
+  }
+  pdf.release();
+
+  Session session(data, thursdayMorning, laterFormats());
+
+  QTRY_COMPARE(hitsOf(session.workspace(), u"zebracorn"_s), 3);
+}
+
+void tst_Workspace::endWaitsForTheReadOfTheRepositoryBefore() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto papers = data.addRepository(u"Papers"_s);
+  const auto notes = data.addRepository(u"Notes"_s);
+  QVERIFY2(papers, errorOf(papers).constData());
+  QVERIFY2(notes, errorOf(notes).constData());
+  QVERIFY(data.put(*papers, u"book.pdf"_s, "zebracorn"));
+  QVERIFY(data.put(*notes, u"book.pdf"_s, "zebracorn"));
+  const LaterFormat &pdf = laterFormat();
+  pdf.reset();
+  const auto resetPdf = qScopeGuard([&pdf] { pdf.reset(); });
+  // The read does not see its cancel: it ends 300 ms after it starts.
+  pdf.hold(300ms, false);
+  {
+    Session session(data, thursdayMorning, laterFormats());
+    QTRY_COMPARE(pdf.started(), 1);
+    const QString open = session.workspace().repositoryId();
+    const QString other = open == papers->id.toString(QUuid::WithoutBraces)
+                              ? notes->id.toString(QUuid::WithoutBraces)
+                              : papers->id.toString(QUuid::WithoutBraces);
+
+    session.workspace().setRepositoryId(other);
+  }
+
+  QCOMPARE(pdf.running(), 0);
 }
 
 QTEST_GUILESS_MAIN(tst_Workspace)
