@@ -508,6 +508,7 @@ private Q_SLOTS:
   void linkGoesToItsPage();
   void searchResultOpensAtItsMatch();
   void returnOnATableGivesItTheKeys();
+  void tabReachesTheSidebarAndTheNoteList();
 
 private:
   GitLibrary m_gitLibrary;
@@ -3706,6 +3707,32 @@ void tst_App::returnOnATableGivesItTheKeys() {
   QTRY_VERIFY(session->hasCurrent());
   QCOMPARE(app.workspace().documentPath(), u"data.csv"_s);
 #endif
+}
+
+// NFR-11
+void tst_App::tabReachesTheSidebarAndTheNoteList() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "# A\n", thursdayMorning()));
+  App app(data);
+  QQuickWindow *window = app.load({1280, 800});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  const auto *list = window->findChild<QQuickItem *>(u"noteList"_s);
+  QVERIFY(list);
+  QTRY_COMPARE(list->property("count").toInt(), 1);
+
+  QStringList reached;
+  for (int step = 0; step < 60; ++step) {
+    QTest::keyClick(window, Qt::Key_Tab);
+    reached.append(focusName(window));
+  }
+
+  QVERIFY2(reached.contains(u"noteList"_s), qPrintable(reached.join(u", "_s)));
+  QVERIFY2(reached.contains(u"settingsEntry"_s),
+           qPrintable(reached.join(u", "_s)));
 }
 
 QTEST_MAIN(tst_App)

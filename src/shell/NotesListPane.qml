@@ -376,6 +376,7 @@ Page {
         bottomMargin: addButton.height + 2 * pane.maps.spacing.margin.marginSM
         clip: true
         focus: true
+        activeFocusOnTab: true
         boundsBehavior: Flickable.DragOverBounds
         model: NoteListModel {
             id: notes
