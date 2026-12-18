@@ -189,6 +189,12 @@ void GitHubController::withToken(
       .then(this, [this, next](const std::expected<QString, QString> &token) {
         if (!token || token->isEmpty()) {
           setBusy(false);
+          if (token && isSignedIn()) {
+            // The store lost the token of the account.
+            m_configuration->setGitHubAccount({});
+            m_repositories.setRepositories({});
+            Q_EMIT accountChanged();
+          }
           fail(token ? tr("Sign in to GitHub first") : token.error());
           return;
         }

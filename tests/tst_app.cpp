@@ -514,6 +514,7 @@ private Q_SLOTS:
   void publishSetsTheRemoteAndPushes();
   void failedPublishLeavesNoRemote();
   void syncAfterSignOutAsksForAToken();
+  void lostTokenSignsOut();
   void titleOfACloneIsFree();
   void cancelledCreateLeavesNoRepository();
   void cloneDialogTakesTheCommitterOfTheAccount();
@@ -3072,6 +3073,22 @@ void tst_App::failedPublishLeavesNoRemote() {
       RepositoryRegistry::load(AppPaths(data.path()), noteFormats());
   QVERIFY2(registry, errorOf(registry).constData());
   QVERIFY(registry->repositories().constFirst().sync.remoteUrl.isEmpty());
+}
+
+// A login in the configuration with no token in the store showed the account
+// as signed in, with no button to sign in again.
+void tst_App::lostTokenSignsOut() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  App app(data);
+  app.configuration().setGitHubAccount(
+      {.login = u"octocat"_s, .name = {}, .email = {}});
+  QVERIFY(app.github().isSignedIn());
+
+  app.github().loadRepositories();
+
+  QTRY_VERIFY(!app.github().isSignedIn());
+  QVERIFY(app.configuration().gitHubAccount().login.isEmpty());
 }
 
 void tst_App::syncAfterSignOutAsksForAToken() {
