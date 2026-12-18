@@ -22,8 +22,9 @@ def page(contents, extra=b""):
             b"/Resources << /Font << /F1 3 0 R >> >>%s >>" % (contents, extra))
 
 
-def write(path, objects):
-    """Objects are numbered from 1. Object 1 is the catalog."""
+def write(path, objects, trailer=b""):
+    """Objects are numbered from 1. Object 1 is the catalog. `trailer` goes into the
+    dictionary of the trailer."""
     out = bytearray(b"%PDF-1.4\n")
     offsets = []
     for number, body in enumerate(objects, start=1):
@@ -33,8 +34,8 @@ def write(path, objects):
     out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
     for offset in offsets:
         out += b"%010d 00000 n \n" % offset
-    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (
-        len(objects) + 1, xref)
+    out += b"trailer\n<< /Size %d /Root 1 0 R%s >>\nstartxref\n%d\n%%%%EOF\n" % (
+        len(objects) + 1, trailer, xref)
     path.write_bytes(bytes(out))
 
 
@@ -129,6 +130,19 @@ def numbered(path, count=40):
     write(path, objects)
 
 
+def unsupported(path):
+    """One page, protected by a security handler that is not the standard one."""
+    write(path, [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [4 0 R] /Count 1 >>",
+        FONT,
+        page(5),
+        text([(340, "Protected page")]),
+        b"<< /Filter /Unknown.Handler /V 1 /Length 40 >>",
+    ], trailer=b" /Encrypt 6 0 R /ID [<00112233445566778899AABBCCDDEEFF> "
+                b"<00112233445566778899AABBCCDDEEFF>]")
+
+
 folder = Path(sys.argv[1])
 outline(folder / "outline.pdf")
 one_page(folder / "one-page.pdf")
@@ -136,3 +150,4 @@ marks(folder / "marks.pdf")
 letters(folder / "letters.pdf")
 letters(folder / "letters-and-one.pdf", one_more=True)
 numbered(folder / "numbered.pdf")
+unsupported(folder / "unsupported.pdf")

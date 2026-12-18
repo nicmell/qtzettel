@@ -228,7 +228,8 @@ if(TARGET qtzettel_pdf)
     qt_add_resources(tst_app appdata_pdf PREFIX / FILES data/pdf/outline.pdf)
     target_compile_definitions(tst_screens PRIVATE QTZETTEL_FORMAT_PDF)
     qt_add_resources(tst_screens screensdata_pdf PREFIX / FILES
-        data/pdf/locked.pdf data/pdf/outline.pdf)
+        data/pdf/letters.pdf data/pdf/locked.pdf data/pdf/outline.pdf
+        data/pdf/unsupported.pdf)
     target_compile_definitions(bench_core PRIVATE QTZETTEL_FORMAT_PDF)
 
     qt_add_executable(tst_pdfview tst_pdfview.cpp)

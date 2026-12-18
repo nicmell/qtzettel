@@ -10,24 +10,19 @@
 #include "repositoryregistry.h"
 #include "secretstore.h"
 #include "sshkeys.h"
+#include "sshserver.h"
 #include "syncservice.h"
 #include "testhelpers.h"
 #include "timer.h"
 
 #include <QByteArray>
-#include <QByteArrayList>
-#include <QDeadlineTimer>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QHostAddress>
 #include <QObject>
-#include <QProcess>
 #include <QSignalSpy>
-#include <QStandardPaths>
 #include <QString>
 #include <QStringList>
-#include <QTcpServer>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QUuid>
@@ -41,10 +36,6 @@
 using namespace Qt::StringLiterals;
 
 namespace {
-
-constexpr auto sshd = "/usr/sbin/sshd";
-constexpr int serverStartMs = 10'000;
-constexpr int serverLogMs = 200;
 
 GitSyncOptions syncOptions() {
   return {.branch = {},
@@ -79,99 +70,6 @@ bool writeKnownHosts(const QString &path, QByteArrayView bytes) {
   return QDir().mkpath(QFileInfo(path).absolutePath()) &&
          writeFile(path, bytes);
 }
-
-// A free port of the loopback address, which another program can take first.
-quint16 freePort() {
-  QTcpServer server;
-  return server.listen(QHostAddress::LocalHost) ? server.serverPort() : 0;
-}
-
-// An sshd of the current user on a free port of 127.0.0.1, with a host key of
-// its own, which accepts the keys of `authorizedLines` and runs the Git tools
-// of the PATH of the test. It stops at its end.
-class SshServer {
-public:
-  explicit SshServer(const QStringList &authorizedLines) : m_port(freePort()) {
-    const QString git = QStandardPaths::findExecutable(u"git"_s);
-    if (!m_folder.isValid() || m_port == 0 || git.isEmpty() ||
-        !writeFile(m_folder.filePath(u"authorized_keys"_s),
-                   (authorizedLines.join(u'\n') + u'\n').toUtf8()) ||
-        !makeHostKey(u"ed25519"_s) || !makeHostKey(u"ecdsa"_s)) {
-      return;
-    }
-    const QString configuration =
-        u"Port %1\nListenAddress 127.0.0.1\nHostKey %2_ed25519\n"
-        "HostKey %2_ecdsa\nAuthorizedKeysFile %3\nPidFile %4\nStrictModes "
-        "no\nUsePAM no\n"
-        "PasswordAuthentication no\nKbdInteractiveAuthentication no\n"
-        "PubkeyAuthentication yes\nLogLevel VERBOSE\n"
-        "SetEnv PATH=%5:/usr/bin:/bin\n"_s.arg(
-            QString::number(m_port), m_folder.filePath(u"host"_s),
-            m_folder.filePath(u"authorized_keys"_s),
-            m_folder.filePath(u"sshd.pid"_s), QFileInfo(git).absolutePath());
-    if (!writeFile(m_folder.filePath(u"sshd_config"_s),
-                   configuration.toUtf8())) {
-      return;
-    }
-    m_process.setProcessChannelMode(QProcess::MergedChannels);
-    m_process.start(
-        QString::fromLatin1(sshd),
-        {u"-D"_s, u"-e"_s, u"-f"_s, m_folder.filePath(u"sshd_config"_s)});
-    const QDeadlineTimer deadline(serverStartMs);
-    while (!m_output.contains("Server listening") && !deadline.hasExpired() &&
-           m_process.waitForReadyRead(
-               static_cast<int>(deadline.remainingTime()))) {
-      m_output += m_process.readAll();
-    }
-    m_running = m_output.contains("Server listening");
-  }
-  ~SshServer() {
-    m_process.terminate();
-    std::ignore = m_process.waitForFinished();
-  }
-  Q_DISABLE_COPY_MOVE(SshServer)
-
-  [[nodiscard]] bool isRunning() const { return m_running; }
-  // What the server wrote before it listened.
-  [[nodiscard]] QByteArray output() const { return m_output; }
-  // The log of the server since the last call.
-  QByteArray takeLog() {
-    QByteArray log = m_process.readAll();
-    while (m_process.waitForReadyRead(serverLogMs)) {
-      log += m_process.readAll();
-    }
-    return log;
-  }
-  [[nodiscard]] QString url(const QString &path) const {
-    return u"ssh://%1@127.0.0.1:%2%3"_s.arg(qEnvironmentVariable("USER"),
-                                            QString::number(m_port), path);
-  }
-  [[nodiscard]] QString knownHost() const {
-    return u"[127.0.0.1]:%1"_s.arg(m_port);
-  }
-  // The line of the known hosts for the host key of `type`, ed25519 or ecdsa.
-  [[nodiscard]] QByteArray knownHostLine(const QString &type) const {
-    const QByteArrayList fields =
-        contentOf(m_folder.filePath(u"host_%1.pub"_s.arg(type))).split(' ');
-    return fields.size() < 2 ? QByteArray()
-                             : knownHost().toUtf8() + ' ' + fields.at(0) + ' ' +
-                                   fields.at(1) + '\n';
-  }
-
-private:
-  bool makeHostKey(const QString &type) {
-    return QProcess::execute(u"ssh-keygen"_s,
-                             {u"-q"_s, u"-t"_s, type, u"-N"_s, QString(),
-                              u"-f"_s, m_folder.filePath(u"host_"_s + type)}) ==
-           0;
-  }
-
-  QTemporaryDir m_folder;
-  QProcess m_process;
-  quint16 m_port;
-  QByteArray m_output;
-  bool m_running = false;
-};
 
 // A repository of a data folder of the test that syncs over SSH with `key`,
 // and its sync service. Each question about a host key gets `trust`.
