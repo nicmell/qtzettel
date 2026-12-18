@@ -538,6 +538,7 @@ private Q_SLOTS:
   void equalKeyZoomsTheNoteIn();
   void backKeyGoesBackOneStepAt360();
   void returnOnAFileOfAnotherTypeKeepsTheKeysInTheList();
+  void listTakesTheKeysBackWhenTheNoteClosesAt360();
 
 private:
   GitLibrary m_gitLibrary;
@@ -3893,6 +3894,35 @@ void tst_App::returnOnAFileOfAnotherTypeKeepsTheKeysInTheList() {
 
   QTRY_COMPARE(catcher.urls().size(), 1);
   QVERIFY2(focusIsIn(window, u"noteList"_s), qPrintable(focusName(window)));
+}
+
+// NFR-11
+void tst_App::listTakesTheKeysBackWhenTheNoteClosesAt360() {
+  const AppData data;
+  QVERIFY(data.isValid());
+  const auto repository = data.addRepository(u"Notes"_s);
+  QVERIFY2(repository, errorOf(repository).constData());
+  QVERIFY(data.put(*repository, u"a.md"_s, "# A\n", thursdayMorning()));
+  QVERIFY(data.put(*repository, u"b.md"_s, "# B\n", thursdayMorning()));
+  App app(data);
+  QQuickWindow *window = app.load({360, 640});
+  QVERIFY(window);
+  QVERIFY(QTest::qWaitForWindowExposed(window));
+  auto *list = window->findChild<QQuickItem *>(u"noteList"_s);
+  QVERIFY(list);
+  QTRY_COMPARE(list->property("count").toInt(), 2);
+  QVERIFY(list->setProperty("currentIndex", 0));
+  list->forceActiveFocus();
+  QTest::keyClick(window, Qt::Key_Return);
+  QTRY_VERIFY(!app.workspace().documentPath().isEmpty());
+  QTRY_VERIFY2(focusIsIn(window, u"documentPane"_s),
+               qPrintable(focusName(window)));
+
+  QVERIFY(pressBack(window));
+  QTRY_VERIFY(list->isVisible());
+  QTest::keyClick(window, Qt::Key_Down);
+
+  QCOMPARE(list->property("currentIndex").toInt(), 1);
 }
 
 QTEST_MAIN(tst_App)

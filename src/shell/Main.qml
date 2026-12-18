@@ -143,6 +143,8 @@ ApplicationWindow {
         spacing: window.maps.metrics.borderWidth
 
         NotesListPane {
+            id: notesPane
+
             visible: (!window.compact || window.workspace.documentPath === "") && !documentPane.coversWindow
             workspace: window.workspace
             configuration: window.configuration
@@ -176,6 +178,11 @@ ApplicationWindow {
             Layout.fillWidth: true
             Layout.fillHeight: true
             onBackRequested: window.workspace.documentPath = ""
+            // NFR-11: under 600 px the list shows again, and takes the keys.
+            onVisibleChanged: {
+                if (!documentPane.visible)
+                    notesPane.takeFocus();
+            }
             onFailed: message => window.report(message)
             onNotified: message => window.notify(message)
             onRightPanelRequested: shell.rightPanelOpen = true

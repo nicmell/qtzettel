@@ -42,6 +42,10 @@ Page {
             notes.open(row);
     }
 
+    function takeFocus() {
+        list.forceActiveFocus();
+    }
+
     // The Return key on `row`.
     function enter(row: int) {
         const path = !pane.selecting && row >= 0 && !notes.isFolderAt(row) ? notes.pathAt(row) : "";
