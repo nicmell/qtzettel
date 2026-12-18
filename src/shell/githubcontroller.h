@@ -84,6 +84,9 @@ Q_SIGNALS:
 private:
   void setBusy(bool busy);
   void fail(const QString &message);
+  // The message for a read of the token that gave none. Signs out an account
+  // whose token the store lost.
+  QString noToken(const std::expected<QString, QString> &token);
   // Gives the token to `next`, or fails with no token.
   void withToken(const std::function<void(const QString &)> &next);
   // The clone of `repository`, with a free title.

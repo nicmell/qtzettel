@@ -515,6 +515,7 @@ private Q_SLOTS:
   void failedPublishLeavesNoRemote();
   void syncAfterSignOutAsksForAToken();
   void signOutDuringASignInWins();
+  void lostTokenSignsOut_data();
   void lostTokenSignsOut();
   void titleOfACloneIsFree();
   void cancelledCreateLeavesNoRepository();
@@ -3080,7 +3081,14 @@ void tst_App::failedPublishLeavesNoRemote() {
 
 // A login in the configuration with no token in the store showed the account
 // as signed in, with no button to sign in again.
+void tst_App::lostTokenSignsOut_data() {
+  QTest::addColumn<bool>("creates");
+  QTest::newRow("list") << false;
+  QTest::newRow("new repository") << true;
+}
+
 void tst_App::lostTokenSignsOut() {
+  QFETCH(const bool, creates);
   const AppData data;
   QVERIFY(data.isValid());
   App app(data);
@@ -3088,7 +3096,11 @@ void tst_App::lostTokenSignsOut() {
       {.login = u"octocat"_s, .name = {}, .email = {}});
   QVERIFY(app.github().isSignedIn());
 
-  app.github().loadRepositories();
+  if (creates) {
+    app.github().createAndClone(u"notes"_s);
+  } else {
+    app.github().loadRepositories();
+  }
 
   QTRY_VERIFY(!app.github().isSignedIn());
   QVERIFY(app.configuration().gitHubAccount().login.isEmpty());

@@ -129,18 +129,17 @@ void GitHubController::createAndClone(const QString &name) {
   setBusy(true);
   m_sync->cloneWhenReady(
       m_secrets->read(gitHubTokenKey())
-          .then(
-              this,
-              [this, repositoryName = name.trimmed()](
-                  const std::expected<QString, QString> &token)
-                  -> QFuture<Request> {
-                if (!token || token->isEmpty()) {
-                  setBusy(false);
-                  return QtFuture::makeReadyValueFuture(Request(std::unexpected(
-                      token ? tr("Sign in to GitHub first") : token.error())));
-                }
-                return m_client.create(*token, repositoryName)
-                    .then(this,
+          .then(this,
+                [this, repositoryName = name.trimmed()](
+                    const std::expected<QString, QString> &token)
+                    -> QFuture<Request> {
+                  if (!token || token->isEmpty()) {
+                    return QtFuture::makeReadyValueFuture(
+                        Request(std::unexpected(noToken(token))));
+                  }
+                  return m_client.create(*token, repositoryName)
+                      .then(
+                          this,
                           [this](
                               const std::expected<GitHubRepository, GitHubError>
                                   &created) -> Request {
@@ -150,7 +149,7 @@ void GitHubController::createAndClone(const QString &name) {
                             }
                             return cloneRequestOf(*created);
                           });
-              })
+                })
           .unwrap());
 }
 
@@ -193,19 +192,27 @@ void GitHubController::setBusy(bool busy) {
 
 void GitHubController::fail(const QString &message) { Q_EMIT failed(message); }
 
+QString
+GitHubController::noToken(const std::expected<QString, QString> &token) {
+  setBusy(false);
+  if (!token) {
+    return token.error();
+  }
+  if (isSignedIn()) {
+    // The store lost the token of the account.
+    m_configuration->setGitHubAccount({});
+    m_repositories.setRepositories({});
+    Q_EMIT accountChanged();
+  }
+  return tr("Sign in to GitHub first");
+}
+
 void GitHubController::withToken(
     const std::function<void(const QString &)> &next) {
   m_secrets->read(gitHubTokenKey())
       .then(this, [this, next](const std::expected<QString, QString> &token) {
         if (!token || token->isEmpty()) {
-          setBusy(false);
-          if (token && isSignedIn()) {
-            // The store lost the token of the account.
-            m_configuration->setGitHubAccount({});
-            m_repositories.setRepositories({});
-            Q_EMIT accountChanged();
-          }
-          fail(token ? tr("Sign in to GitHub first") : token.error());
+          fail(noToken(token));
           return;
         }
         next(*token);
