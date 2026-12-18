@@ -1660,7 +1660,7 @@ void tst_App::conflictMessageShowsAfterTheViewIsGone() {
   QVERIFY2(repository, errorOf(repository).constData());
   QVERIFY(data.put(*repository, u"note.md"_s, "first\n"));
   QVERIFY(data.put(*repository, u"a.fake"_s, "fake"));
-  App app(data, QUrl(u"http://127.0.0.1:1"_s), addFakeFormats);
+  App app(data, noGitHub(), addFakeFormats);
   QVERIFY2(app.formatError().isEmpty(), qPrintable(app.formatError()));
   app.configuration().setAutoSave(false);
   QQuickWindow *window = app.load({1280, 800});

@@ -142,9 +142,6 @@ enum class Remote {
   Declining,
 };
 
-// The default of App.
-QUrl noGitHub() { return QUrl(u"http://127.0.0.1:1"_s); }
-
 // The rows of a refused push need the sshd of the system, which a phone and
 // some machines do not have.
 bool lacksSshd(Remote remote) {
